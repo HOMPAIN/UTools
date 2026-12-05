@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UTools.CommandRunner\UTools.CommandRunner.csproj" />
+    <ProjectReference Include="..\UTools.Modules\UTools.Modules.csproj" />
+  </ItemGroup>
+
+</Project>

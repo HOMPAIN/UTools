@@ -1,0 +1,13 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>utools-cli</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UTools.CommandRunner\UTools.CommandRunner.csproj" />
+    <ProjectReference Include="..\UTools.Modules\UTools.Modules.csproj" />
+  </ItemGroup>
+
+</Project>

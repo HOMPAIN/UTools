@@ -1,0 +1,27 @@
+# Артефакты сборки .NET / C#
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+[Tt]emp/
+publish/
+artifacts/
+
+# NuGet и кэши пакетов
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
+
+# IDE и пользовательские файлы
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Защита от случайного попадания секретов
+*.secret
+*password*.txt

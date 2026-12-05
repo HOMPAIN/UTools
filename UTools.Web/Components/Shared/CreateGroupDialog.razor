@@ -1,0 +1,123 @@
+@implements IDisposable
+@inject IGroupManagementService GroupService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudTextField @bind-Value="_name"
+                          Label="Имя группы"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          AutoFocus="true"
+                          Disabled="_busy"
+                          HelperText="строчные латинские буквы, цифры, _, -" />
+
+            <MudNumericField T="int?"
+                             @bind-Value="_gid"
+                             Label="GID (необязательно)"
+                             Variant="Variant.Outlined"
+                             Margin="Margin.Dense"
+                             Min="1"
+                             Disabled="_busy" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_isSystemGroup"
+                         Label="Системная группа (-r)"
+                         Color="Color.Primary"
+                         Disabled="_busy" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось создать группу" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Создание…</span>
+            }
+            else
+            {
+                <span>Создать</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    private readonly CancellationTokenSource _cts = new();
+    private string _name = string.Empty;
+    private int? _gid;
+    private bool _isSystemGroup;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SubmitAsync()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_name))
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия не активна.";
+            _errorCode = ModuleErrorCode.AuthenticationFailed;
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+
+        try
+        {
+            var request = new CreateGroupRequest(_name.Trim(), _gid, _isSystemGroup);
+            ModuleResult<GroupDetailsDto> result = await GroupService.CreateGroupAsync(request, session, _cts.Token);
+            if (result.Succeeded && result.Value is not null)
+            {
+                MudDialog.Close(DialogResult.Ok(result.Value.Name));
+                return;
+            }
+
+            _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+            _errorCode = result.ErrorCode;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            // Dialog disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _errorCode = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

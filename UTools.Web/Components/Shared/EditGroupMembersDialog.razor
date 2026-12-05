@@ -1,0 +1,259 @@
+@implements IDisposable
+@inject IGroupManagementService GroupService
+@inject IUserManagementService UserService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <MudTextField @bind-Value="_search"
+                              Placeholder="Поиск пользователя"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              Clearable="true"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Disabled="_loading || _busy" />
+                <MudSwitch T="bool"
+                           @bind-Value="_showSystemUsers"
+                           Label="Показать системных пользователей"
+                           Color="Color.Primary"
+                           Disabled="_loading || _busy" />
+            </MudStack>
+
+            @if (_loading)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else if (_users is not null)
+            {
+                <div class="utools-scroll-table">
+                    <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+                        <tbody>
+                            @foreach (UserSummaryDto user in FilteredUsers)
+                            {
+                                bool isPrimary = _primaryUsers.Contains(user.Username);
+                                bool isChecked = isPrimary || _selectedMembers.Contains(user.Username);
+                                <tr>
+                                    <td style="width: 48px;">
+                                        <MudCheckBox T="bool"
+                                                     Value="isChecked"
+                                                     ValueChanged="@(v => ToggleMember(user.Username, v))"
+                                                     Disabled="@(isPrimary || _busy)"
+                                                     Color="Color.Primary"
+                                                     Dense="true" />
+                                    </td>
+                                    <td>
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                            <b>@user.Username</b>
+                                            @if (isPrimary)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">основная</MudChip>
+                                            }
+                                            @if (user.IsSystemUser)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text">системный</MudChip>
+                                            }
+                                        </MudStack>
+                                        @if (!string.IsNullOrWhiteSpace(user.DisplayName))
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@user.DisplayName</MudText>
+                                        }
+                                    </td>
+                                    <td class="utools-mono">UID @user.Uid</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </div>
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Ошибка" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SaveAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_loading || _busy)">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Сохранение…</span>
+            }
+            else
+            {
+                <span>Сохранить</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public GroupDetailsDto Group { get; set; } = null!;
+
+    private readonly CancellationTokenSource _cts = new();
+    private IReadOnlyList<UserSummaryDto>? _users;
+    private HashSet<string> _primaryUsers = new(StringComparer.Ordinal);
+    private HashSet<string> _initialSecondary = new(StringComparer.Ordinal);
+    private HashSet<string> _selectedMembers = new(StringComparer.Ordinal);
+    private bool _showSystemUsers;
+    private string? _search;
+    private bool _loading = true;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    private IEnumerable<UserSummaryDto> FilteredUsers
+    {
+        get
+        {
+            if (_users is null)
+            {
+                return [];
+            }
+
+            string? term = string.IsNullOrWhiteSpace(_search) ? null : _search.Trim();
+            return _users.Where(u =>
+            {
+                bool isExistingMember = _primaryUsers.Contains(u.Username) || _initialSecondary.Contains(u.Username);
+                if (!_showSystemUsers && u.IsSystemUser && !isExistingMember)
+                {
+                    return false;
+                }
+
+                if (term is null)
+                {
+                    return true;
+                }
+
+                return u.Username.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                       (!string.IsNullOrWhiteSpace(u.DisplayName) && u.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase));
+            });
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _primaryUsers = Group.PrimaryUsers.ToHashSet(StringComparer.Ordinal);
+        _initialSecondary = Group.SecondaryMembers.ToHashSet(StringComparer.Ordinal);
+        _selectedMembers = Group.SecondaryMembers.ToHashSet(StringComparer.Ordinal);
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _loading = false;
+            _error = "Сессия не активна.";
+            _errorCode = ModuleErrorCode.AuthenticationFailed;
+            return;
+        }
+
+        try
+        {
+            ModuleResult<IReadOnlyList<UserSummaryDto>> result = await UserService.GetUsersAsync(
+                new UserFilterQuery(UserFilterPreset.All),
+                session,
+                _cts.Token);
+
+            if (result.Succeeded && result.Value is not null)
+            {
+                _users = result.Value;
+            }
+            else
+            {
+                _error = result.ErrorMessage ?? "Не удалось загрузить пользователей.";
+                _errorCode = result.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            // Dialog disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _errorCode = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ToggleMember(string username, bool selected)
+    {
+        if (selected)
+        {
+            _selectedMembers.Add(username);
+        }
+        else
+        {
+            _selectedMembers.Remove(username);
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SaveAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия не активна.";
+            _errorCode = ModuleErrorCode.AuthenticationFailed;
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+
+        try
+        {
+            string[] members = _selectedMembers.OrderBy(m => m, StringComparer.Ordinal).ToArray();
+            ModuleResult result = await GroupService.SetGroupMembersAsync(Group.Name, members, session, _cts.Token);
+            if (result.Succeeded)
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+                return;
+            }
+
+            _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+            _errorCode = result.ErrorCode;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            // Dialog disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _errorCode = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

@@ -1,0 +1,309 @@
+@page "/users"
+@implements IDisposable
+@inject IUserManagementService UserService
+@inject WebSessionState SessionState
+@inject NavigationManager Navigation
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Пользователи — UTools</PageTitle>
+
+@{ bool canSudo = UiText.CanSudo(SessionState.Capabilities); }
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+    <MudText Typo="Typo.h5">Пользователи</MudText>
+    <MudSpacer />
+    <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+        <span class="d-inline-block">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.PersonAdd"
+                       OnClick="OpenCreateUserDialogAsync"
+                       Disabled="@(!canSudo)">Создать пользователя</MudButton>
+        </span>
+    </MudTooltip>
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
+               OnClick="LoadAsync" Disabled="_loading">Обновить</MudButton>
+</MudStack>
+
+<MudPaper Outlined="true" Class="pa-3 mb-3">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3">
+        <MudChipSet T="UserFilterPreset"
+                    SelectedValue="_preset"
+                    SelectedValueChanged="OnPresetChanged"
+                    SelectionMode="SelectionMode.SingleSelection"
+                    CheckMark="false"
+                    Variant="Variant.Outlined"
+                    SelectedColor="Color.Primary">
+            @foreach (UserFilterPreset preset in UiText.PresetOrder)
+            {
+                <MudChip T="UserFilterPreset" Value="preset" Text="@UiText.Preset(preset)" />
+            }
+        </MudChipSet>
+        <MudSpacer />
+        <MudTextField T="string"
+                      Value="_search"
+                      ValueChanged="OnSearchChanged"
+                      Placeholder="Поиск: логин, имя, группа, папка"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Immediate="true"
+                      DebounceInterval="300"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      Class="utools-search" />
+    </MudStack>
+</MudPaper>
+
+@if (_error is not null)
+{
+    <ErrorAlert Title="Не удалось получить список пользователей" Code="_errorCode" Message="@_error" />
+}
+
+@if (_users is not null && _users.Count > 0 && _users.Any(u => !u.HasPrivilegedDetails))
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text" Class="mb-2">
+        Часть сведений (SSH-ключи, права папок, sudoers) недоступна без sudo и может быть неполной.
+    </MudAlert>
+}
+
+<MudTable T="UserSummaryDto"
+          Items="_users"
+          Loading="_loading"
+          Hover="true"
+          Dense="true"
+          Breakpoint="Breakpoint.Sm"
+          OnRowClick="OnRowClick"
+          RowClass="utools-clickable-row">
+    <HeaderContent>
+        <MudTh>Пользователь</MudTh>
+        <MudTh>UID</MudTh>
+        <MudTh>Статус</MudTh>
+        <MudTh>sudo</MudTh>
+        <MudTh>SSH</MudTh>
+        <MudTh>Домашняя папка</MudTh>
+        <MudTh>Доп. группы</MudTh>
+        <MudTh>Последний вход</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Пользователь">
+            <MudText Typo="Typo.body1"><b>@context.Username</b></MudText>
+            @if (!string.IsNullOrWhiteSpace(context.DisplayName))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@context.DisplayName</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="UID">@context.Uid</MudTd>
+        <MudTd DataLabel="Статус">
+            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                @if (context.IsOnline)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Circle">онлайн</MudChip>
+                }
+                @if (context.IsAccountLocked)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Icon="@Icons.Material.Filled.Block">аккаунт заблокирован</MudChip>
+                }
+                @if (context.IsPasswordLocked)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.LockPerson">пароль заблокирован</MudChip>
+                }
+                @if (context.IsSystemUser)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">системный</MudChip>
+                }
+            </MudStack>
+        </MudTd>
+        <MudTd DataLabel="sudo">
+            @if (context.SudoMode != SudoAccessMode.None)
+            {
+                <MudChip T="string" Size="Size.Small" Color="@UiText.SudoColor(context.SudoMode)">@UiText.Sudo(context.SudoMode)</MudChip>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="SSH">
+            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                @if (context.SshAccess.CanLoginViaSsh)
+                {
+                    <MudTooltip Text="Может войти по SSH">
+                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                    </MudTooltip>
+                }
+                else
+                {
+                    <MudTooltip Text="Вход по SSH невозможен">
+                        <MudIcon Icon="@Icons.Material.Filled.RemoveCircleOutline" Color="Color.Default" Size="Size.Small" />
+                    </MudTooltip>
+                }
+                <MudText Typo="Typo.body2">ключей: @context.SshAccess.AuthorizedKeysCount</MudText>
+                @if (context.SshAccess.HasPermissionWarning)
+                {
+                    <MudTooltip Text="Неверные права ~/.ssh или authorized_keys">
+                        <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" />
+                    </MudTooltip>
+                }
+            </MudStack>
+        </MudTd>
+        <MudTd DataLabel="Домашняя папка">
+            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                <MudText Typo="Typo.body2" Class="utools-mono">@context.Home.Path</MudText>
+                @if (!context.Home.Exists)
+                {
+                    <MudTooltip Text="Папка не существует">
+                        <MudIcon Icon="@Icons.Material.Filled.FolderOff" Color="Color.Default" Size="Size.Small" />
+                    </MudTooltip>
+                }
+                else if (context.Home.HasPermissionWarning)
+                {
+                    <MudTooltip Text="Проблема с владельцем или правами папки">
+                        <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" />
+                    </MudTooltip>
+                }
+            </MudStack>
+        </MudTd>
+        <MudTd DataLabel="Доп. группы">
+            @if (context.SecondaryGroups.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
+            }
+            else
+            {
+                <MudTooltip Text="@string.Join(", ", context.SecondaryGroups)">
+                    <MudText Typo="Typo.body2">@FormatGroups(context.SecondaryGroups)</MudText>
+                </MudTooltip>
+            }
+        </MudTd>
+        <MudTd DataLabel="Последний вход">@UiText.DateTime(context.LastLoginAt)</MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+            @(_loading ? "Загрузка…" : "Пользователи не найдены.")
+        </MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@if (_users is not null)
+{
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">Найдено: @_users.Count</MudText>
+}
+
+@code {
+    private const int MaxGroupsInline = 4;
+
+    private CancellationTokenSource? _loadCts;
+    private IReadOnlyList<UserSummaryDto>? _users;
+    private UserFilterPreset _preset = UserFilterPreset.Regular;
+    private string? _search;
+    private bool _loading;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private Task OnPresetChanged(UserFilterPreset preset)
+    {
+        _preset = preset;
+        return LoadAsync();
+    }
+
+    private Task OnSearchChanged(string? value)
+    {
+        _search = value;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _loadCts = cts;
+
+        _loading = true;
+        _error = null;
+        _errorCode = null;
+
+        try
+        {
+            var query = new UserFilterQuery(_preset, string.IsNullOrWhiteSpace(_search) ? null : _search.Trim());
+            ModuleResult<IReadOnlyList<UserSummaryDto>> result = await UserService.GetUsersAsync(query, session, cts.Token);
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.Succeeded && result.Value is not null)
+            {
+                _users = result.Value;
+            }
+            else
+            {
+                _users = [];
+                _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = result.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Superseded by a newer request or page disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Session was signed out while the request was running.
+        }
+        catch (Exception ex)
+        {
+            _users = [];
+            _error = ex.Message;
+            _errorCode = null;
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadCts, cts))
+            {
+                _loading = false;
+            }
+        }
+    }
+
+    private async Task OpenCreateUserDialogAsync()
+    {
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<CreateUserDialog>("Создать пользователя", options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false, Data: string createdUsername } && !string.IsNullOrWhiteSpace(createdUsername))
+        {
+            Snackbar.Add($"Пользователь «{createdUsername}» создан", Severity.Success);
+            Navigation.NavigateTo($"/users/{Uri.EscapeDataString(createdUsername)}");
+        }
+    }
+
+    private void OnRowClick(TableRowClickEventArgs<UserSummaryDto> args)
+    {
+        if (args.Item is not null)
+        {
+            Navigation.NavigateTo($"/users/{Uri.EscapeDataString(args.Item.Username)}");
+        }
+    }
+
+    private static string FormatGroups(IReadOnlyList<string> groups) =>
+        groups.Count <= MaxGroupsInline
+            ? string.Join(", ", groups)
+            : $"{string.Join(", ", groups.Take(MaxGroupsInline))} +{groups.Count - MaxGroupsInline}";
+
+    public void Dispose()
+    {
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = null;
+    }
+}

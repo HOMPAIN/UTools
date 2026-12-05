@@ -1,0 +1,368 @@
+@page "/groups"
+@implements IDisposable
+@inject IGroupManagementService GroupService
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Группы — UTools</PageTitle>
+
+@{ bool canSudo = UiText.CanSudo(SessionState.Capabilities); }
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+    <MudText Typo="Typo.h5">Группы</MudText>
+    <MudSpacer />
+    <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+        <span class="d-inline-block">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.GroupAdd"
+                       OnClick="OpenCreateGroupDialogAsync"
+                       Disabled="@(!canSudo)">Создать группу</MudButton>
+        </span>
+    </MudTooltip>
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
+               OnClick="LoadAsync" Disabled="@(_loading || _busy)">Обновить</MudButton>
+</MudStack>
+
+<MudPaper Outlined="true" Class="pa-3 mb-3">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3">
+        <MudChipSet T="GroupFilterPreset"
+                    @bind-SelectedValue="_preset"
+                    SelectionMode="SelectionMode.SingleSelection"
+                    CheckMark="false"
+                    Variant="Variant.Outlined"
+                    SelectedColor="Color.Primary">
+            @foreach (GroupFilterPreset preset in UiText.GroupPresetOrder)
+            {
+                <MudChip T="GroupFilterPreset" Value="preset" Text="@UiText.GroupPreset(preset)" />
+            }
+        </MudChipSet>
+        <MudSpacer />
+        <MudTextField T="string"
+                      @bind-Value="_search"
+                      Placeholder="Поиск: группа, GID, описание, участник"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Immediate="true"
+                      DebounceInterval="200"
+                      Clearable="true"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      Class="utools-search" />
+    </MudStack>
+</MudPaper>
+
+@if (_busy)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+}
+
+@if (_error is not null)
+{
+    <ErrorAlert Title="Ошибка при работе с группами" Code="_errorCode" Message="@_error" />
+}
+
+@{ List<GroupDetailsDto> filtered = FilteredGroups; }
+
+<MudTable T="GroupDetailsDto"
+          Items="filtered"
+          Loading="_loading"
+          Hover="true"
+          Dense="true"
+          Breakpoint="Breakpoint.Sm">
+    <HeaderContent>
+        <MudTh>Группа</MudTh>
+        <MudTh>GID</MudTh>
+        <MudTh>Категория и назначение</MudTh>
+        <MudTh>Основная для</MudTh>
+        <MudTh>Доп. участники</MudTh>
+        <MudTh>Действия</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Группа">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <b>@context.Name</b>
+                @if (context.IsSystemGroup)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">системная</MudChip>
+                }
+            </MudStack>
+        </MudTd>
+        <MudTd DataLabel="GID" Class="utools-mono">@context.Gid</MudTd>
+        <MudTd DataLabel="Категория и назначение">
+            <MudText Typo="Typo.body2">@UiText.GroupCategoryName(context.Category)</MudText>
+            @if (!string.IsNullOrWhiteSpace(context.Description))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Description</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Основная для">
+            @if (context.PrimaryUsers.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2">@string.Join(", ", context.PrimaryUsers)</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Доп. участники">
+            @if (context.SecondaryMembers.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2">@string.Join(", ", context.SecondaryMembers)</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Действия">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                @{
+                    bool isRootGroup = string.Equals(context.Name, "root", StringComparison.Ordinal);
+                    bool membersDisabled = !canSudo || isRootGroup || _busy;
+                    string membersTooltip = !canSudo
+                        ? "Требуются права sudo"
+                        : (isRootGroup ? "Изменение состава группы root запрещено" : string.Empty);
+
+                    bool deleteDisabled = !canSudo || !context.CanDelete || _busy;
+                    string deleteTooltip = !canSudo
+                        ? "Требуются права sudo"
+                        : (context.DeleteBlockedReason ?? "Удалить группу");
+                }
+                <MudTooltip Text="@membersTooltip" Disabled="@(!membersDisabled)">
+                    <span class="d-inline-block">
+                        <MudButton Variant="Variant.Outlined"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.Group"
+                                   OnClick="@(() => OpenEditMembersDialogAsync(context))"
+                                   Disabled="membersDisabled">Участники</MudButton>
+                    </span>
+                </MudTooltip>
+                <MudTooltip Text="@deleteTooltip">
+                    <span class="d-inline-block">
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                       Color="Color.Error"
+                                       Size="Size.Small"
+                                       aria-label="Удалить группу"
+                                       OnClick="@(() => ConfirmDeleteGroupAsync(context))"
+                                       Disabled="deleteDisabled" />
+                    </span>
+                </MudTooltip>
+            </MudStack>
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+            @(_loading ? "Загрузка…" : "Группы не найдены.")
+        </MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@if (_groups is not null)
+{
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
+        Показано: @filtered.Count из @_groups.Count
+    </MudText>
+}
+
+@code {
+    private CancellationTokenSource? _loadCts;
+    private IReadOnlyList<GroupDetailsDto>? _groups;
+    private GroupFilterPreset _preset = GroupFilterPreset.Default;
+    private string? _search;
+    private bool _loading;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    private List<GroupDetailsDto> FilteredGroups
+    {
+        get
+        {
+            if (_groups is null)
+            {
+                return [];
+            }
+
+            string? term = string.IsNullOrWhiteSpace(_search) ? null : _search.Trim();
+
+            return _groups.Where(g =>
+            {
+                bool matchesPreset = _preset switch
+                {
+                    GroupFilterPreset.Default => !(g.Category == GroupCategory.SystemAndOther && g.PrimaryUsers.Count == 0 && g.SecondaryMembers.Count == 0),
+                    GroupFilterPreset.Privilege => g.Category == GroupCategory.Privilege,
+                    GroupFilterPreset.Hardware => g.Category == GroupCategory.HardwareAndDevices,
+                    GroupFilterPreset.System => g.Category == GroupCategory.SystemAndOther,
+                    GroupFilterPreset.All => true,
+                    _ => true
+                };
+
+                if (!matchesPreset)
+                {
+                    return false;
+                }
+
+                if (term is null)
+                {
+                    return true;
+                }
+
+                return g.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                       g.Gid.ToString().Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                       (!string.IsNullOrWhiteSpace(g.Description) && g.Description.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                       g.PrimaryUsers.Any(u => u.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                       g.SecondaryMembers.Any(u => u.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }).ToList();
+        }
+    }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _loadCts = cts;
+
+        _loading = true;
+        _error = null;
+        _errorCode = null;
+
+        try
+        {
+            ModuleResult<IReadOnlyList<GroupDetailsDto>> result = await GroupService.GetGroupsAsync(session, cts.Token);
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.Succeeded && result.Value is not null)
+            {
+                _groups = result.Value;
+            }
+            else
+            {
+                _groups = [];
+                _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = result.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Session was signed out while the request was running.
+        }
+        catch (Exception ex)
+        {
+            _groups = [];
+            _error = ex.Message;
+            _errorCode = null;
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadCts, cts))
+            {
+                _loading = false;
+            }
+        }
+    }
+
+    private async Task OpenCreateGroupDialogAsync()
+    {
+        var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<CreateGroupDialog>("Создать группу", options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false, Data: string groupName } && !string.IsNullOrWhiteSpace(groupName))
+        {
+            Snackbar.Add($"Группа «{groupName}» создана", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenEditMembersDialogAsync(GroupDetailsDto group)
+    {
+        var parameters = new DialogParameters<EditGroupMembersDialog>
+        {
+            { x => x.Group, group }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<EditGroupMembersDialog>($"Участники группы «{group.Name}»", parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add($"Состав группы «{group.Name}» обновлён", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task ConfirmDeleteGroupAsync(GroupDetailsDto group)
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, $"Удалить группу «{group.Name}» (GID {group.Gid})?" },
+            { x => x.ButtonText, "Удалить" },
+            { x => x.Color, Color.Error }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Удаление группы", parameters, options);
+        DialogResult? confirm = await dialog.Result;
+        if (confirm is not { Canceled: false })
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+
+        try
+        {
+            ModuleResult result = await GroupService.DeleteGroupAsync(group.Name, session, _loadCts?.Token ?? CancellationToken.None);
+            if (result.Succeeded)
+            {
+                Snackbar.Add($"Группа «{group.Name}» удалена", Severity.Success);
+                await LoadAsync();
+            }
+            else
+            {
+                _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = result.ErrorCode;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _errorCode = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = null;
+    }
+}

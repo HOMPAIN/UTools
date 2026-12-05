@@ -1,0 +1,210 @@
+@implements IDisposable
+@inject IUserManagementService UserService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudTextField @bind-Value="_username"
+                          Label="Логин"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          AutoFocus="true"
+                          Disabled="_busy"
+                          HelperText="строчные латинские буквы, цифры, _, -" />
+
+            <MudTextField @bind-Value="_displayName"
+                          Label="Имя / описание (GECOS)"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy" />
+
+            <MudTextField @bind-Value="_password"
+                          Label="Пароль (необязательно)"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          InputType="@(_showPassword ? InputType.Text : InputType.Password)"
+                          Immediate="true"
+                          Disabled="_busy"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@(_showPassword ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          OnAdornmentClick="@(() => _showPassword = !_showPassword)" />
+
+            <MudSelect T="SudoAccessMode"
+                       @bind-Value="_sudoMode"
+                       Label="Права sudo"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                <MudSelectItem T="SudoAccessMode" Value="SudoAccessMode.None">@UiText.Sudo(SudoAccessMode.None)</MudSelectItem>
+                <MudSelectItem T="SudoAccessMode" Value="SudoAccessMode.RequirePassword">@UiText.Sudo(SudoAccessMode.RequirePassword)</MudSelectItem>
+                <MudSelectItem T="SudoAccessMode" Value="SudoAccessMode.NoPassword">@UiText.Sudo(SudoAccessMode.NoPassword)</MudSelectItem>
+            </MudSelect>
+
+            <MudExpansionPanels Outlined="true" Elevation="0">
+                <MudExpansionPanel Text="Дополнительные параметры">
+                    <MudStack Spacing="3" Class="pt-1">
+                        <MudCheckBox T="bool"
+                                     @bind-Value="_createHome"
+                                     Label="Создать домашнюю папку"
+                                     Color="Color.Primary"
+                                     Disabled="_busy" />
+
+                        <MudTextField @bind-Value="_homePath"
+                                      Label="Путь к домашней папке"
+                                      Placeholder="/home/username"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Disabled="_busy"
+                                      Class="utools-mono" />
+
+                        <MudSelect T="string"
+                                   @bind-Value="_shell"
+                                   Label="Оболочка (shell)"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="_busy">
+                            <MudSelectItem T="string" Value="@string.Empty">По умолчанию системы</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("/bin/bash")">/bin/bash</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("/bin/sh")">/bin/sh</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("/usr/sbin/nologin")">/usr/sbin/nologin</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("/bin/false")">/bin/false</MudSelectItem>
+                        </MudSelect>
+
+                        <MudNumericField T="int?"
+                                         @bind-Value="_uid"
+                                         Label="UID (необязательно)"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         Min="1"
+                                         Disabled="_busy" />
+
+                        <MudTextField @bind-Value="_sshPublicKey"
+                                      Label="Публичный SSH-ключ (необязательно)"
+                                      Placeholder="ssh-ed25519 AAAA... comment"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Disabled="_busy"
+                                      Class="utools-mono" />
+                    </MudStack>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось создать пользователя" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_username))">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Создание…</span>
+            }
+            else
+            {
+                <span>Создать</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    private readonly CancellationTokenSource _cts = new();
+    private string _username = string.Empty;
+    private string? _displayName;
+    private string _password = string.Empty;
+    private bool _showPassword;
+    private SudoAccessMode _sudoMode = SudoAccessMode.None;
+    private bool _createHome = true;
+    private string? _homePath;
+    private string _shell = string.Empty;
+    private int? _uid;
+    private string? _sshPublicKey;
+
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SubmitAsync()
+    {
+        if (_busy || string.IsNullOrWhiteSpace(_username))
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия не активна.";
+            _errorCode = ModuleErrorCode.AuthenticationFailed;
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+
+        string? passwordValue = string.IsNullOrEmpty(_password) ? null : _password;
+        _password = string.Empty;
+
+        try
+        {
+            var request = new CreateUserRequest(
+                Username: _username.Trim(),
+                Password: passwordValue,
+                DisplayName: string.IsNullOrWhiteSpace(_displayName) ? null : _displayName.Trim(),
+                HomePath: string.IsNullOrWhiteSpace(_homePath) ? null : _homePath.Trim(),
+                Shell: string.IsNullOrWhiteSpace(_shell) ? null : _shell.Trim(),
+                Uid: _uid,
+                SecondaryGroups: null,
+                SudoMode: _sudoMode,
+                SshPublicKey: string.IsNullOrWhiteSpace(_sshPublicKey) ? null : _sshPublicKey.Trim(),
+                CreateHome: _createHome);
+
+            ModuleResult<UserDetailsDto> result = await UserService.CreateUserAsync(request, session, _cts.Token);
+            if (result.Succeeded && result.Value is not null)
+            {
+                MudDialog.Close(DialogResult.Ok(result.Value.Profile.Username));
+                return;
+            }
+
+            _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+            _errorCode = result.ErrorCode;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            // Dialog disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _errorCode = null;
+        }
+        finally
+        {
+            passwordValue = null;
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _password = string.Empty;
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

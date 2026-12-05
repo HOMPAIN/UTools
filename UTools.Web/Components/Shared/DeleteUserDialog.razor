@@ -1,0 +1,127 @@
+@implements IDisposable
+@inject IUserManagementService UserService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                Вы собираетесь удалить учётную запись <b>@Username</b>. Это действие необратимо.
+            </MudAlert>
+
+            @if (ActiveProcessesCount > 0)
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">
+                    У пользователя запущено процессов: <b>@ActiveProcessesCount</b>. Без принудительного завершения удаление может завершиться ошибкой.
+                </MudAlert>
+            }
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_removeHome"
+                         Label="@($"Удалить домашнюю папку ({(string.IsNullOrWhiteSpace(HomePath) ? "—" : HomePath)}) и почтовый ящик")"
+                         Color="Color.Error"
+                         Disabled="_busy" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_forceKill"
+                         Label="@($"Принудительно завершить активные процессы ({ActiveProcessesCount})")"
+                         Color="Color.Error"
+                         Disabled="_busy" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось удалить пользователя" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="DeleteAsync" Color="Color.Error" Variant="Variant.Filled" Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Удаление…</span>
+            }
+            else
+            {
+                <span>Удалить</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public string Username { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? HomePath { get; set; }
+
+    [Parameter]
+    public int ActiveProcessesCount { get; set; }
+
+    private readonly CancellationTokenSource _cts = new();
+    private bool _removeHome;
+    private bool _forceKill;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task DeleteAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия не активна.";
+            _errorCode = ModuleErrorCode.AuthenticationFailed;
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+
+        try
+        {
+            var request = new DeleteUserRequest(Username, _removeHome, _forceKill);
+            ModuleResult result = await UserService.DeleteUserAsync(request, session, _cts.Token);
+            if (result.Succeeded)
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+                return;
+            }
+
+            _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+            _errorCode = result.ErrorCode;
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            // Dialog disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _errorCode = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

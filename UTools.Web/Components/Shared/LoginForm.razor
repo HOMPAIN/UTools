@@ -1,0 +1,149 @@
+@implements IDisposable
+@inject ILinuxAuthService AuthService
+@inject WebSessionState SessionState
+@inject LoginThrottle Throttle
+@inject ILogger<LoginForm> Logger
+
+<div class="utools-login-wrapper">
+    <MudPaper Elevation="3" Class="pa-8 utools-login-card">
+        <MudStack Spacing="1" Class="mb-6">
+            <MudText Typo="Typo.h4">UTools</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Вход под системной учётной записью Linux</MudText>
+        </MudStack>
+
+        <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Text" Class="mb-4">
+            Соединение не шифруется (HTTP). Используйте только в доверенной сети.
+        </MudAlert>
+
+        <form @onsubmit="SignInAsync">
+            <MudStack Spacing="4">
+                <MudTextField @bind-Value="_username"
+                              Label="Логин"
+                              Variant="Variant.Outlined"
+                              Immediate="true"
+                              Disabled="_busy"
+                              AutoFocus="true"
+                              autocomplete="username"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Person" />
+
+                <MudTextField @bind-Value="_password"
+                              Label="Пароль"
+                              Variant="Variant.Outlined"
+                              InputType="InputType.Password"
+                              Immediate="true"
+                              Disabled="_busy"
+                              autocomplete="current-password"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Lock" />
+
+                @if (_error is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+                }
+
+                <MudButton ButtonType="ButtonType.Submit"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Large"
+                           FullWidth="true"
+                           Disabled="@(_busy || !CanSubmit)">
+                    @if (_busy)
+                    {
+                        <MudProgressCircular Class="mr-3" Size="Size.Small" Indeterminate="true" />
+                        <span>Проверка…</span>
+                    }
+                    else
+                    {
+                        <span>Войти</span>
+                    }
+                </MudButton>
+            </MudStack>
+        </form>
+    </MudPaper>
+</div>
+
+@code {
+    private static readonly TimeSpan LoginTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private string _username = string.Empty;
+    private string _password = string.Empty;
+    private string? _error;
+    private bool _busy;
+
+    private bool CanSubmit => !string.IsNullOrWhiteSpace(_username) && !string.IsNullOrEmpty(_password);
+
+    private async Task SignInAsync()
+    {
+        if (_busy || !CanSubmit)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        string username = _username.Trim();
+        char[] passwordChars = _password.ToCharArray();
+        _password = string.Empty;
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+            timeoutCts.CancelAfter(LoginTimeout);
+
+            AuthResult result = await Throttle.RunAsync(
+                ct => AuthService.AuthenticateAsync(username, passwordChars.AsMemory(), ct),
+                r => r.IsAuthenticated,
+                timeoutCts.Token);
+
+            if (result.IsAuthenticated && result.Session is not null)
+            {
+                Logger.LogInformation("Web login succeeded for user {Username}.", username);
+                SessionState.SignIn(result.Session, result.Capabilities);
+                return;
+            }
+
+            result.Session?.Dispose();
+            Logger.LogWarning("Web login failed for user {Username}: {FailureKind}.", username, result.FailureKind);
+            _error = DescribeFailure(result);
+        }
+        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
+        {
+            // Component disposed (circuit closed) — nothing to render.
+        }
+        catch (OperationCanceledException)
+        {
+            _error = "Превышено время ожидания проверки пароля.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unexpected error during web login for user {Username}.", username);
+            _error = "Внутренняя ошибка при входе. Подробности в журнале сервера.";
+        }
+        finally
+        {
+            Array.Clear(passwordChars);
+            _busy = false;
+        }
+    }
+
+    private static string DescribeFailure(AuthResult result) => result.FailureKind switch
+    {
+        UTools.CommandRunner.Models.CommandFailureKind.TimedOut => "Превышено время ожидания проверки пароля.",
+        UTools.CommandRunner.Models.CommandFailureKind.Cancelled => "Вход отменён.",
+        UTools.CommandRunner.Models.CommandFailureKind.CommandNotFound =>
+            "На сервере не найдены утилиты для проверки пароля (script / su).",
+        UTools.CommandRunner.Models.CommandFailureKind.NonZeroExit when !OperatingSystem.IsLinux() =>
+            "Вход возможен только при запуске сервера на Linux.",
+        // Do not distinguish "unknown user" from "wrong password".
+        _ => "Неверный логин или пароль."
+    };
+
+    public void Dispose()
+    {
+        _password = string.Empty;
+        _lifetimeCts.Cancel();
+        _lifetimeCts.Dispose();
+    }
+}

@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="MudBlazor" Version="9.5.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\UTools.CommandRunner\UTools.CommandRunner.csproj" />
     <ProjectReference Include="..\UTools.Modules\UTools.Modules.csproj" />
   </ItemGroup>

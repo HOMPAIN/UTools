@@ -642,6 +642,250 @@ internal static class LinuxUserParsers
         return map;
     }
 
+    public static IReadOnlyList<string> ParseLoginctlSessionIds(string? stdOut)
+    {
+        if (string.IsNullOrWhiteSpace(stdOut))
+        {
+            return [];
+        }
+
+        var ids = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (string rawLine in EnumerateLines(stdOut))
+        {
+            string line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            int idx = 0;
+            string? id = ReadNextToken(line, ref idx);
+            if (!IsValidLoginctlSessionId(id))
+            {
+                continue;
+            }
+
+            if (seen.Add(id!))
+            {
+                ids.Add(id!);
+            }
+        }
+
+        return ids;
+    }
+
+    public static Dictionary<string, List<ActiveLoginSessionDto>> ParseLoginctlShowSessions(string? stdOut)
+    {
+        var map = new Dictionary<string, List<ActiveLoginSessionDto>>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(stdOut))
+        {
+            return map;
+        }
+
+        var stanza = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string rawLine in EnumerateLines(stdOut))
+        {
+            string line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                FlushLoginctlStanza(stanza, map);
+                stanza.Clear();
+                continue;
+            }
+
+            int eqIdx = line.IndexOf('=');
+            if (eqIdx <= 0)
+            {
+                continue;
+            }
+
+            string key = line[..eqIdx].Trim();
+            string value = line[(eqIdx + 1)..].Trim();
+            stanza[key] = value;
+        }
+
+        FlushLoginctlStanza(stanza, map);
+        return map;
+    }
+
+    public static Dictionary<string, List<ActiveLoginSessionDto>> MergeActiveSessions(
+        Dictionary<string, List<ActiveLoginSessionDto>> primary,
+        Dictionary<string, List<ActiveLoginSessionDto>> secondary)
+    {
+        var merged = new Dictionary<string, List<ActiveLoginSessionDto>>(StringComparer.Ordinal);
+
+        void AddRange(Dictionary<string, List<ActiveLoginSessionDto>> source)
+        {
+            foreach ((string username, List<ActiveLoginSessionDto> sessions) in source)
+            {
+                if (!merged.TryGetValue(username, out List<ActiveLoginSessionDto>? target))
+                {
+                    target = [];
+                    merged[username] = target;
+                }
+
+                foreach (ActiveLoginSessionDto session in sessions)
+                {
+                    MergeSingleActiveSession(target, session);
+                }
+            }
+        }
+
+        AddRange(primary);
+        AddRange(secondary);
+        return merged;
+    }
+
+    private static void FlushLoginctlStanza(
+        Dictionary<string, string> stanza,
+        Dictionary<string, List<ActiveLoginSessionDto>> map)
+    {
+        if (stanza.Count == 0)
+        {
+            return;
+        }
+
+        if (!stanza.TryGetValue("Name", out string? username) || string.IsNullOrWhiteSpace(username))
+        {
+            return;
+        }
+
+        if (stanza.TryGetValue("State", out string? state) &&
+            string.Equals(state, "closing", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        string sessionClass = stanza.GetValueOrDefault("Class") ?? string.Empty;
+        if (!IsTrackedLoginctlSessionClass(sessionClass))
+        {
+            return;
+        }
+
+        string tty = (stanza.GetValueOrDefault("TTY") ?? string.Empty).Trim();
+        string service = (stanza.GetValueOrDefault("Service") ?? string.Empty).Trim();
+        string type = (stanza.GetValueOrDefault("Type") ?? string.Empty).Trim();
+        string id = (stanza.GetValueOrDefault("Id") ?? string.Empty).Trim();
+
+        string terminal;
+        if (tty.Length > 0)
+        {
+            terminal = tty.StartsWith("/dev/", StringComparison.Ordinal)
+                ? tty["/dev/".Length..]
+                : tty;
+        }
+        else if (service.Length > 0)
+        {
+            terminal = service;
+        }
+        else if (type.Length > 0)
+        {
+            terminal = type;
+        }
+        else
+        {
+            terminal = id.Length > 0 ? $"session-{id}" : "session";
+        }
+
+        string rawRemoteHost = (stanza.GetValueOrDefault("RemoteHost") ?? string.Empty).Trim();
+        string? remoteHost = rawRemoteHost.Length > 0
+            ? rawRemoteHost
+            : (stanza.TryGetValue("Remote", out string? remoteFlag) &&
+               string.Equals(remoteFlag, "yes", StringComparison.OrdinalIgnoreCase)
+                ? "remote"
+                : null);
+
+        DateTimeOffset? startedAt = TryParseLoginctlTimestamp(stanza.GetValueOrDefault("Timestamp"));
+
+        if (!map.TryGetValue(username, out List<ActiveLoginSessionDto>? sessions))
+        {
+            sessions = [];
+            map[username] = sessions;
+        }
+
+        sessions.Add(new ActiveLoginSessionDto(terminal, remoteHost, startedAt));
+    }
+
+    private static bool IsTrackedLoginctlSessionClass(string sessionClass) =>
+        sessionClass.Length == 0 ||
+        string.Equals(sessionClass, "user", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(sessionClass, "user-early", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(sessionClass, "user-incomplete", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsValidLoginctlSessionId(string? id)
+    {
+        if (string.IsNullOrEmpty(id))
+        {
+            return false;
+        }
+
+        foreach (char ch in id)
+        {
+            if (!(char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void MergeSingleActiveSession(
+        List<ActiveLoginSessionDto> target,
+        ActiveLoginSessionDto candidate)
+    {
+        for (int i = 0; i < target.Count; i++)
+        {
+            ActiveLoginSessionDto existing = target[i];
+            if (!IsSameActiveSession(existing, candidate))
+            {
+                continue;
+            }
+
+            string? mergedHost = !string.IsNullOrWhiteSpace(existing.RemoteHost)
+                ? existing.RemoteHost
+                : candidate.RemoteHost;
+            DateTimeOffset? mergedStarted = existing.StartedAt ?? candidate.StartedAt;
+
+            target[i] = new ActiveLoginSessionDto(existing.Terminal, mergedHost, mergedStarted);
+            return;
+        }
+
+        target.Add(candidate);
+    }
+
+    private static bool IsSameActiveSession(ActiveLoginSessionDto existing, ActiveLoginSessionDto candidate)
+    {
+        if (string.Equals(existing.Terminal, candidate.Terminal, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrWhiteSpace(existing.RemoteHost) &&
+                !string.IsNullOrWhiteSpace(candidate.RemoteHost) &&
+                !string.Equals(existing.RemoteHost, candidate.RemoteHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        // Avoid duplicate graphical display entry when `who` reports `:0` alongside an active loginctl session.
+        if (candidate.Terminal.StartsWith(':') &&
+            (string.Equals(existing.RemoteHost, candidate.Terminal, StringComparison.OrdinalIgnoreCase) ||
+             (!string.IsNullOrWhiteSpace(candidate.RemoteHost) &&
+              string.Equals(existing.RemoteHost, candidate.RemoteHost, StringComparison.OrdinalIgnoreCase)) ||
+             (existing.StartedAt.HasValue && candidate.StartedAt.HasValue &&
+              Math.Abs((existing.StartedAt.Value - candidate.StartedAt.Value).TotalSeconds) <= 5 &&
+              string.IsNullOrWhiteSpace(existing.RemoteHost))))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
     public static IReadOnlyList<ParsedPsEntry> ParsePsWithUid(string? stdOut)
     {
         if (string.IsNullOrWhiteSpace(stdOut))
@@ -830,6 +1074,56 @@ internal static class LinuxUserParsers
         }
 
         return pi == pattern.Length;
+    }
+
+    private static DateTimeOffset? TryParseLoginctlTimestamp(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        string normalized = CollapseSpaces(text.Trim());
+        bool hasUtcSuffix = normalized.EndsWith(" UTC", StringComparison.OrdinalIgnoreCase);
+        string core = hasUtcSuffix ? normalized[..^4].TrimEnd() : normalized;
+
+        DateTimeStyles styles = DateTimeStyles.AllowWhiteSpaces |
+                                (hasUtcSuffix
+                                    ? DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal
+                                    : DateTimeStyles.AssumeLocal);
+
+        string[] formats =
+        [
+            "ddd yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm:ss",
+            "ddd yyyy-MM-dd HH:mm:ss zzz",
+            "yyyy-MM-dd HH:mm:ss zzz",
+            "ddd MMM d HH:mm:ss yyyy",
+            "MMM d HH:mm:ss yyyy"
+        ];
+
+        if (DateTimeOffset.TryParseExact(core, formats, CultureInfo.InvariantCulture, styles, out DateTimeOffset exact))
+        {
+            return exact;
+        }
+
+        // Strip optional 3-letter weekday prefix (e.g. "Sat 2026-11-21 03:11:05") if weekday validation differs.
+        int firstSpace = core.IndexOf(' ');
+        if (firstSpace == 3 && core[..3].All(char.IsAsciiLetter))
+        {
+            string withoutWeekday = core[(firstSpace + 1)..].TrimStart();
+            if (DateTimeOffset.TryParseExact(withoutWeekday, formats, CultureInfo.InvariantCulture, styles, out DateTimeOffset strippedExact))
+            {
+                return strippedExact;
+            }
+        }
+
+        if (hasUtcSuffix && DateTimeOffset.TryParse(core, CultureInfo.InvariantCulture, styles, out DateTimeOffset utcParsed))
+        {
+            return utcParsed;
+        }
+
+        return TryParseFlexibleTimestamp(normalized);
     }
 
     private static DateTimeOffset? TryParseFlexibleTimestamp(string text)

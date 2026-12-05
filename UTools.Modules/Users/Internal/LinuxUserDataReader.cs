@@ -765,6 +765,86 @@ internal sealed partial class LinuxUserDataReader
         return result;
     }
 
+    public async Task<Dictionary<string, List<ActiveLoginSessionDto>>> ReadActiveSessionsAsync(
+        UserExecutionSession session,
+        CancellationToken ct)
+    {
+        var utcEnv = new Dictionary<string, string>(StringComparer.Ordinal) { ["TZ"] = "UTC" };
+
+        Task<CommandResult> whoTask = _commandRunner.ExecuteAsync(
+            new CommandRequest
+            {
+                Executable = ResolveSystemBinary("who", "/usr/bin/who", "/bin/who"),
+                PrivilegeMode = CommandPrivilegeMode.CurrentProcess,
+                Environment = utcEnv
+            },
+            session,
+            ct);
+
+        Task<CommandResult> listSessionsTask = _commandRunner.ExecuteAsync(
+            new CommandRequest
+            {
+                Executable = ResolveSystemBinary("loginctl", "/usr/bin/loginctl", "/bin/loginctl"),
+                Arguments = ["list-sessions", "--no-legend", "--no-pager"],
+                PrivilegeMode = CommandPrivilegeMode.CurrentProcess,
+                Environment = utcEnv
+            },
+            session,
+            ct);
+
+        await Task.WhenAll(whoTask, listSessionsTask).ConfigureAwait(false);
+
+        CommandResult whoRes = await whoTask.ConfigureAwait(false);
+        CommandResult listRes = await listSessionsTask.ConfigureAwait(false);
+
+        var whoMap = whoRes.IsSuccess
+            ? LinuxUserParsers.ParseWho(whoRes.StdOut)
+            : new Dictionary<string, List<ActiveLoginSessionDto>>(StringComparer.Ordinal);
+
+        var loginctlMap = new Dictionary<string, List<ActiveLoginSessionDto>>(StringComparer.Ordinal);
+        if (listRes.IsSuccess)
+        {
+            IReadOnlyList<string> sessionIds = LinuxUserParsers.ParseLoginctlSessionIds(listRes.StdOut);
+            if (sessionIds.Count > 0)
+            {
+                var showArgs = new List<string>(sessionIds.Count + 12)
+                {
+                    "show-session",
+                    "--property=Id",
+                    "--property=Name",
+                    "--property=TTY",
+                    "--property=Service",
+                    "--property=Type",
+                    "--property=Class",
+                    "--property=State",
+                    "--property=Remote",
+                    "--property=RemoteHost",
+                    "--property=Timestamp",
+                    "--"
+                };
+                showArgs.AddRange(sessionIds);
+
+                CommandResult showRes = await _commandRunner.ExecuteAsync(
+                    new CommandRequest
+                    {
+                        Executable = ResolveSystemBinary("loginctl", "/usr/bin/loginctl", "/bin/loginctl"),
+                        Arguments = showArgs,
+                        PrivilegeMode = CommandPrivilegeMode.CurrentProcess,
+                        Environment = utcEnv
+                    },
+                    session,
+                    ct).ConfigureAwait(false);
+
+                if (showRes.IsSuccess || !string.IsNullOrWhiteSpace(showRes.StdOut))
+                {
+                    loginctlMap = LinuxUserParsers.ParseLoginctlShowSessions(showRes.StdOut);
+                }
+            }
+        }
+
+        return LinuxUserParsers.MergeActiveSessions(loginctlMap, whoMap);
+    }
+
     public async Task<(bool Supported, Dictionary<string, DateTimeOffset?> Map)> TryReadLastLoginBatchAsync(
         UserExecutionSession session,
         CancellationToken ct)

@@ -193,15 +193,21 @@
 @code {
     private const int MaxGroupsInline = 4;
 
+    private readonly CancellationTokenSource _disposeCts = new();
     private CancellationTokenSource? _loadCts;
     private IReadOnlyList<UserSummaryDto>? _users;
     private UserFilterPreset _preset = UserFilterPreset.Regular;
     private string? _search;
     private bool _loading;
+    private bool _silentRefreshing;
     private string? _error;
     private ModuleErrorCode? _errorCode;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        _ = RunAutoRefreshLoopAsync();
+    }
 
     private Task OnPresetChanged(UserFilterPreset preset)
     {
@@ -215,22 +221,62 @@
         return LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => LoadCoreAsync(silent: false);
+
+    private async Task RunAutoRefreshLoopAsync()
     {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_disposeCts.Token))
+            {
+                if (_loading || _silentRefreshing || !SessionState.IsAuthenticated)
+                {
+                    continue;
+                }
+
+                await InvokeAsync(() => LoadCoreAsync(silent: true));
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Page disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Circuit disposed.
+        }
+    }
+
+    private async Task LoadCoreAsync(bool silent)
+    {
+        if (silent && (_loading || _silentRefreshing))
+        {
+            return;
+        }
+
         UserExecutionSession? session = SessionState.Session;
-        if (session is null)
+        if (session is null || _disposeCts.IsCancellationRequested)
         {
             return;
         }
 
         _loadCts?.Cancel();
         _loadCts?.Dispose();
-        var cts = new CancellationTokenSource();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
         _loadCts = cts;
 
-        _loading = true;
-        _error = null;
-        _errorCode = null;
+        if (silent)
+        {
+            _silentRefreshing = true;
+        }
+        else
+        {
+            _silentRefreshing = false;
+            _loading = true;
+            _error = null;
+            _errorCode = null;
+        }
 
         try
         {
@@ -244,8 +290,10 @@
             if (result.Succeeded && result.Value is not null)
             {
                 _users = result.Value;
+                _error = null;
+                _errorCode = null;
             }
-            else
+            else if (!silent)
             {
                 _users = [];
                 _error = result.ErrorMessage ?? "Неизвестная ошибка.";
@@ -262,15 +310,27 @@
         }
         catch (Exception ex)
         {
-            _users = [];
-            _error = ex.Message;
-            _errorCode = null;
+            if (!silent)
+            {
+                _users = [];
+                _error = ex.Message;
+                _errorCode = null;
+            }
         }
         finally
         {
             if (ReferenceEquals(_loadCts, cts))
             {
-                _loading = false;
+                if (!silent)
+                {
+                    _loading = false;
+                }
+
+                _silentRefreshing = false;
+                if (silent && !_disposeCts.IsCancellationRequested)
+                {
+                    StateHasChanged();
+                }
             }
         }
     }
@@ -302,6 +362,8 @@
 
     public void Dispose()
     {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
         _loadCts?.Cancel();
         _loadCts?.Dispose();
         _loadCts = null;

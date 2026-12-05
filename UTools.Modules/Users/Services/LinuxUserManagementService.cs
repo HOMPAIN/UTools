@@ -39,17 +39,10 @@ public sealed class LinuxUserManagementService : IUserManagementService
         var usersTask = _reader.ReadAllUsersAsync(session, ct);
         var groupsTask = _reader.ReadAllGroupsAsync(session, ct);
         var loginDefsTask = _reader.ReadLoginDefsAsync(session, ct);
-        var whoResultTask = _commandRunner.ExecuteAsync(
-            new CommandRequest
-            {
-                Executable = LinuxUserDataReader.ResolveSystemBinary("who", "/usr/bin/who", "/bin/who"),
-                PrivilegeMode = CommandPrivilegeMode.CurrentProcess
-            },
-            session,
-            ct);
+        var activeSessionsTask = _reader.ReadActiveSessionsAsync(session, ct);
         var lastLoginTask = _reader.TryReadLastLoginBatchAsync(session, ct);
 
-        await Task.WhenAll(usersTask, groupsTask, loginDefsTask, whoResultTask, lastLoginTask).ConfigureAwait(false);
+        await Task.WhenAll(usersTask, groupsTask, loginDefsTask, activeSessionsTask, lastLoginTask).ConfigureAwait(false);
 
         (ModuleResult? usersErr, IReadOnlyList<ParsedPasswdEntry> passwdEntries) = await usersTask.ConfigureAwait(false);
         if (usersErr is not null)
@@ -64,10 +57,7 @@ public sealed class LinuxUserManagementService : IUserManagementService
         }
 
         LoginDefsInfo loginDefs = await loginDefsTask.ConfigureAwait(false);
-        CommandResult whoRes = await whoResultTask.ConfigureAwait(false);
-        var whoMap = whoRes.IsSuccess
-            ? LinuxUserParsers.ParseWho(whoRes.StdOut)
-            : new Dictionary<string, List<ActiveLoginSessionDto>>(StringComparer.Ordinal);
+        var activeSessionsMap = await activeSessionsTask.ConfigureAwait(false);
         (_, Dictionary<string, DateTimeOffset?> lastLoginMap) = await lastLoginTask.ConfigureAwait(false);
 
         var shadowTask = _reader.TryReadShadowAsync(session, ct);
@@ -225,7 +215,7 @@ public sealed class LinuxUserManagementService : IUserManagementService
                     .ToArray()
                 : [];
 
-            bool isOnline = whoMap.TryGetValue(entry.Username, out List<ActiveLoginSessionDto>? sessions) && sessions.Count > 0;
+            bool isOnline = activeSessionsMap.TryGetValue(entry.Username, out List<ActiveLoginSessionDto>? sessions) && sessions.Count > 0;
 
             ParsedShadowEntry? shadow = shadowMap.GetValueOrDefault(entry.Username);
             PasswordStatus passwordStatus = shadow?.PasswordStatus ?? PasswordStatus.Unknown;
@@ -303,6 +293,13 @@ public sealed class LinuxUserManagementService : IUserManagementService
                 !sshHealth.IsHealthy);
 
             DateTimeOffset? lastLoginAt = lastLoginMap.GetValueOrDefault(entry.Username);
+            if (lastLoginAt is null && isOnline && sessions is not null)
+            {
+                lastLoginAt = sessions
+                    .Where(s => s.StartedAt.HasValue)
+                    .Select(s => s.StartedAt)
+                    .Max();
+            }
 
             var dto = new UserSummaryDto(
                 entry.Username,
@@ -359,14 +356,7 @@ public sealed class LinuxUserManagementService : IUserManagementService
         var groupsTask = _reader.ReadAllGroupsAsync(session, ct);
         var loginDefsTask = _reader.ReadLoginDefsAsync(session, ct);
         var shellsTask = _reader.ReadAvailableShellsAsync(session, ct);
-        var whoTask = _commandRunner.ExecuteAsync(
-            new CommandRequest
-            {
-                Executable = LinuxUserDataReader.ResolveSystemBinary("who", "/usr/bin/who", "/bin/who"),
-                PrivilegeMode = CommandPrivilegeMode.CurrentProcess
-            },
-            session,
-            ct);
+        var activeSessionsTask = _reader.ReadActiveSessionsAsync(session, ct);
         var psTask = _commandRunner.ExecuteAsync(
             new CommandRequest
             {
@@ -378,7 +368,7 @@ public sealed class LinuxUserManagementService : IUserManagementService
             ct);
         var lastLoginTask = _reader.TryReadLastLoginForUserAsync(username, session, ct);
 
-        await Task.WhenAll(usersTask, groupsTask, loginDefsTask, shellsTask, whoTask, psTask, lastLoginTask)
+        await Task.WhenAll(usersTask, groupsTask, loginDefsTask, shellsTask, activeSessionsTask, psTask, lastLoginTask)
             .ConfigureAwait(false);
 
         (ModuleResult? usersErr, IReadOnlyList<ParsedPasswdEntry> passwdEntries) = await usersTask.ConfigureAwait(false);
@@ -403,7 +393,7 @@ public sealed class LinuxUserManagementService : IUserManagementService
 
         LoginDefsInfo loginDefs = await loginDefsTask.ConfigureAwait(false);
         IReadOnlyList<string> availableShells = await shellsTask.ConfigureAwait(false);
-        CommandResult whoRes = await whoTask.ConfigureAwait(false);
+        var activeSessionsMap = await activeSessionsTask.ConfigureAwait(false);
         CommandResult psRes = await psTask.ConfigureAwait(false);
         (bool isLastLoginSupported, DateTimeOffset? lastLoginAt) = await lastLoginTask.ConfigureAwait(false);
 
@@ -547,10 +537,7 @@ public sealed class LinuxUserManagementService : IUserManagementService
             hasPrivilegedDetails,
             allUserGroupNames);
 
-        var whoMap = whoRes.IsSuccess
-            ? LinuxUserParsers.ParseWho(whoRes.StdOut)
-            : new Dictionary<string, List<ActiveLoginSessionDto>>(StringComparer.Ordinal);
-        IReadOnlyList<ActiveLoginSessionDto> activeSessions = whoMap.TryGetValue(user.Username, out List<ActiveLoginSessionDto>? userSessions)
+        IReadOnlyList<ActiveLoginSessionDto> activeSessions = activeSessionsMap.TryGetValue(user.Username, out List<ActiveLoginSessionDto>? userSessions)
             ? userSessions.ToArray()
             : [];
 

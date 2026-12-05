@@ -73,7 +73,7 @@
                 <MudAlert Severity="@(job.State == PackageJobState.Cancelled ? Severity.Warning : Severity.Error)"
                           Dense="true"
                           Variant="Variant.Outlined">
-                    @job.ErrorMessage
+                    <div class="utools-break" style="white-space: pre-line;">@job.ErrorMessage</div>
                 </MudAlert>
             }
 

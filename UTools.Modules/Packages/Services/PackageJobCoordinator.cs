@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using UTools.CommandRunner.Abstractions;
 using UTools.CommandRunner.Models;
 using UTools.CommandRunner.Session;
@@ -11,11 +12,22 @@ namespace UTools.Modules.Packages;
 /// <summary>
 /// Executes single-flight non-interactive APT/dpkg background operations with real-time progress and logs.
 /// </summary>
-public sealed class PackageJobCoordinator : IPackageJobCoordinator
+public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
 {
     private const int MaxLogLines = 2000;
     private const int MaxRecentJobs = 20;
     private const string DebUploadPrefix = "/tmp/utools-pkg-upload/";
+
+    private static readonly string[] AptStatusPrefixes =
+    [
+        "dlstatus:",
+        "pmstatus:",
+        "pmerror:",
+        "pmconffile:"
+    ];
+
+    [GeneratedRegex(@"\A\d{1,3}%(?:\s+\[[^\]]+\])+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex AptSpinnerLineRegex();
 
     private static readonly IReadOnlyDictionary<string, string> NonInteractiveAptEnvironment =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -247,7 +259,7 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
                     finalResult = await ExecuteStreamingCommandAsync(
                         job,
                         "apt-get",
-                        ["-y", "-o", "APT::Status-Fd=1", "update"],
+                        ["-q", "-y", "-o", "APT::Status-Fd=1", "update"],
                         CommandPrivilegeMode.RequireSudo,
                         NonInteractiveAptEnvironment,
                         clonedSession,
@@ -255,34 +267,25 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
                     break;
 
                 case PackageJobKind.UpgradeAll:
-                    finalResult = await ExecuteStreamingCommandAsync(
+                    finalResult = await ExecuteWithStaleIndexRetryAsync(
                         job,
-                        "apt-get",
                         BuildStandardAptGetArgs("upgrade", "--with-new-pkgs"),
-                        CommandPrivilegeMode.RequireSudo,
-                        NonInteractiveAptEnvironment,
                         clonedSession,
                         jobToken).ConfigureAwait(false);
                     break;
 
                 case PackageJobKind.UpgradeSelected:
-                    finalResult = await ExecuteStreamingCommandAsync(
+                    finalResult = await ExecuteWithStaleIndexRetryAsync(
                         job,
-                        "apt-get",
                         BuildStandardAptGetArgs(["install", "--only-upgrade", "--"], validatedPackages),
-                        CommandPrivilegeMode.RequireSudo,
-                        NonInteractiveAptEnvironment,
                         clonedSession,
                         jobToken).ConfigureAwait(false);
                     break;
 
                 case PackageJobKind.InstallPackages:
-                    finalResult = await ExecuteStreamingCommandAsync(
+                    finalResult = await ExecuteWithStaleIndexRetryAsync(
                         job,
-                        "apt-get",
                         BuildStandardAptGetArgs(["install", "--"], validatedPackages),
-                        CommandPrivilegeMode.RequireSudo,
-                        NonInteractiveAptEnvironment,
                         clonedSession,
                         jobToken).ConfigureAwait(false);
                     break;
@@ -470,11 +473,94 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
         return await ExecuteStreamingCommandAsync(
             job,
             "apt-get",
-            ["-y", "-f", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install"],
+            ["-q", "-o", "Dpkg::Use-Pty=0", "-y", "-f", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install"],
             CommandPrivilegeMode.RequireSudo,
             NonInteractiveAptEnvironment,
             clonedSession,
             ct).ConfigureAwait(false);
+    }
+
+    private async Task<CommandResult> ExecuteWithStaleIndexRetryAsync(
+        ActiveJobState job,
+        IReadOnlyList<string> commandArgs,
+        UserExecutionSession clonedSession,
+        CancellationToken ct)
+    {
+        CommandResult result = await ExecuteStreamingCommandAsync(
+            job,
+            "apt-get",
+            commandArgs,
+            CommandPrivilegeMode.RequireSudo,
+            NonInteractiveAptEnvironment,
+            clonedSession,
+            ct).ConfigureAwait(false);
+
+        FlushPendingOutputLines(job);
+        if (result.IsSuccess || ct.IsCancellationRequested || !IsStaleAptIndexFailure(job, result))
+        {
+            return result;
+        }
+
+        AppendSystemLog(job, "Локальные списки пакетов устарели (404 Not Found на зеркале). Обновляю индексы (apt-get update) и повторяю операцию...");
+
+        CommandResult updateResult = await ExecuteStreamingCommandAsync(
+            job,
+            "apt-get",
+            ["-q", "-y", "-o", "APT::Status-Fd=1", "update"],
+            CommandPrivilegeMode.RequireSudo,
+            NonInteractiveAptEnvironment,
+            clonedSession,
+            ct).ConfigureAwait(false);
+
+        FlushPendingOutputLines(job);
+        if (!updateResult.IsSuccess || ct.IsCancellationRequested)
+        {
+            return updateResult;
+        }
+
+        AppendSystemLog(job, "Индексы пакетов обновлены. Повторяю операцию...");
+        return await ExecuteStreamingCommandAsync(
+            job,
+            "apt-get",
+            commandArgs,
+            CommandPrivilegeMode.RequireSudo,
+            NonInteractiveAptEnvironment,
+            clonedSession,
+            ct).ConfigureAwait(false);
+    }
+
+    private bool IsStaleAptIndexFailure(ActiveJobState job, CommandResult result)
+    {
+        if (ContainsStaleIndexMarker(result.StdErr) || ContainsStaleIndexMarker(result.StdOut))
+        {
+            return true;
+        }
+
+        lock (_sync)
+        {
+            foreach (string logLine in job.GetLogLinesView())
+            {
+                if (ContainsStaleIndexMarker(logLine))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContainsStaleIndexMarker(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        return text.Contains("Unable to fetch some archives", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("maybe run apt update", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("404  Not Found", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("404 Not Found", StringComparison.OrdinalIgnoreCase);
     }
 
     private Task<CommandResult> ExecuteStreamingCommandAsync(
@@ -517,28 +603,52 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
 
             bool changed = false;
             string current = lineBuf.ToString();
-            int searchStart = 0;
+            int lineStart = 0;
+            int i = 0;
 
-            while (searchStart < current.Length)
+            while (i < current.Length)
             {
-                int newlineIdx = current.IndexOf('\n', searchStart);
-                if (newlineIdx < 0)
+                char ch = current[i];
+                if (ch == '\n')
                 {
-                    break;
+                    ProcessCompletedLineLocked(job, current[lineStart..i]);
+                    changed = true;
+                    lineStart = i + 1;
+                    i++;
                 }
+                else if (ch == '\r')
+                {
+                    if (i + 1 == current.Length)
+                    {
+                        // Preserve a single trailing \r across chunks in case \r\n is split.
+                        break;
+                    }
 
-                string line = current[searchStart..newlineIdx].TrimEnd('\r');
-                ProcessCompletedLineLocked(job, line);
-                changed = true;
-                searchStart = newlineIdx + 1;
+                    ProcessCompletedLineLocked(job, current[lineStart..i]);
+                    changed = true;
+                    if (current[i + 1] == '\n')
+                    {
+                        lineStart = i + 2;
+                        i += 2;
+                    }
+                    else
+                    {
+                        lineStart = i + 1;
+                        i++;
+                    }
+                }
+                else
+                {
+                    i++;
+                }
             }
 
-            if (searchStart > 0)
+            if (lineStart > 0)
             {
                 lineBuf.Clear();
-                if (searchStart < current.Length)
+                if (lineStart < current.Length)
                 {
-                    lineBuf.Append(current.AsSpan(searchStart));
+                    lineBuf.Append(current.AsSpan(lineStart));
                 }
             }
 
@@ -564,22 +674,22 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
             bool changed = false;
             if (job.StdOutLineBuf.Length > 0)
             {
-                string remOut = job.StdOutLineBuf.ToString().TrimEnd('\r');
+                string remOut = job.StdOutLineBuf.ToString();
                 job.StdOutLineBuf.Clear();
-                if (!string.IsNullOrEmpty(remOut))
+                foreach (string part in SplitPendingLines(remOut))
                 {
-                    ProcessCompletedLineLocked(job, remOut);
+                    ProcessCompletedLineLocked(job, part);
                     changed = true;
                 }
             }
 
             if (job.StdErrLineBuf.Length > 0)
             {
-                string remErr = job.StdErrLineBuf.ToString().TrimEnd('\r');
+                string remErr = job.StdErrLineBuf.ToString();
                 job.StdErrLineBuf.Clear();
-                if (!string.IsNullOrEmpty(remErr))
+                foreach (string part in SplitPendingLines(remErr))
                 {
-                    ProcessCompletedLineLocked(job, remErr);
+                    ProcessCompletedLineLocked(job, part);
                     changed = true;
                 }
             }
@@ -597,6 +707,12 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
         }
     }
 
+    private static string[] SplitPendingLines(string text)
+    {
+        return text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+    }
+
     private static void ProcessCompletedLineLocked(ActiveJobState job, string line)
     {
         if (string.IsNullOrWhiteSpace(line))
@@ -604,7 +720,60 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
             return;
         }
 
-        if (AptParsers.TryParseAptStatusLine(line, out AptStatusProgress? status) && status is not null)
+        int searchFrom = 0;
+        while (searchFrom < line.Length)
+        {
+            int statusIdx = FindEmbeddedStatusPrefixIndex(line, searchFrom);
+            if (statusIdx < 0)
+            {
+                ProcessSingleSegmentLocked(job, line[searchFrom..]);
+                break;
+            }
+
+            if (statusIdx > searchFrom)
+            {
+                ProcessSingleSegmentLocked(job, line[searchFrom..statusIdx]);
+                searchFrom = statusIdx;
+                continue;
+            }
+
+            // Status prefix starts at searchFrom; check if another status prefix was concatenated later on the same line.
+            int nextStatusIdx = FindEmbeddedStatusPrefixIndex(line, searchFrom + 1);
+            if (nextStatusIdx > searchFrom)
+            {
+                ProcessSingleSegmentLocked(job, line[searchFrom..nextStatusIdx]);
+                searchFrom = nextStatusIdx;
+                continue;
+            }
+
+            ProcessSingleSegmentLocked(job, line[searchFrom..]);
+            break;
+        }
+    }
+
+    private static int FindEmbeddedStatusPrefixIndex(string line, int startIndex)
+    {
+        int earliest = -1;
+        foreach (string prefix in AptStatusPrefixes)
+        {
+            int idx = line.IndexOf(prefix, startIndex, StringComparison.Ordinal);
+            if (idx >= 0 && (earliest < 0 || idx < earliest))
+            {
+                earliest = idx;
+            }
+        }
+
+        return earliest;
+    }
+
+    private static void ProcessSingleSegmentLocked(ActiveJobState job, string segment)
+    {
+        if (string.IsNullOrWhiteSpace(segment))
+        {
+            return;
+        }
+
+        if (AptParsers.TryParseAptStatusLine(segment, out AptStatusProgress? status) && status is not null)
         {
             switch (status.Kind)
             {
@@ -653,13 +822,30 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
             }
         }
 
-        if (AptParsers.IsDpkgMutatingLogLine(line))
+        string trimmed = segment.Trim();
+        if (IsProgressSpinnerNoise(trimmed))
         {
-            job.CanCancel = false;
-            job.StatusMessage = line.Trim();
+            return;
         }
 
-        job.AppendLog(line);
+        if (AptParsers.IsDpkgMutatingLogLine(trimmed))
+        {
+            job.CanCancel = false;
+            job.StatusMessage = trimmed;
+        }
+
+        job.AppendLog(segment);
+    }
+
+    private static bool IsProgressSpinnerNoise(string trimmed)
+    {
+        if (AptSpinnerLineRegex().IsMatch(trimmed))
+        {
+            return true;
+        }
+
+        return trimmed is "[Working]" or "[Waiting for headers]" ||
+               (trimmed.StartsWith("[Connecting", StringComparison.Ordinal) && trimmed.EndsWith(']'));
     }
 
     private void AppendSystemLog(ActiveJobState job, string message)
@@ -716,11 +902,7 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
             {
                 job.State = PackageJobState.Failed;
                 job.StatusMessage = "Операция завершилась с ошибкой.";
-                job.ErrorMessage = !string.IsNullOrWhiteSpace(result.StdErr)
-                    ? result.StdErr.Trim()
-                    : (!string.IsNullOrWhiteSpace(result.StdOut)
-                        ? result.StdOut.Trim()
-                        : $"Команда завершилась с кодом {result.ExitCode}.");
+                job.ErrorMessage = BuildConciseErrorMessageLocked(job, result);
             }
 
             snapshot = job.BuildSnapshot();
@@ -728,6 +910,85 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
         }
 
         NotifyJobChanged(snapshot);
+    }
+
+    private static string BuildConciseErrorMessageLocked(ActiveJobState job, CommandResult result)
+    {
+        const int maxDiagnosticLines = 8;
+        var diagnosticLines = new List<string>(maxDiagnosticLines);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var fallbackLines = new List<string>();
+
+        IEnumerable<string> rawSources = Enumerable.Empty<string>()
+            .Concat(SplitCleanedLines(result.StdErr))
+            .Concat(job.GetLogLinesView().Select(l => l.Trim()))
+            .Concat(SplitCleanedLines(result.StdOut));
+
+        foreach (string line in rawSources)
+        {
+            if (string.IsNullOrWhiteSpace(line) ||
+                IsProgressSpinnerNoise(line) ||
+                AptParsers.TryParseAptStatusLine(line, out _))
+            {
+                continue;
+            }
+
+            fallbackLines.Add(line);
+
+            if (IsDiagnosticLine(line) && seen.Add(line))
+            {
+                diagnosticLines.Add(line);
+                if (diagnosticLines.Count >= maxDiagnosticLines)
+                {
+                    break;
+                }
+            }
+        }
+
+        if (diagnosticLines.Count > 0)
+        {
+            return string.Join('\n', diagnosticLines);
+        }
+
+        if (fallbackLines.Count > 0)
+        {
+            string[] tail = fallbackLines
+                .Distinct(StringComparer.Ordinal)
+                .TakeLast(3)
+                .ToArray();
+            if (tail.Length > 0)
+            {
+                return string.Join('\n', tail);
+            }
+        }
+
+        return $"Команда завершилась с кодом {result.ExitCode}.";
+    }
+
+    private static IEnumerable<string> SplitCleanedLines(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            yield break;
+        }
+
+        foreach (string raw in text.Replace("\r\n", "\n", StringComparison.Ordinal).Split(['\r', '\n']))
+        {
+            string trimmed = raw.Trim();
+            if (!string.IsNullOrEmpty(trimmed))
+            {
+                yield return trimmed;
+            }
+        }
+    }
+
+    private static bool IsDiagnosticLine(string trimmedLine)
+    {
+        return trimmedLine.StartsWith("E:", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("Err:", StringComparison.OrdinalIgnoreCase) ||
+               trimmedLine.StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase) ||
+               trimmedLine.StartsWith("W:", StringComparison.Ordinal) ||
+               trimmedLine.StartsWith("dpkg:", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task CleanupStagedDebAsync(PackageJobRequest request, UserExecutionSession clonedSession)
@@ -908,8 +1169,11 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
         IReadOnlyList<string> commandTokens,
         IReadOnlyList<string> trailingArgs)
     {
-        var args = new List<string>(8 + commandTokens.Count + trailingArgs.Count)
+        var args = new List<string>(10 + commandTokens.Count + trailingArgs.Count)
         {
+            "-q",
+            "-o",
+            "Dpkg::Use-Pty=0",
             "-y",
             "-o",
             "Dpkg::Options::=--force-confdef",
@@ -986,6 +1250,8 @@ public sealed class PackageJobCoordinator : IPackageJobCoordinator
 
             _logQueue.Enqueue(line);
         }
+
+        public IEnumerable<string> GetLogLinesView() => _logQueue;
 
         public PackageJobSnapshot BuildSnapshot()
         {

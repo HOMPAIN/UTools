@@ -7,10 +7,14 @@ using UTools.CommandRunner.Execution;
 using UTools.CommandRunner.Files;
 using UTools.CommandRunner.Models;
 using UTools.CommandRunner.Session;
+using UTools.Modules.Common;
+using UTools.Modules.Users;
 
 ILinuxCommandRunner commandRunner = new LinuxCommandRunner();
 ILinuxAuthService authService = new LinuxAuthService(commandRunner);
 ILinuxFileAccessor fileAccessor = new LinuxFileAccessor(commandRunner);
+IUserManagementService userService = new LinuxUserManagementService(commandRunner, fileAccessor);
+IGroupManagementService groupService = new LinuxGroupManagementService(commandRunner, fileAccessor);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -30,6 +34,9 @@ try
         "exec" => await HandleExecAsync(subArgs, commandRunner, authService).ConfigureAwait(false),
         "file-stat" => await HandleFileStatAsync(subArgs, fileAccessor, authService).ConfigureAwait(false),
         "self-test-runner" => await HandleSelfTestAsync(subArgs, commandRunner, authService, fileAccessor).ConfigureAwait(false),
+        "users" => await HandleUsersCommandAsync(subArgs, userService, authService).ConfigureAwait(false),
+        "groups" => await HandleGroupsCommandAsync(subArgs, groupService, authService).ConfigureAwait(false),
+        "self-test-users" => await HandleSelfTestUsersAsync(subArgs, commandRunner, authService, fileAccessor, userService, groupService).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -537,6 +544,412 @@ static async Task<int> HandleSelfTestAsync(
     }
 }
 
+static async Task<int> HandleUsersCommandAsync(
+    string[] subArgs,
+    IUserManagementService userService,
+    ILinuxAuthService authService)
+{
+    bool json = subArgs.Contains("--json");
+    if (subArgs.Length == 0 || subArgs[0] is "-h" or "--help")
+    {
+        PrintUsage();
+        return subArgs.Length == 0 ? 2 : 0;
+    }
+
+    string action = subArgs[0];
+    string[] actionArgs = subArgs[1..];
+
+    return action switch
+    {
+        "list" => await HandleUsersListAsync(actionArgs, userService, authService).ConfigureAwait(false),
+        "get" => await HandleUsersGetAsync(actionArgs, userService, authService).ConfigureAwait(false),
+        _ => WriteUsageError($"Unknown users subcommand '{action}'. Expected: list or get.", json)
+    };
+}
+
+static async Task<int> HandleUsersListAsync(
+    string[] args,
+    IUserManagementService userService,
+    ILinuxAuthService authService)
+{
+    UserFilterPreset preset = UserFilterPreset.Regular;
+    string? search = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        string arg = args[i];
+        switch (arg)
+        {
+            case "--json":
+                json = true;
+                break;
+            case "--preset":
+                if (!TryReadOptionValue(args, ref i, out string? presetStr) ||
+                    !TryParseUserPreset(presetStr, out preset))
+                    return WriteUsageError("Invalid --preset value. Expected: regular|ssh|admins|system|locked|online|all.", json);
+                break;
+            case "--search":
+                if (!TryReadOptionValue(args, ref i, out search))
+                    return WriteUsageError("Missing value for --search.", json);
+                break;
+            case "--user":
+                if (!TryReadOptionValue(args, ref i, out user))
+                    return WriteUsageError("Missing value for --user.", json);
+                break;
+            case "--pass-env":
+                if (!TryReadOptionValue(args, ref i, out passEnv))
+                    return WriteUsageError("Missing value for --pass-env.", json);
+                break;
+            case "--pass-stdin":
+                passStdin = true;
+                break;
+            case "-h":
+            case "--help":
+                PrintUsage();
+                return 0;
+            default:
+                return WriteUsageError($"Unknown option '{arg}' for users list.", json);
+        }
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<UserSummaryDto>> res = await userService
+            .GetUsersAsync(new UserFilterQuery(preset, search), session)
+            .ConfigureAwait(false);
+
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list users.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (UserSummaryDto u in res.Value)
+            {
+                Console.WriteLine($"{u.Username} (UID={u.Uid}) | Sudo={u.SudoMode} | Locked={u.IsAccountLocked} | PwdLocked={u.IsPasswordLocked} | Ssh={u.SshAccess.CanLoginViaSsh} (keys={u.SshAccess.AuthorizedKeysCount}) | Online={u.IsOnline} | Priv={u.HasPrivilegedDetails}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleUsersGetAsync(
+    string[] args,
+    IUserManagementService userService,
+    ILinuxAuthService authService)
+{
+    string? targetUsername = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        string arg = args[i];
+        switch (arg)
+        {
+            case "--json":
+                json = true;
+                break;
+            case "--user":
+                if (!TryReadOptionValue(args, ref i, out user))
+                    return WriteUsageError("Missing value for --user.", json);
+                break;
+            case "--pass-env":
+                if (!TryReadOptionValue(args, ref i, out passEnv))
+                    return WriteUsageError("Missing value for --pass-env.", json);
+                break;
+            case "--pass-stdin":
+                passStdin = true;
+                break;
+            case "-h":
+            case "--help":
+                PrintUsage();
+                return 0;
+            default:
+                if (arg.StartsWith('-'))
+                    return WriteUsageError($"Unknown option '{arg}' for users get.", json);
+                if (targetUsername is not null)
+                    return WriteUsageError($"Unexpected positional argument '{arg}'.", json);
+                targetUsername = arg;
+                break;
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(targetUsername))
+    {
+        return WriteUsageError("Username is required for users get <username>.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<UserDetailsDto> res = await userService.GetUserDetailsAsync(targetUsername, session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? $"Failed to inspect user '{targetUsername}'.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            UserDetailsDto d = res.Value;
+            Console.WriteLine($"User: {d.Profile.Username} (UID={d.Profile.Uid}, PrimaryGroup={d.Profile.PrimaryGroupName}, Display='{d.Profile.DisplayName}')");
+            Console.WriteLine($"Home: {d.Profile.HomePath} (Exists={d.Profile.HomeHealth.Exists}, Perms={d.Profile.HomeHealth.OctalPermissions}, Healthy={d.Profile.HomeHealth.IsHealthy}) | Shell={d.Profile.Shell}");
+            Console.WriteLine($"Auth: Password={d.AuthAndSsh.PasswordStatus}, AccountLocked={d.Profile.IsAccountLocked}, SshLogin={d.AuthAndSsh.EffectiveSshStatus.CanLogin} ({d.AuthAndSsh.EffectiveSshStatus.SummaryReason})");
+            Console.WriteLine($"Sudo: {d.GroupsAndSudo.SudoMode} (CustomFile={d.GroupsAndSudo.HasCustomSudoersFile}) | Processes={d.ActivityAndMaintenance.ActiveProcesses.Count} | Sessions={d.ActivityAndMaintenance.ActiveSessions.Count} | Priv={d.HasPrivilegedDetails}");
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleGroupsCommandAsync(
+    string[] subArgs,
+    IGroupManagementService groupService,
+    ILinuxAuthService authService)
+{
+    bool json = subArgs.Contains("--json");
+    if (subArgs.Length == 0 || subArgs[0] is "-h" or "--help")
+    {
+        PrintUsage();
+        return subArgs.Length == 0 ? 2 : 0;
+    }
+
+    if (subArgs[0] != "list")
+    {
+        return WriteUsageError($"Unknown groups subcommand '{subArgs[0]}'. Expected: list.", json);
+    }
+
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    json = false;
+
+    string[] args = subArgs[1..];
+    for (int i = 0; i < args.Length; i++)
+    {
+        string arg = args[i];
+        switch (arg)
+        {
+            case "--json":
+                json = true;
+                break;
+            case "--user":
+                if (!TryReadOptionValue(args, ref i, out user))
+                    return WriteUsageError("Missing value for --user.", json);
+                break;
+            case "--pass-env":
+                if (!TryReadOptionValue(args, ref i, out passEnv))
+                    return WriteUsageError("Missing value for --pass-env.", json);
+                break;
+            case "--pass-stdin":
+                passStdin = true;
+                break;
+            case "-h":
+            case "--help":
+                PrintUsage();
+                return 0;
+            default:
+                return WriteUsageError($"Unknown option '{arg}' for groups list.", json);
+        }
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<GroupDetailsDto>> res = await groupService.GetGroupsAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list groups.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (GroupDetailsDto g in res.Value)
+            {
+                Console.WriteLine($"{g.Name} (GID={g.Gid}, {g.Category}, System={g.IsSystemGroup}, CanDelete={g.CanDelete}) | Primary=[{string.Join(',', g.PrimaryUsers)}] | Secondary=[{string.Join(',', g.SecondaryMembers)}]");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleSelfTestUsersAsync(
+    string[] subArgs,
+    ILinuxCommandRunner runner,
+    ILinuxAuthService authService,
+    ILinuxFileAccessor fileAccessor,
+    IUserManagementService userService,
+    IGroupManagementService groupService)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < subArgs.Length; i++)
+    {
+        string arg = subArgs[i];
+        switch (arg)
+        {
+            case "--json":
+                json = true;
+                break;
+            case "--user":
+                if (!TryReadOptionValue(subArgs, ref i, out user))
+                    return WriteUsageError("Missing value for --user.", json);
+                break;
+            case "--pass-env":
+                if (!TryReadOptionValue(subArgs, ref i, out passEnv))
+                    return WriteUsageError("Missing value for --pass-env.", json);
+                break;
+            case "--pass-stdin":
+                passStdin = true;
+                break;
+            case "-h":
+            case "--help":
+                PrintUsage();
+                return 0;
+            default:
+                return WriteUsageError($"Unknown option '{arg}' for self-test-users.", json);
+        }
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        var selfTest = new SelfTestUsersRunner(runner, authService, fileAccessor, userService, groupService);
+        SelfTestOutput output = await selfTest.RunAsync(session).ConfigureAwait(false);
+
+        if (json)
+        {
+            CliJson.Write(output);
+        }
+        else
+        {
+            foreach (SelfTestCaseOutput c in output.Cases)
+            {
+                string status = c.Passed ? "PASS" : "FAIL";
+                Console.WriteLine($"[{status}] #{c.Id} {c.Name} ({c.DurationMs:F1}ms): {c.Details}");
+            }
+
+            Console.WriteLine($"Summary: {output.PassedCases}/{output.TotalCases} passed, {output.FailedCases} failed.");
+        }
+
+        return output.AllPassed ? 0 : 1;
+    }
+}
+
+static Task<(UserExecutionSession? Session, string? Error, CommandFailureKind FailureKind)> ResolveOptionalUserSessionAsync(
+    string? user,
+    string? passEnv,
+    bool passStdin,
+    ILinuxAuthService authService)
+{
+    if (string.IsNullOrWhiteSpace(user))
+    {
+        if (passEnv is not null || passStdin)
+        {
+            return Task.FromResult<(UserExecutionSession?, string?, CommandFailureKind)>(
+                (null, "--pass-env / --pass-stdin requires --user <name>.", CommandFailureKind.NonZeroExit));
+        }
+
+        return Task.FromResult<(UserExecutionSession?, string?, CommandFailureKind)>(
+            (UserExecutionSession.CurrentProcess(), null, CommandFailureKind.None));
+    }
+
+    return ResolveSessionAsync(CommandPrivilegeMode.RequireSudo, user, passEnv, passStdin, authService);
+}
+
+static bool TryParseUserPreset(string raw, out UserFilterPreset preset)
+{
+    switch (raw.Trim().ToLowerInvariant())
+    {
+        case "regular":
+            preset = UserFilterPreset.Regular;
+            return true;
+        case "ssh":
+        case "sshallowed":
+            preset = UserFilterPreset.SshAllowed;
+            return true;
+        case "admins":
+        case "administrators":
+            preset = UserFilterPreset.Administrators;
+            return true;
+        case "system":
+            preset = UserFilterPreset.System;
+            return true;
+        case "locked":
+            preset = UserFilterPreset.Locked;
+            return true;
+        case "online":
+            preset = UserFilterPreset.Online;
+            return true;
+        case "all":
+            preset = UserFilterPreset.All;
+            return true;
+        default:
+            preset = UserFilterPreset.Regular;
+            return false;
+    }
+}
+
+static int WriteModuleFailure(ModuleErrorCode errorCode, string message, bool json)
+{
+    if (json)
+    {
+        CliJson.Write(new { errorCode, error = message });
+    }
+
+    Console.Error.WriteLine($"Error ({errorCode}): {message}");
+    return 1;
+}
+
 static async Task<(UserExecutionSession? Session, string? Error, CommandFailureKind FailureKind)> ResolveSessionAsync(
     CommandPrivilegeMode privilegeMode,
     string? user,
@@ -684,12 +1097,16 @@ static void PrintUsage()
 {
     Console.WriteLine(
         """
-        UTools CLI (Stage 1 - CommandRunner)
+        UTools CLI (Stage 1 & Stage 2)
         Commands:
           ping [--json]
           auth --user <name> (--pass-env <VAR> | --pass-stdin) [--json]
           exec [--mode current|user|sudo] [--user <name> (--pass-env <VAR> | --pass-stdin)] [--timeout-ms <N>] [--json] -- <cmd> [args...]
           file-stat --path <p> [--mode current|user|sudo] [--user <name> (--pass-env <VAR> | --pass-stdin)] [--json]
           self-test-runner --regular-user <u1> --regular-pass-env <ENV1> --sudo-user <u2> --sudo-pass-env <ENV2> [--json]
+          users list [--preset regular|ssh|admins|system|locked|online|all] [--search <text>] [--user <name> --pass-env <VAR>] [--json]
+          users get <username> [--user <name> --pass-env <VAR>] [--json]
+          groups list [--user <name> --pass-env <VAR>] [--json]
+          self-test-users [--user <sudoUser> --pass-env <VAR>] [--json]
         """);
 }

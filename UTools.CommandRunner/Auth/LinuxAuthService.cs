@@ -112,7 +112,8 @@ public sealed class LinuxAuthService : ILinuxAuthService
                 environment: null,
                 forceEnglishLocale: true,
                 timeout: TimeSpan.FromSeconds(15),
-                ct).ConfigureAwait(false);
+                onOutput: null,
+                ct: ct).ConfigureAwait(false);
 
             if (pty.TimedOut)
             {

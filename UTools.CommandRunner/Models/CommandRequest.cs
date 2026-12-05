@@ -23,6 +23,8 @@ public sealed record CommandRequest
 
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(15);
 
+    public Action<CommandOutputChunk>? OnOutput { get; init; }
+
     public override string ToString()
     {
         string inputDisplay = StandardInput is null

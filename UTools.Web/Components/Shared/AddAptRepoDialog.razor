@@ -1,0 +1,158 @@
+@implements IDisposable
+@inject IPackageManagementService PackageService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudTextField @bind-Value="_nameSlug"
+                          Label="Идентификатор файла (slug)"
+                          Placeholder="my-repo"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          AutoFocus="true"
+                          Disabled="_busy"
+                          HelperText="@($"Будет создан файл /etc/apt/sources.list.d/utools-{PreviewSlug}.list")"
+                          Class="utools-mono" />
+
+            <MudTextField @bind-Value="_uri"
+                          Label="URI репозитория"
+                          Placeholder="https://example.com/apt"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField @bind-Value="_suite"
+                          Label="Дистрибутив / Suite"
+                          Placeholder="noble"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField @bind-Value="_components"
+                          Label="Компоненты (через пробел)"
+                          Placeholder="main"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_includeSourcePackages"
+                         Label="Добавить также пакеты с исходным кодом (deb-src)"
+                         Color="Color.Primary"
+                         Dense="true"
+                         Disabled="_busy" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось добавить репозиторий" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || !IsFormFilled())">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Сохранение…</span>
+            }
+            else
+            {
+                <span>Добавить</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _nameSlug = string.Empty;
+    private string _uri = string.Empty;
+    private string _suite = string.Empty;
+    private string _components = "main";
+    private bool _includeSourcePackages;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    private string PreviewSlug => string.IsNullOrWhiteSpace(_nameSlug) ? "<slug>" : _nameSlug.Trim();
+
+    private bool IsFormFilled() =>
+        !string.IsNullOrWhiteSpace(_nameSlug) &&
+        !string.IsNullOrWhiteSpace(_uri) &&
+        !string.IsNullOrWhiteSpace(_suite) &&
+        !string.IsNullOrWhiteSpace(_components);
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            var req = new AddAptRepositoryRequest(
+                NameSlug: _nameSlug.Trim(),
+                Uri: _uri.Trim(),
+                Suite: _suite.Trim(),
+                Components: _components.Trim(),
+                IncludeSourcePackages: _includeSourcePackages);
+
+            ModuleResult<AptRepositoryDto> res = await PackageService
+                .AddCustomRepositoryAsync(req, session, _disposeCts.Token);
+
+            if (!res.Succeeded || res.Value is null)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(res.Value));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

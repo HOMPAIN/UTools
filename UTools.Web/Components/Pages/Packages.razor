@@ -1,0 +1,1956 @@
+@page "/packages"
+@implements IDisposable
+@inject IPackageManagementService PackageService
+@inject IPackageJobCoordinator JobCoordinator
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Пакеты — UTools</PageTitle>
+
+@{
+    bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+    bool jobRunning = IsJobRunning();
+    bool mutateDisabled = !canSudo || jobRunning;
+    string mutateTooltip = !canSudo
+        ? "Требуются права sudo"
+        : (jobRunning ? "Дождитесь завершения текущей фоновой операции" : string.Empty);
+}
+
+<PackageJobBanner OnJobCompleted="OnJobCompletedAsync" />
+
+@if (_status is { } st)
+{
+    @if (st.NeedsDpkgRepair)
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-3">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                <div>
+                    <MudText Typo="Typo.subtitle2">Обнаружена прерванная установка или настройка пакетов (dpkg)</MudText>
+                    @if (!string.IsNullOrWhiteSpace(st.BrokenStateReason))
+                    {
+                        <MudText Typo="Typo.body2" Class="utools-mono">@st.BrokenStateReason</MudText>
+                    }
+                </div>
+                <MudSpacer />
+                <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                    <span class="d-inline-block">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Error"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.Build"
+                                   OnClick="StartRepairBrokenPackagesAsync"
+                                   Disabled="mutateDisabled">
+                            Исправить прерванную установку
+                        </MudButton>
+                    </span>
+                </MudTooltip>
+            </MudStack>
+        </MudAlert>
+    }
+
+    @if (st.IsAptLocked)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined" Class="mb-3">
+            База пакетов APT/dpkg сейчас заблокирована процессом:
+            <b class="utools-mono">@(st.LockHolderProcess ?? "другой процесс apt/dpkg")</b>.
+        </MudAlert>
+    }
+
+    @if (st.RebootRequired)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined" Class="mb-3">
+            Требуется перезагрузка системы для завершения обновления пакетов
+            @if (st.RebootRequiredPackages.Count > 0)
+            {
+                <span>: <span class="utools-mono">@string.Join(", ", st.RebootRequiredPackages)</span></span>
+            }
+        </MudAlert>
+    }
+}
+
+<MudTabs Outlined="true"
+         Rounded="true"
+         TabPanelsClass="pa-4"
+         ActivePanelIndex="_activeTabIndex"
+         ActivePanelIndexChanged="OnTabIndexChangedAsync">
+    @* ===================== TAB 0: UPDATES ===================== *@
+    <MudTabPanel Text="Обновления"
+                 Icon="@Icons.Material.Filled.SystemUpdateAlt"
+                 BadgeData="@(_status is { UpgradableCount: > 0 } s ? (object)s.UpgradableCount : null)"
+                 BadgeColor="Color.Info">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+            @if (_status?.LastUpdateListAt is { } lastSync)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Последнее обновление списков: @UiText.DateTime(lastSync)
+                </MudText>
+            }
+            <MudSpacer />
+            <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Sync"
+                               OnClick="StartUpdateListsAsync"
+                               Disabled="mutateDisabled">
+                        Проверить обновления
+                    </MudButton>
+                    @if (_selectedUpdates.Count > 0)
+                    {
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Info"
+                                   StartIcon="@Icons.Material.Filled.SystemUpdateAlt"
+                                   OnClick="UpgradeSelectedWithPreviewAsync"
+                                   Disabled="mutateDisabled">
+                            Обновить выбранные (@_selectedUpdates.Count)
+                        </MudButton>
+                    }
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Upgrade"
+                               OnClick="UpgradeAllWithPreviewAsync"
+                               Disabled="@(mutateDisabled || _status is not { UpgradableCount: > 0 })">
+                        Обновить все
+                    </MudButton>
+                </MudStack>
+            </MudTooltip>
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(0))"
+                       Disabled="@(_statusLoading || _updatesLoading)">
+                Обновить
+            </MudButton>
+        </MudStack>
+
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3">
+                <MudChipSet T="UpgradableFilter"
+                            SelectedValue="_updatesFilter"
+                            SelectedValueChanged="OnUpdatesFilterChangedAsync"
+                            SelectionMode="SelectionMode.SingleSelection"
+                            CheckMark="false"
+                            Variant="Variant.Outlined"
+                            SelectedColor="Color.Primary">
+                    @foreach (UpgradableFilter filter in UiText.UpgradableFilterOrder)
+                    {
+                        <MudChip T="UpgradableFilter" Value="filter" Text="@UiText.UpgradableFilterName(filter)" />
+                    }
+                </MudChipSet>
+                <MudSpacer />
+                <MudTextField T="string"
+                              @bind-Value="_updatesSearch"
+                              Placeholder="Фильтр по имени или источнику"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              DebounceInterval="250"
+                              Clearable="true"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Class="utools-search" />
+            </MudStack>
+        </MudPaper>
+
+        @if (_updatesError is not null)
+        {
+            <ErrorAlert Title="Не удалось загрузить список обновлений" Code="_updatesErrorCode" Message="@_updatesError" />
+        }
+
+        @{ List<UpgradablePackageDto> filteredUpdates = GetFilteredUpdates(); }
+
+        <MudTable T="UpgradablePackageDto"
+                  Items="filteredUpdates"
+                  Loading="_updatesLoading"
+                  MultiSelection="true"
+                  @bind-SelectedItems="_selectedUpdates"
+                  Hover="true"
+                  Dense="true"
+                  Breakpoint="Breakpoint.Sm"
+                  OnRowClick="OnUpdateRowClickAsync"
+                  RowClass="utools-clickable-row">
+            <HeaderContent>
+                <MudTh>Пакет</MudTh>
+                <MudTh>Версия</MudTh>
+                <MudTh>Источник и метки</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Пакет">
+                    <MudText Typo="Typo.body1"><b>@context.Name</b></MudText>
+                    @if (!string.IsNullOrWhiteSpace(context.Summary))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Summary</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Версия" Class="utools-mono">
+                    <span>@context.InstalledVersion</span>
+                    <span class="mx-1">→</span>
+                    <b>@context.CandidateVersion</b>
+                </MudTd>
+                <MudTd DataLabel="Источник и метки">
+                    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
+                        @if (context.IsSecurityUpdate)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error">Безопасность</MudChip>
+                        }
+                        @if (context.IsKernelOrSystem)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info">Ядро/система</MudChip>
+                        }
+                        @if (context.IsHeld)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">Hold</MudChip>
+                        }
+                        @if (context.IsPhased)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Phased</MudChip>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(context.Origin))
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-break">@context.Origin</MudText>
+                        }
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+                    @(_updatesLoading ? "Загрузка…" : "Доступных обновлений не найдено.")
+                </MudText>
+            </NoRecordsContent>
+        </MudTable>
+
+        @if (_updates is not null)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
+                Показано: @filteredUpdates.Count из @_updates.Count
+            </MudText>
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 1: CATALOG ===================== *@
+    <MudTabPanel Text="Пакеты" Icon="@Icons.Material.Filled.Inventory2">
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                <MudChipSet T="PackageQueryMode"
+                            SelectedValue="_catalogMode"
+                            SelectedValueChanged="OnCatalogModeChangedAsync"
+                            SelectionMode="SelectionMode.SingleSelection"
+                            CheckMark="false"
+                            Variant="Variant.Outlined"
+                            SelectedColor="Color.Primary">
+                    @foreach (PackageQueryMode mode in UiText.PackageQueryModeOrder)
+                    {
+                        <MudChip T="PackageQueryMode" Value="mode" Text="@UiText.PackageQueryModeName(mode)" />
+                    }
+                </MudChipSet>
+                <MudSpacer />
+                <MudTextField T="string"
+                              Value="_catalogSearch"
+                              ValueChanged="OnCatalogSearchInputAsync"
+                              Placeholder="@(_catalogMode == PackageQueryMode.RepositorySearch ? "Поиск в репозиториях (мин. 2 символа)" : "Фильтр по имени или описанию")"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              Clearable="true"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Class="utools-search" />
+                <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                    <span class="d-inline-block">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.UploadFile"
+                                   OnClick="OpenInstallDebDialogAsync"
+                                   Disabled="mutateDisabled">
+                            Установить .deb файл…
+                        </MudButton>
+                    </span>
+                </MudTooltip>
+                <MudButton Variant="Variant.Outlined"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           OnClick="@(() => RefreshTabAsync(1))"
+                           Disabled="@(_statusLoading || _catalogLoading)">
+                    Обновить
+                </MudButton>
+            </MudStack>
+        </MudPaper>
+
+        @if (_catalogMode == PackageQueryMode.RepositorySearch && (_catalogSearch?.Trim().Length ?? 0) < 2)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-3">
+                Введите минимум 2 символа для поиска в репозиториях APT
+            </MudAlert>
+        }
+
+        @if (_catalogError is not null)
+        {
+            <ErrorAlert Title="Не удалось получить список пакетов" Code="_catalogErrorCode" Message="@_catalogError" />
+        }
+
+        <MudTable T="PackageSummaryDto"
+                  Items="_catalogItems ?? []"
+                  Loading="_catalogLoading"
+                  RowsPerPage="50"
+                  Hover="true"
+                  Dense="true"
+                  Breakpoint="Breakpoint.Sm"
+                  OnRowClick="OnCatalogRowClickAsync"
+                  RowClass="utools-clickable-row">
+            <HeaderContent>
+                <MudTh>Пакет</MudTh>
+                <MudTh>Версия</MudTh>
+                <MudTh>Размер</MudTh>
+                <MudTh>Статус</MudTh>
+                <MudTh>Действия</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Пакет">
+                    <MudText Typo="Typo.body1"><b>@context.Name</b></MudText>
+                    @if (!string.IsNullOrWhiteSpace(context.Summary))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Summary</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Версия" Class="utools-mono">
+                    <span>@UiText.OrDash(context.Version)</span>
+                    @if (!string.IsNullOrWhiteSpace(context.CandidateVersion) &&
+                         context.InstallState != PackageInstallState.NotInstalled &&
+                         !string.Equals(context.CandidateVersion, context.Version, StringComparison.Ordinal))
+                    {
+                        <span class="mx-1">→</span>
+                        <MudText Typo="Typo.body2" Inline="true" Color="Color.Info"><b>@context.CandidateVersion</b></MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Размер">@UiText.FormatSizeKb(context.InstalledSizeKb)</MudTd>
+                <MudTd DataLabel="Статус">
+                    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                        @if (context.InstallState == PackageInstallState.NotInstalled)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">не установлен</MudChip>
+                        }
+                        else if (context.InstallState == PackageInstallState.ResidualConfig)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning">rc</MudChip>
+                        }
+                        else if (context.InstallState == PackageInstallState.HalfConfigured)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error">требует настройки</MudChip>
+                        }
+                        @if (context.IsManual)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">ручной</MudChip>
+                        }
+                        @if (context.IsHeld)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">hold</MudChip>
+                        }
+                    </MudStack>
+                </MudTd>
+                <MudTd DataLabel="Действия">
+                    <div @onclick:stopPropagation="true">
+                        <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                            <MudStack Row="true" Spacing="1">
+                                @if (context.InstallState == PackageInstallState.NotInstalled)
+                                {
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               Disabled="mutateDisabled"
+                                               OnClick="@(() => InstallSinglePackageAsync(context.Name))">
+                                        Установить
+                                    </MudButton>
+                                }
+                                else
+                                {
+                                    @if (!string.IsNullOrWhiteSpace(context.CandidateVersion) &&
+                                         !string.Equals(context.CandidateVersion, context.Version, StringComparison.Ordinal))
+                                    {
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Info"
+                                                   Size="Size.Small"
+                                                   Disabled="mutateDisabled"
+                                                   OnClick="@(() => UpgradeSinglePackageAsync(context.Name))">
+                                            Обновить
+                                        </MudButton>
+                                    }
+                                    <MudButton Variant="Variant.Text"
+                                               Color="Color.Secondary"
+                                               Size="Size.Small"
+                                               Disabled="@(mutateDisabled || _rowActionBusy)"
+                                               OnClick="@(() => ToggleCatalogHoldAsync(context))">
+                                        @(context.IsHeld ? "Unhold" : "Hold")
+                                    </MudButton>
+                                }
+                            </MudStack>
+                        </MudTooltip>
+                    </div>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+                    @if (_catalogLoading)
+                    {
+                        <span>Поиск пакетов…</span>
+                    }
+                    else if (_catalogMode == PackageQueryMode.RepositorySearch && (_catalogSearch?.Trim().Length ?? 0) < 2)
+                    {
+                        <span>Введите минимум 2 символа для поиска в репозиториях APT.</span>
+                    }
+                    else
+                    {
+                        <span>Пакеты не найдены.</span>
+                    }
+                </MudText>
+            </NoRecordsContent>
+            <PagerContent>
+                <MudTablePager RowsPerPageString="Строк на странице:" />
+            </PagerContent>
+        </MudTable>
+
+        @if (_catalogItems is not null)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">Найдено: @_catalogItems.Count</MudText>
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 2: CLEANUP ===================== *@
+    <MudTabPanel Text="Очистка" Icon="@Icons.Material.Filled.CleaningServices">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+            <MudText Typo="Typo.h6">Очистка системы</MudText>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(2))"
+                       Disabled="@(_statusLoading || _cleanupLoading)">
+                Обновить
+            </MudButton>
+        </MudStack>
+
+        @if (_cleanupLoading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+
+        @if (_cleanupError is not null)
+        {
+            <ErrorAlert Title="Не удалось получить сводку очистки" Code="_cleanupErrorCode" Message="@_cleanupError" />
+        }
+
+        @if (_cleanup is { } cl)
+        {
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="4">
+                    <MudPaper Outlined="true" Class="pa-4" Style="height: 100%;">
+                        <MudStack Spacing="2" Style="height: 100%;">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudIcon Icon="@Icons.Material.Filled.AutoDelete" Color="Color.Warning" />
+                                <MudText Typo="Typo.h6">Неиспользуемые зависимости</MudText>
+                            </MudStack>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Автоматически установленные пакеты, которые больше не требуются (autoremove): <b>@cl.AutoremovePackages.Count</b>.
+                            </MudText>
+                            @if (cl.AutoremovePackages.Count > 0)
+                            {
+                                <div class="utools-job-log" style="max-height: 160px;">@string.Join(", ", cl.AutoremovePackages)</div>
+                            }
+                            <MudSpacer />
+                            <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                                <span class="d-inline-block">
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Warning"
+                                               StartIcon="@Icons.Material.Filled.DeleteSweep"
+                                               OnClick="AutoremoveWithPreviewAsync"
+                                               Disabled="@(mutateDisabled || cl.AutoremovePackages.Count == 0)">
+                                        Удалить зависимости…
+                                    </MudButton>
+                                </span>
+                            </MudTooltip>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="4">
+                    <MudPaper Outlined="true" Class="pa-4" Style="height: 100%;">
+                        <MudStack Spacing="2" Style="height: 100%;">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudIcon Icon="@Icons.Material.Filled.Storage" Color="Color.Info" />
+                                <MudText Typo="Typo.h6">Кэш скачанных пакетов</MudText>
+                            </MudStack>
+                            <MudText Typo="Typo.h5">@UiText.FormatBytes(cl.CacheBytes)</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Файлов .deb в <span class="utools-mono">/var/cache/apt/archives</span>: <b>@cl.CacheDebCount</b>.
+                            </MudText>
+                            <MudSpacer />
+                            <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Primary"
+                                               OnClick="@(() => StartCleanCacheAsync(autocleanOnly: false))"
+                                               Disabled="@(mutateDisabled || cl.CacheDebCount == 0)">
+                                        Очистить весь кэш
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Primary"
+                                               OnClick="@(() => StartCleanCacheAsync(autocleanOnly: true))"
+                                               Disabled="@(mutateDisabled || cl.CacheDebCount == 0)">
+                                        Удалить только устаревшие
+                                    </MudButton>
+                                </MudStack>
+                            </MudTooltip>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="4">
+                    <MudPaper Outlined="true" Class="pa-4" Style="height: 100%;">
+                        <MudStack Spacing="2" Style="height: 100%;">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudIcon Icon="@Icons.Material.Filled.SettingsBackupRestore" Color="Color.Error" />
+                                <MudText Typo="Typo.h6">Остаточные конфиги (rc)</MudText>
+                            </MudStack>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Удалённые пакеты с оставшимися файлами конфигурации: <b>@cl.ResidualConfigPackages.Count</b>.
+                            </MudText>
+                            @if (cl.ResidualConfigPackages.Count > 0)
+                            {
+                                <div class="utools-job-log" style="max-height: 160px;">@string.Join(", ", cl.ResidualConfigPackages)</div>
+                            }
+                            <MudSpacer />
+                            <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                                <span class="d-inline-block">
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Error"
+                                               StartIcon="@Icons.Material.Filled.CleaningServices"
+                                               OnClick="StartPurgeResidualConfigsAsync"
+                                               Disabled="@(mutateDisabled || cl.ResidualConfigPackages.Count == 0)">
+                                        Удалить остатки конфигов
+                                    </MudButton>
+                                </span>
+                            </MudTooltip>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 3: AUTO-UPDATES ===================== *@
+    <MudTabPanel Text="Автообновления" Icon="@Icons.Material.Filled.Schedule">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3" Spacing="2">
+            <MudText Typo="Typo.h6">Автоматические обновления (unattended-upgrades)</MudText>
+            @if (_autoUpdate is { IsUnattendedUpgradesInstalled: true } au)
+            {
+                <MudChip T="string" Size="Size.Small" Color="@(au.TimersActive ? Color.Success : Color.Default)">
+                    @(au.TimersActive ? "Таймеры systemd: активны" : "Таймеры systemd: неактивны")
+                </MudChip>
+            }
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(3))"
+                       Disabled="@(_statusLoading || _autoUpdateLoading)">
+                Обновить
+            </MudButton>
+        </MudStack>
+
+        @if (_autoUpdateLoading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+
+        @if (_autoUpdateError is not null)
+        {
+            <ErrorAlert Title="Ошибка настроек автообновления" Code="_autoUpdateErrorCode" Message="@_autoUpdateError" />
+        }
+
+        @if (_autoUpdate is { IsUnattendedUpgradesInstalled: false })
+        {
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudStack Spacing="2">
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        Пакет <span class="utools-mono">unattended-upgrades</span> не установлен в системе.
+                    </MudAlert>
+                    <div>
+                        <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                            <span class="d-inline-block">
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Download"
+                                           OnClick="InstallUnattendedUpgradesAsync"
+                                           Disabled="mutateDisabled">
+                                    Установить unattended-upgrades
+                                </MudButton>
+                            </span>
+                        </MudTooltip>
+                    </div>
+                </MudStack>
+            </MudPaper>
+        }
+        else if (_autoUpdate is not null)
+        {
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudStack Spacing="3">
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" md="6">
+                            <MudStack Spacing="2">
+                                <MudSwitch T="bool"
+                                           @bind-Value="_editAutoEnabled"
+                                           Label="Включить автообновления"
+                                           Color="Color.Primary"
+                                           Disabled="@(!canSudo || _autoSaveBusy)" />
+
+                                <MudSelect T="AutoUpdateMode"
+                                           @bind-Value="_editAutoMode"
+                                           Label="Режим обновлений"
+                                           Variant="Variant.Outlined"
+                                           Margin="Margin.Dense"
+                                           Disabled="@(!canSudo || _autoSaveBusy)">
+                                    <MudSelectItem T="AutoUpdateMode" Value="AutoUpdateMode.SecurityOnly">
+                                        @UiText.AutoUpdateModeName(AutoUpdateMode.SecurityOnly)
+                                    </MudSelectItem>
+                                    <MudSelectItem T="AutoUpdateMode" Value="AutoUpdateMode.AllUpdates">
+                                        @UiText.AutoUpdateModeName(AutoUpdateMode.AllUpdates)
+                                    </MudSelectItem>
+                                </MudSelect>
+
+                                <MudCheckBox T="bool"
+                                             @bind-Value="_editAutoRemoveUnused"
+                                             Label="Удалять неиспользуемые зависимости"
+                                             Color="Color.Primary"
+                                             Dense="true"
+                                             Disabled="@(!canSudo || _autoSaveBusy)" />
+                            </MudStack>
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudStack Spacing="2">
+                                <MudCheckBox T="bool"
+                                             @bind-Value="_editAutoReboot"
+                                             Label="Автоматическая перезагрузка при необходимости"
+                                             Color="Color.Warning"
+                                             Dense="true"
+                                             Disabled="@(!canSudo || _autoSaveBusy)" />
+
+                                <MudTextField @bind-Value="_editAutoRebootTime"
+                                              Label="Время перезагрузки (HH:mm)"
+                                              Placeholder="02:00"
+                                              Variant="Variant.Outlined"
+                                              Margin="Margin.Dense"
+                                              Disabled="@(!canSudo || _autoSaveBusy || !_editAutoReboot)"
+                                              Class="utools-mono" />
+                            </MudStack>
+                        </MudItem>
+                    </MudGrid>
+
+                    <div>
+                        <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+                            <span class="d-inline-block">
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Save"
+                                           OnClick="SaveAutoUpdateSettingsAsync"
+                                           Disabled="@(!canSudo || _autoSaveBusy)">
+                                    @(_autoSaveBusy ? "Сохранение…" : "Сохранить настройки")
+                                </MudButton>
+                            </span>
+                        </MudTooltip>
+                    </div>
+                </MudStack>
+            </MudPaper>
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 4: REPOSITORIES ===================== *@
+    <MudTabPanel Text="Источники" Icon="@Icons.Material.Filled.Dns">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3" Spacing="2">
+            <MudText Typo="Typo.h6">Источники пакетов (APT)</MudText>
+            <MudSpacer />
+            <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+                <span class="d-inline-block">
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="OpenAddRepoDialogAsync"
+                               Disabled="@(!canSudo || _repoBusy)">
+                        Добавить репозиторий
+                    </MudButton>
+                </span>
+            </MudTooltip>
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(4))"
+                       Disabled="@(_statusLoading || _reposLoading)">
+                Обновить
+            </MudButton>
+        </MudStack>
+
+        @if (_reposError is not null)
+        {
+            <ErrorAlert Title="Ошибка работы с репозиториями" Code="_reposErrorCode" Message="@_reposError" />
+        }
+
+        <MudTable T="AptRepositoryDto"
+                  Items="_repos ?? []"
+                  Loading="_reposLoading"
+                  Hover="true"
+                  Dense="true"
+                  Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Вкл.</MudTh>
+                <MudTh>Формат</MudTh>
+                <MudTh>Тип и URI</MudTh>
+                <MudTh>Suite / Компоненты</MudTh>
+                <MudTh>Файл</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Вкл.">
+                    <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+                        <MudSwitch T="bool"
+                                   Value="context.Enabled"
+                                   ValueChanged="@(val => ToggleRepoEnabledAsync(context, val))"
+                                   Color="Color.Primary"
+                                   Disabled="@(!canSudo || _repoBusy)" />
+                    </MudTooltip>
+                </MudTd>
+                <MudTd DataLabel="Формат">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@UiText.RepoFormatName(context.Format)</MudChip>
+                </MudTd>
+                <MudTd DataLabel="Тип и URI" Class="utools-mono utools-break">
+                    <span>@context.Types</span> <b>@context.Uris</b>
+                    @if (!string.IsNullOrWhiteSpace(context.Comment))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Comment</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Suite / Компоненты" Class="utools-mono utools-break">
+                    @context.Suites (@context.Components)
+                </MudTd>
+                <MudTd DataLabel="Файл" Class="utools-mono utools-break">@context.FilePath</MudTd>
+                <MudTd>
+                    @if (context.IsCustomUtoolsFile)
+                    {
+                        <MudTooltip Text="@(canSudo ? "Удалить пользовательский репозиторий" : "Требуются права sudo")">
+                            <span class="d-inline-block">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               aria-label="Удалить репозиторий"
+                                               OnClick="@(() => ConfirmDeleteRepoAsync(context))"
+                                               Disabled="@(!canSudo || _repoBusy)" />
+                            </span>
+                        </MudTooltip>
+                    }
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+                    @(_reposLoading ? "Загрузка…" : "Источники пакетов не найдены.")
+                </MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </MudTabPanel>
+
+    @* ===================== TAB 5: HISTORY ===================== *@
+    <MudTabPanel Text="История" Icon="@Icons.Material.Filled.History">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+            <MudText Typo="Typo.h6">История операций APT</MudText>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(5))"
+                       Disabled="@(_statusLoading || _historyLoading)">
+                Обновить
+            </MudButton>
+        </MudStack>
+
+        @if (_historyError is not null)
+        {
+            <ErrorAlert Title="Не удалось загрузить историю APT" Code="_historyErrorCode" Message="@_historyError" />
+        }
+
+        <MudTable T="AptHistoryEntryDto"
+                  Items="_history ?? []"
+                  Loading="_historyLoading"
+                  RowsPerPage="50"
+                  Hover="true"
+                  Dense="true"
+                  Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Дата</MudTh>
+                <MudTh>Операция</MudTh>
+                <MudTh>Пакеты</MudTh>
+                <MudTh>Команда</MudTh>
+                <MudTh>Пользователь</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Дата">@UiText.DateTime(context.StartDate)</MudTd>
+                <MudTd DataLabel="Операция">
+                    <MudChip T="string" Size="Size.Small" Color="@UiText.HistoryOperationColor(context.Operation)">
+                        @UiText.HistoryOperationName(context.Operation)
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="Пакеты">
+                    <MudTooltip Text="@BuildHistoryPackagesTooltip(context)">
+                        <MudText Typo="Typo.body2" Class="utools-break">@BuildHistoryPackagesSummary(context)</MudText>
+                    </MudTooltip>
+                </MudTd>
+                <MudTd DataLabel="Команда" Class="utools-mono utools-break">@UiText.OrDash(context.CommandLine)</MudTd>
+                <MudTd DataLabel="Пользователь">@UiText.OrDash(context.RequestedBy)</MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+                    @(_historyLoading ? "Загрузка…" : "Записи истории APT отсутствуют.")
+                </MudText>
+            </NoRecordsContent>
+            <PagerContent>
+                <MudTablePager RowsPerPageString="Строк на странице:" />
+            </PagerContent>
+        </MudTable>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private CancellationTokenSource? _statusCts;
+    private CancellationTokenSource? _updatesCts;
+    private CancellationTokenSource? _catalogCts;
+    private CancellationTokenSource? _cleanupCts;
+    private CancellationTokenSource? _autoUpdateCts;
+    private CancellationTokenSource? _reposCts;
+    private CancellationTokenSource? _historyCts;
+
+    private long _statusReqId;
+    private long _updatesReqId;
+    private long _catalogReqId;
+    private long _cleanupReqId;
+    private long _autoUpdateReqId;
+    private long _reposReqId;
+    private long _historyReqId;
+
+    private int _activeTabIndex;
+
+    private PackageSystemStatusDto? _status;
+    private bool _statusLoading;
+
+    // Tab 0: Updates
+    private IReadOnlyList<UpgradablePackageDto>? _updates;
+    private HashSet<UpgradablePackageDto> _selectedUpdates = new();
+    private UpgradableFilter _updatesFilter = UpgradableFilter.All;
+    private string? _updatesSearch;
+    private bool _updatesLoading;
+    private string? _updatesError;
+    private ModuleErrorCode? _updatesErrorCode;
+
+    // Tab 1: Catalog
+    private PackageQueryMode _catalogMode = PackageQueryMode.ManualInstalled;
+    private string? _catalogSearch;
+    private IReadOnlyList<PackageSummaryDto>? _installedBaseItems;
+    private PackageQueryMode? _installedBaseMode;
+    private IReadOnlyList<PackageSummaryDto>? _catalogItems;
+    private bool _catalogLoading;
+    private bool _rowActionBusy;
+    private string? _catalogError;
+    private ModuleErrorCode? _catalogErrorCode;
+
+    // Tab 2: Cleanup
+    private PackageCleanupSummaryDto? _cleanup;
+    private bool _cleanupLoading;
+    private string? _cleanupError;
+    private ModuleErrorCode? _cleanupErrorCode;
+
+    // Tab 3: Auto-updates
+    private AutoUpdateSettingsDto? _autoUpdate;
+    private bool _autoUpdateLoading;
+    private bool _autoSaveBusy;
+    private string? _autoUpdateError;
+    private ModuleErrorCode? _autoUpdateErrorCode;
+    private bool _editAutoEnabled;
+    private AutoUpdateMode _editAutoMode = AutoUpdateMode.SecurityOnly;
+    private bool _editAutoRemoveUnused;
+    private bool _editAutoReboot;
+    private string _editAutoRebootTime = "02:00";
+
+    // Tab 4: Repositories
+    private IReadOnlyList<AptRepositoryDto>? _repos;
+    private bool _reposLoading;
+    private bool _repoBusy;
+    private string? _reposError;
+    private ModuleErrorCode? _reposErrorCode;
+
+    // Tab 5: History
+    private IReadOnlyList<AptHistoryEntryDto>? _history;
+    private bool _historyLoading;
+    private string? _historyError;
+    private ModuleErrorCode? _historyErrorCode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        JobCoordinator.JobChanged += OnJobChanged;
+        await RefreshAllAsync();
+    }
+
+    private bool IsJobRunning() =>
+        JobCoordinator.CurrentJob is { State: PackageJobState.Pending or PackageJobState.Running };
+
+    private void OnJobChanged(PackageJobSnapshot snapshot) =>
+        _ = InvokeAsync(StateHasChanged);
+
+    private async Task OnJobCompletedAsync(PackageJobSnapshot snapshot)
+    {
+        _updates = null;
+        _installedBaseItems = null;
+        _installedBaseMode = null;
+        _cleanup = null;
+        _autoUpdate = null;
+        _repos = null;
+        _history = null;
+        await RefreshAllAsync();
+    }
+
+    private Task RefreshAllAsync() =>
+        Task.WhenAll(LoadSystemStatusAsync(), LoadActiveTabAsync(forceReload: true));
+
+    private Task RefreshTabAsync(int tabIndex)
+    {
+        _activeTabIndex = tabIndex;
+        return Task.WhenAll(LoadSystemStatusAsync(), LoadActiveTabAsync(forceReload: true));
+    }
+
+    private Task OnTabIndexChangedAsync(int index)
+    {
+        _activeTabIndex = index;
+        return LoadActiveTabAsync(forceReload: false);
+    }
+
+    private Task LoadActiveTabAsync(bool forceReload = false)
+    {
+        return _activeTabIndex switch
+        {
+            0 => (forceReload || _updates is null) ? LoadUpdatesAsync() : Task.CompletedTask,
+            1 => (forceReload || (_catalogMode != PackageQueryMode.RepositorySearch && (_installedBaseItems is null || _installedBaseMode != _catalogMode)))
+                ? LoadCatalogAsync(forceReload)
+                : Task.CompletedTask,
+            2 => (forceReload || _cleanup is null) ? LoadCleanupAsync() : Task.CompletedTask,
+            3 => (forceReload || _autoUpdate is null) ? LoadAutoUpdateAsync() : Task.CompletedTask,
+            4 => (forceReload || _repos is null) ? LoadReposAsync() : Task.CompletedTask,
+            5 => (forceReload || _history is null) ? LoadHistoryAsync() : Task.CompletedTask,
+            _ => Task.CompletedTask
+        };
+    }
+
+    private CancellationToken ResetCts(ref CancellationTokenSource? ctsField)
+    {
+        ctsField?.Cancel();
+        ctsField?.Dispose();
+        ctsField = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        return ctsField.Token;
+    }
+
+    private async Task LoadSystemStatusAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        long reqId = ++_statusReqId;
+        CancellationToken ct = ResetCts(ref _statusCts);
+        _statusLoading = true;
+
+        try
+        {
+            ModuleResult<PackageSystemStatusDto> res = await PackageService.GetSystemStatusAsync(session, ct);
+            if (reqId != _statusReqId || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _status = res.Value;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Signed out.
+        }
+        finally
+        {
+            if (reqId == _statusReqId)
+            {
+                _statusLoading = false;
+                if (!_disposeCts.IsCancellationRequested)
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+    }
+
+    // ---------- Tab 0: Updates ----------
+
+    private Task OnUpdatesFilterChangedAsync(UpgradableFilter filter)
+    {
+        _updatesFilter = filter;
+        return LoadUpdatesAsync();
+    }
+
+    private async Task LoadUpdatesAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        long reqId = ++_updatesReqId;
+        CancellationToken ct = ResetCts(ref _updatesCts);
+        _updatesLoading = true;
+        _updatesError = null;
+        _updatesErrorCode = null;
+        _selectedUpdates.Clear();
+
+        try
+        {
+            ModuleResult<IReadOnlyList<UpgradablePackageDto>> res = await PackageService
+                .GetUpgradablePackagesAsync(_updatesFilter, session, ct);
+
+            if (reqId != _updatesReqId || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _updates = res.Value;
+            }
+            else
+            {
+                _updates = [];
+                _updatesError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _updatesErrorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Signed out.
+        }
+        catch (Exception ex)
+        {
+            if (reqId == _updatesReqId)
+            {
+                _updates = [];
+                _updatesError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (reqId == _updatesReqId)
+            {
+                _updatesLoading = false;
+                if (!_disposeCts.IsCancellationRequested)
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+    }
+
+    private List<UpgradablePackageDto> GetFilteredUpdates()
+    {
+        if (_updates is null)
+        {
+            return [];
+        }
+
+        if (string.IsNullOrWhiteSpace(_updatesSearch))
+        {
+            return _updates.ToList();
+        }
+
+        string q = _updatesSearch.Trim();
+        return _updates
+            .Where(u => u.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                        (u.Origin?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                        (u.Summary?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false))
+            .ToList();
+    }
+
+    private Task StartUpdateListsAsync() =>
+        StartJobAsync(new PackageJobRequest(PackageJobKind.UpdateLists));
+
+    private Task StartRepairBrokenPackagesAsync() =>
+        StartJobAsync(new PackageJobRequest(PackageJobKind.RepairBrokenPackages));
+
+    private async Task UpgradeAllWithPreviewAsync()
+    {
+        bool? confirmed = await ShowPreviewDialogAsync(
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.UpgradeAll),
+            "Обновление всех пакетов",
+            "Обновить все",
+            Color.Primary);
+        if (confirmed.HasValue)
+        {
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.UpgradeAll));
+        }
+    }
+
+    private async Task UpgradeSelectedWithPreviewAsync()
+    {
+        string[] names = _selectedUpdates
+            .Select(u => u.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (names.Length == 0)
+        {
+            return;
+        }
+
+        bool? confirmed = await ShowPreviewDialogAsync(
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Upgrade, names),
+            $"Обновление выбранных пакетов ({names.Length})",
+            "Обновить",
+            Color.Info);
+        if (confirmed.HasValue)
+        {
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.UpgradeSelected, names));
+        }
+    }
+
+    private Task OnUpdateRowClickAsync(TableRowClickEventArgs<UpgradablePackageDto> args) =>
+        args.Item is null ? Task.CompletedTask : OpenPackageDetailsAsync(args.Item.Name);
+
+    // ---------- Tab 1: Catalog ----------
+
+    private Task OnCatalogModeChangedAsync(PackageQueryMode mode)
+    {
+        _catalogMode = mode;
+        return LoadCatalogAsync(forceReload: false);
+    }
+
+    private Task OnCatalogSearchInputAsync(string? value)
+    {
+        _catalogSearch = value;
+        _catalogError = null;
+        _catalogErrorCode = null;
+
+        if (_catalogMode == PackageQueryMode.RepositorySearch)
+        {
+            if ((value?.Trim().Length ?? 0) < 2)
+            {
+                _catalogReqId++;
+                DisposeCts(ref _catalogCts);
+                _catalogLoading = false;
+                _catalogItems = [];
+                return Task.CompletedTask;
+            }
+
+            return ExecuteRepositorySearchAsync(delayBeforeQuery: !string.IsNullOrWhiteSpace(value));
+        }
+
+        if (_installedBaseItems is not null && _installedBaseMode == _catalogMode)
+        {
+            _catalogReqId++;
+            DisposeCts(ref _catalogCts);
+            _catalogLoading = false;
+            ApplyInstalledFilter();
+            return Task.CompletedTask;
+        }
+
+        return LoadInstalledCatalogAsync();
+    }
+
+    private Task LoadCatalogAsync(bool forceReload = false)
+    {
+        if (_catalogMode == PackageQueryMode.RepositorySearch)
+        {
+            if ((_catalogSearch?.Trim().Length ?? 0) < 2)
+            {
+                _catalogReqId++;
+                DisposeCts(ref _catalogCts);
+                _catalogItems = [];
+                _catalogError = null;
+                _catalogErrorCode = null;
+                _catalogLoading = false;
+                return Task.CompletedTask;
+            }
+
+            return ExecuteRepositorySearchAsync(delayBeforeQuery: false);
+        }
+
+        if (!forceReload && _installedBaseItems is not null && _installedBaseMode == _catalogMode)
+        {
+            _catalogReqId++;
+            DisposeCts(ref _catalogCts);
+            _catalogError = null;
+            _catalogErrorCode = null;
+            _catalogLoading = false;
+            ApplyInstalledFilter();
+            return Task.CompletedTask;
+        }
+
+        return LoadInstalledCatalogAsync();
+    }
+
+    private async Task LoadInstalledCatalogAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        long reqId = ++_catalogReqId;
+        CancellationToken ct = ResetCts(ref _catalogCts);
+        _catalogLoading = true;
+        _catalogError = null;
+        _catalogErrorCode = null;
+
+        try
+        {
+            var query = new PackageQuery(_catalogMode, SearchText: null);
+            ModuleResult<IReadOnlyList<PackageSummaryDto>> res = await PackageService.QueryPackagesAsync(query, session, ct);
+            if (reqId != _catalogReqId || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _installedBaseItems = res.Value;
+                _installedBaseMode = _catalogMode;
+                ApplyInstalledFilter();
+            }
+            else
+            {
+                _installedBaseItems = null;
+                _installedBaseMode = null;
+                _catalogItems = [];
+                _catalogError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _catalogErrorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Signed out.
+        }
+        catch (Exception ex)
+        {
+            if (reqId == _catalogReqId)
+            {
+                _catalogItems = [];
+                _catalogError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (reqId == _catalogReqId)
+            {
+                _catalogLoading = false;
+                if (!_disposeCts.IsCancellationRequested)
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+    }
+
+    private async Task ExecuteRepositorySearchAsync(bool delayBeforeQuery)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        long reqId = ++_catalogReqId;
+        CancellationToken ct = ResetCts(ref _catalogCts);
+        _catalogLoading = true;
+        _catalogError = null;
+        _catalogErrorCode = null;
+
+        try
+        {
+            if (delayBeforeQuery)
+            {
+                await Task.Delay(1000, ct);
+                if (reqId != _catalogReqId || ct.IsCancellationRequested)
+                {
+                    return;
+                }
+            }
+
+            var query = new PackageQuery(PackageQueryMode.RepositorySearch, string.IsNullOrWhiteSpace(_catalogSearch) ? null : _catalogSearch.Trim());
+            ModuleResult<IReadOnlyList<PackageSummaryDto>> res = await PackageService.QueryPackagesAsync(query, session, ct);
+            if (reqId != _catalogReqId || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _catalogItems = res.Value;
+            }
+            else
+            {
+                _catalogItems = [];
+                _catalogError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _catalogErrorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Signed out.
+        }
+        catch (Exception ex)
+        {
+            if (reqId == _catalogReqId)
+            {
+                _catalogItems = [];
+                _catalogError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (reqId == _catalogReqId)
+            {
+                _catalogLoading = false;
+                if (!_disposeCts.IsCancellationRequested)
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+    }
+
+    private void ApplyInstalledFilter()
+    {
+        _catalogItems = _installedBaseItems is null
+            ? []
+            : FilterInstalled(_installedBaseItems, _catalogSearch);
+    }
+
+    private static IReadOnlyList<PackageSummaryDto> FilterInstalled(
+        IReadOnlyList<PackageSummaryDto> source,
+        string? search)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return source;
+        }
+
+        string q = search.Trim();
+        return source
+            .Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                        (p.Summary?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false))
+            .ToList();
+    }
+
+    private Task OnCatalogRowClickAsync(TableRowClickEventArgs<PackageSummaryDto> args) =>
+        args.Item is null ? Task.CompletedTask : OpenPackageDetailsAsync(args.Item.Name);
+
+    private async Task InstallSinglePackageAsync(string pkgName)
+    {
+        bool? confirmed = await ShowPreviewDialogAsync(
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Install, [pkgName]),
+            $"Установка пакета «{pkgName}»",
+            "Установить",
+            Color.Primary);
+        if (confirmed.HasValue)
+        {
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.InstallPackages, [pkgName]));
+        }
+    }
+
+    private async Task UpgradeSinglePackageAsync(string pkgName)
+    {
+        bool? confirmed = await ShowPreviewDialogAsync(
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Upgrade, [pkgName]),
+            $"Обновление пакета «{pkgName}»",
+            "Обновить",
+            Color.Info);
+        if (confirmed.HasValue)
+        {
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.UpgradeSelected, [pkgName]));
+        }
+    }
+
+    private async Task ToggleCatalogHoldAsync(PackageSummaryDto pkg)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _rowActionBusy = true;
+        try
+        {
+            bool nextHold = !pkg.IsHeld;
+            ModuleResult res = await PackageService.SetPackageHoldAsync(pkg.Name, nextHold, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить статус hold.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(nextHold ? $"Пакет «{pkg.Name}» заморожен" : $"Заморозка пакета «{pkg.Name}» снята", Severity.Success);
+            _updates = null;
+            _installedBaseItems = null;
+            _installedBaseMode = null;
+            await RefreshAllAsync();
+        }
+        finally
+        {
+            _rowActionBusy = false;
+        }
+    }
+
+    private async Task OpenInstallDebDialogAsync()
+    {
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+        await DialogService.ShowAsync<InstallDebDialog>("Установка локального .deb пакета", options);
+    }
+
+    // ---------- Tab 2: Cleanup ----------
+
+    private async Task LoadCleanupAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        long reqId = ++_cleanupReqId;
+        CancellationToken ct = ResetCts(ref _cleanupCts);
+        _cleanupLoading = true;
+        _cleanupError = null;
+        _cleanupErrorCode = null;
+
+        try
+        {
+            ModuleResult<PackageCleanupSummaryDto> res = await PackageService.GetCleanupSummaryAsync(session, ct);
+            if (reqId != _cleanupReqId || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _cleanup = res.Value;
+            }
+            else
+            {
+                _cleanupError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _cleanupErrorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Signed out.
+        }
+        catch (Exception ex)
+        {
+            if (reqId == _cleanupReqId)
+            {
+                _cleanupError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (reqId == _cleanupReqId)
+            {
+                _cleanupLoading = false;
+                if (!_disposeCts.IsCancellationRequested)
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+    }
+
+    private async Task AutoremoveWithPreviewAsync()
+    {
+        bool? confirmed = await ShowPreviewDialogAsync(
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Autoremove),
+            "Удаление неиспользуемых зависимостей (autoremove)",
+            "Удалить",
+            Color.Warning);
+        if (confirmed.HasValue)
+        {
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.Autoremove));
+        }
+    }
+
+    private Task StartCleanCacheAsync(bool autocleanOnly) =>
+        StartJobAsync(new PackageJobRequest(PackageJobKind.CleanCache, AutocleanOnly: autocleanOnly));
+
+    private Task StartPurgeResidualConfigsAsync() =>
+        StartJobAsync(new PackageJobRequest(PackageJobKind.PurgeResidualConfigs));
+
+    // ---------- Tab 3: Auto-updates ----------
+
+    private async Task LoadAutoUpdateAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        long reqId = ++_autoUpdateReqId;
+        CancellationToken ct = ResetCts(ref _autoUpdateCts);
+        _autoUpdateLoading = true;
+        _autoUpdateError = null;
+        _autoUpdateErrorCode = null;
+
+        try
+        {
+            ModuleResult<AutoUpdateSettingsDto> autoRes = await PackageService.GetAutoUpdateSettingsAsync(session, ct);
+            if (reqId != _autoUpdateReqId || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (autoRes.Succeeded && autoRes.Value is not null)
+            {
+                _autoUpdate = autoRes.Value;
+                _editAutoEnabled = autoRes.Value.Enabled;
+                _editAutoMode = autoRes.Value.Mode;
+                _editAutoRemoveUnused = autoRes.Value.RemoveUnusedDependencies;
+                _editAutoReboot = autoRes.Value.AutomaticReboot;
+                _editAutoRebootTime = autoRes.Value.AutomaticRebootTime;
+            }
+            else
+            {
+                _autoUpdateError = autoRes.ErrorMessage ?? "Неизвестная ошибка.";
+                _autoUpdateErrorCode = autoRes.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Signed out.
+        }
+        catch (Exception ex)
+        {
+            if (reqId == _autoUpdateReqId)
+            {
+                _autoUpdateError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (reqId == _autoUpdateReqId)
+            {
+                _autoUpdateLoading = false;
+                if (!_disposeCts.IsCancellationRequested)
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+    }
+
+    private async Task InstallUnattendedUpgradesAsync()
+    {
+        bool? confirmed = await ShowPreviewDialogAsync(
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Install, ["unattended-upgrades"]),
+            "Установка unattended-upgrades",
+            "Установить",
+            Color.Primary);
+        if (confirmed.HasValue)
+        {
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.InstallPackages, ["unattended-upgrades"]));
+        }
+    }
+
+    private async Task SaveAutoUpdateSettingsAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _autoUpdate is null)
+        {
+            return;
+        }
+
+        _autoSaveBusy = true;
+        _autoUpdateError = null;
+        _autoUpdateErrorCode = null;
+        try
+        {
+            var req = new UpdateAutoUpdateSettingsRequest(
+                Enabled: _editAutoEnabled,
+                Mode: _editAutoMode,
+                RemoveUnusedDependencies: _editAutoRemoveUnused,
+                AutomaticReboot: _editAutoReboot,
+                AutomaticRebootTime: string.IsNullOrWhiteSpace(_editAutoRebootTime) ? "02:00" : _editAutoRebootTime.Trim(),
+                UpdatePackageListsDays: _autoUpdate.UpdatePackageListsDays > 0 ? _autoUpdate.UpdatePackageListsDays : 1,
+                DownloadUpgradeableDays: _autoUpdate.DownloadUpgradeableDays > 0 ? _autoUpdate.DownloadUpgradeableDays : 1);
+
+            ModuleResult res = await PackageService.UpdateAutoUpdateSettingsAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _autoUpdateError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _autoUpdateErrorCode = res.ErrorCode;
+                return;
+            }
+
+            Snackbar.Add("Настройки автообновления сохранены", Severity.Success);
+            await LoadAutoUpdateAsync();
+        }
+        finally
+        {
+            _autoSaveBusy = false;
+        }
+    }
+
+    // ---------- Tab 4: Repositories ----------
+
+    private async Task LoadReposAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        long reqId = ++_reposReqId;
+        CancellationToken ct = ResetCts(ref _reposCts);
+        _reposLoading = true;
+        _reposError = null;
+        _reposErrorCode = null;
+
+        try
+        {
+            ModuleResult<IReadOnlyList<AptRepositoryDto>> reposRes = await PackageService.GetRepositoriesAsync(session, ct);
+            if (reqId != _reposReqId || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (reposRes.Succeeded && reposRes.Value is not null)
+            {
+                _repos = reposRes.Value;
+            }
+            else
+            {
+                _repos = [];
+                _reposError = reposRes.ErrorMessage ?? "Неизвестная ошибка.";
+                _reposErrorCode = reposRes.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Signed out.
+        }
+        catch (Exception ex)
+        {
+            if (reqId == _reposReqId)
+            {
+                _repos = [];
+                _reposError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (reqId == _reposReqId)
+            {
+                _reposLoading = false;
+                if (!_disposeCts.IsCancellationRequested)
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+    }
+
+    private async Task OpenAddRepoDialogAsync()
+    {
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<AddAptRepoDialog>("Добавить APT репозиторий", options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false, Data: AptRepositoryDto created })
+        {
+            Snackbar.Add($"Репозиторий добавлен: {created.FilePath}", Severity.Success);
+            await LoadReposAsync();
+        }
+    }
+
+    private async Task ToggleRepoEnabledAsync(AptRepositoryDto repo, bool enabled)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _repoBusy = true;
+        _reposError = null;
+        _reposErrorCode = null;
+        try
+        {
+            ModuleResult res = await PackageService.SetRepositoryEnabledAsync(repo.EntryId, enabled, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _reposError = res.ErrorMessage ?? "Не удалось изменить состояние репозитория.";
+                _reposErrorCode = res.ErrorCode;
+                return;
+            }
+
+            Snackbar.Add(enabled ? "Репозиторий включён" : "Репозиторий отключён", Severity.Success);
+            await LoadReposAsync();
+        }
+        finally
+        {
+            _repoBusy = false;
+        }
+    }
+
+    private async Task ConfirmDeleteRepoAsync(AptRepositoryDto repo)
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, $"Удалить пользовательский файл репозитория «{repo.FilePath}»?" },
+            { x => x.ButtonText, "Удалить" },
+            { x => x.Color, Color.Error }
+        };
+
+        var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Удаление репозитория", parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is not { Canceled: false })
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _repoBusy = true;
+        _reposError = null;
+        _reposErrorCode = null;
+        try
+        {
+            ModuleResult res = await PackageService.RemoveCustomRepositoryAsync(repo.FilePath, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _reposError = res.ErrorMessage ?? "Не удалось удалить репозиторий.";
+                _reposErrorCode = res.ErrorCode;
+                return;
+            }
+
+            Snackbar.Add($"Файл «{repo.FilePath}» удалён", Severity.Success);
+            await LoadReposAsync();
+        }
+        finally
+        {
+            _repoBusy = false;
+        }
+    }
+
+    // ---------- Tab 5: History ----------
+
+    private async Task LoadHistoryAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        long reqId = ++_historyReqId;
+        CancellationToken ct = ResetCts(ref _historyCts);
+        _historyLoading = true;
+        _historyError = null;
+        _historyErrorCode = null;
+
+        try
+        {
+            ModuleResult<IReadOnlyList<AptHistoryEntryDto>> res = await PackageService.GetHistoryAsync(100, session, ct);
+            if (reqId != _historyReqId || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _history = res.Value;
+            }
+            else
+            {
+                _history = [];
+                _historyError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _historyErrorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Signed out.
+        }
+        catch (Exception ex)
+        {
+            if (reqId == _historyReqId)
+            {
+                _history = [];
+                _historyError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (reqId == _historyReqId)
+            {
+                _historyLoading = false;
+                if (!_disposeCts.IsCancellationRequested)
+                {
+                    _ = InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+    }
+
+    private static string BuildHistoryPackagesSummary(AptHistoryEntryDto entry)
+    {
+        var parts = new List<string>();
+        if (entry.Installed.Count > 0) parts.Add($"+{entry.Installed.Count}: {PreviewNames(entry.Installed)}");
+        if (entry.Upgraded.Count > 0) parts.Add($"^{entry.Upgraded.Count}: {PreviewNames(entry.Upgraded)}");
+        if (entry.Removed.Count > 0) parts.Add($"-{entry.Removed.Count}: {PreviewNames(entry.Removed)}");
+        if (entry.Purged.Count > 0) parts.Add($"!{entry.Purged.Count}: {PreviewNames(entry.Purged)}");
+        return parts.Count == 0 ? "—" : string.Join(" | ", parts);
+    }
+
+    private static string PreviewNames(IReadOnlyList<string> names) =>
+        names.Count <= 3
+            ? string.Join(", ", names)
+            : $"{string.Join(", ", names.Take(3))} +{names.Count - 3}";
+
+    private static string BuildHistoryPackagesTooltip(AptHistoryEntryDto entry)
+    {
+        var parts = new List<string>();
+        if (entry.Installed.Count > 0) parts.Add($"Установлены: {string.Join(", ", entry.Installed)}");
+        if (entry.Upgraded.Count > 0) parts.Add($"Обновлены: {string.Join(", ", entry.Upgraded)}");
+        if (entry.Removed.Count > 0) parts.Add($"Удалены: {string.Join(", ", entry.Removed)}");
+        if (entry.Purged.Count > 0) parts.Add($"Полностью удалены: {string.Join(", ", entry.Purged)}");
+        return parts.Count == 0 ? "Нет сведений о пакетах" : string.Join("\n", parts);
+    }
+
+    // ---------- Shared Helpers ----------
+
+    private async Task OpenPackageDetailsAsync(string packageName)
+    {
+        var parameters = new DialogParameters<PackageDetailsDialog>
+        {
+            { x => x.PackageName, packageName }
+        };
+
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<PackageDetailsDialog>($"Пакет: {packageName}", parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false, Data: true })
+        {
+            _updates = null;
+            _installedBaseItems = null;
+            _installedBaseMode = null;
+            await RefreshAllAsync();
+        }
+    }
+
+    private async Task<bool?> ShowPreviewDialogAsync(
+        PackageOperationPreviewRequest request,
+        string title,
+        string confirmText,
+        Color confirmColor)
+    {
+        var parameters = new DialogParameters<PackagePreviewDialog>
+        {
+            { x => x.Request, request },
+            { x => x.OperationTitle, title },
+            { x => x.ConfirmButtonText, confirmText },
+            { x => x.ConfirmColor, confirmColor }
+        };
+
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<PackagePreviewDialog>(title, parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            return result.Data is bool b && b;
+        }
+
+        return null;
+    }
+
+    private async Task StartJobAsync(PackageJobRequest request)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        ModuleResult<PackageJobSnapshot> res = await JobCoordinator.StartJobAsync(request, session, _disposeCts.Token);
+        if (!res.Succeeded)
+        {
+            Snackbar.Add(res.ErrorMessage ?? "Не удалось запустить фоновую операцию.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add($"Задача запущена: {res.Value?.Title}", Severity.Info);
+    }
+
+    public void Dispose()
+    {
+        JobCoordinator.JobChanged -= OnJobChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+        DisposeCts(ref _statusCts);
+        DisposeCts(ref _updatesCts);
+        DisposeCts(ref _catalogCts);
+        DisposeCts(ref _cleanupCts);
+        DisposeCts(ref _autoUpdateCts);
+        DisposeCts(ref _reposCts);
+        DisposeCts(ref _historyCts);
+    }
+
+    private static void DisposeCts(ref CancellationTokenSource? ctsField)
+    {
+        ctsField?.Cancel();
+        ctsField?.Dispose();
+        ctsField = null;
+    }
+}

@@ -8,6 +8,7 @@ using UTools.CommandRunner.Files;
 using UTools.CommandRunner.Models;
 using UTools.CommandRunner.Session;
 using UTools.Modules.Common;
+using UTools.Modules.Packages;
 using UTools.Modules.Users;
 
 ILinuxCommandRunner commandRunner = new LinuxCommandRunner();
@@ -15,6 +16,8 @@ ILinuxAuthService authService = new LinuxAuthService(commandRunner);
 ILinuxFileAccessor fileAccessor = new LinuxFileAccessor(commandRunner);
 IUserManagementService userService = new LinuxUserManagementService(commandRunner, fileAccessor);
 IGroupManagementService groupService = new LinuxGroupManagementService(commandRunner, fileAccessor);
+IPackageManagementService packageService = new LinuxPackageManagementService(commandRunner, fileAccessor);
+using IPackageJobCoordinator packageJobCoordinator = new PackageJobCoordinator(commandRunner);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -37,6 +40,8 @@ try
         "users" => await HandleUsersCommandAsync(subArgs, userService, authService).ConfigureAwait(false),
         "groups" => await HandleGroupsCommandAsync(subArgs, groupService, authService).ConfigureAwait(false),
         "self-test-users" => await HandleSelfTestUsersAsync(subArgs, commandRunner, authService, fileAccessor, userService, groupService).ConfigureAwait(false),
+        "packages" => await HandlePackagesCommandAsync(subArgs, packageService, authService).ConfigureAwait(false),
+        "self-test-packages" => await HandleSelfTestPackagesAsync(subArgs, authService, packageService, packageJobCoordinator).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -885,6 +890,789 @@ static async Task<int> HandleSelfTestUsersAsync(
     }
 }
 
+static async Task<int> HandlePackagesCommandAsync(
+    string[] subArgs,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    bool json = subArgs.Contains("--json");
+    if (subArgs.Length == 0 || subArgs[0] is "-h" or "--help")
+    {
+        PrintUsage();
+        return subArgs.Length == 0 ? 2 : 0;
+    }
+
+    string action = subArgs[0];
+    string[] actionArgs = subArgs[1..];
+
+    return action switch
+    {
+        "status" => await HandlePackagesStatusAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        "updates" => await HandlePackagesUpdatesAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        "list" => await HandlePackagesListAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        "show" => await HandlePackagesShowAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        "preview" => await HandlePackagesPreviewAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        "cleanup-summary" => await HandlePackagesCleanupSummaryAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        "repos" => await HandlePackagesReposAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        "auto-updates" => await HandlePackagesAutoUpdatesAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        "history" => await HandlePackagesHistoryAsync(actionArgs, packageService, authService).ConfigureAwait(false),
+        _ => WriteUsageError($"Unknown packages subcommand '{action}'.", json)
+    };
+}
+
+static bool TryConsumeSessionOption(
+    string[] args,
+    ref int i,
+    ref string? user,
+    ref string? passEnv,
+    ref bool passStdin,
+    ref bool json,
+    out int? errorExitCode)
+{
+    errorExitCode = null;
+    switch (args[i])
+    {
+        case "--json":
+            json = true;
+            return true;
+        case "--user":
+            if (!TryReadOptionValue(args, ref i, out user))
+            {
+                errorExitCode = WriteUsageError("Missing value for --user.", json);
+            }
+            return true;
+        case "--pass-env":
+            if (!TryReadOptionValue(args, ref i, out passEnv))
+            {
+                errorExitCode = WriteUsageError("Missing value for --pass-env.", json);
+            }
+            return true;
+        case "--pass-stdin":
+            passStdin = true;
+            return true;
+        case "-h":
+        case "--help":
+            PrintUsage();
+            errorExitCode = 0;
+            return true;
+        default:
+            return false;
+    }
+}
+
+static async Task<int> HandlePackagesStatusAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for packages status.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<PackageSystemStatusDto> res = await packageService.GetSystemStatusAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to get package system status.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            PackageSystemStatusDto s = res.Value;
+            Console.WriteLine($"Upgradable={s.UpgradableCount} (Security={s.SecurityUpgradableCount}) | Held={s.HeldCount} | RebootRequired={s.RebootRequired} | Locked={s.IsAptLocked} ({s.LockHolderProcess ?? "-"}) | NeedsRepair={s.NeedsDpkgRepair}");
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandlePackagesUpdatesAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    UpgradableFilter filter = UpgradableFilter.All;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        if (args[i] == "--filter")
+        {
+            if (!TryReadOptionValue(args, ref i, out string? filterStr) ||
+                !TryParseUpgradableFilter(filterStr, out filter))
+            {
+                return WriteUsageError("Invalid --filter value. Expected: all|security|system|held.", json);
+            }
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for packages updates.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<UpgradablePackageDto>> res =
+            await packageService.GetUpgradablePackagesAsync(filter, session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list upgradable packages.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (UpgradablePackageDto p in res.Value)
+            {
+                Console.WriteLine($"{p.Name}: {p.InstalledVersion} -> {p.CandidateVersion} | Sec={p.IsSecurityUpdate} | Sys={p.IsKernelOrSystem} | Held={p.IsHeld} | Phased={p.IsPhased}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandlePackagesListAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    PackageQueryMode mode = PackageQueryMode.ManualInstalled;
+    string? search = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        switch (args[i])
+        {
+            case "--mode":
+                if (!TryReadOptionValue(args, ref i, out string? modeStr) ||
+                    !TryParsePackageQueryMode(modeStr, out mode))
+                {
+                    return WriteUsageError("Invalid --mode value. Expected: manual|held|all|search.", json);
+                }
+                break;
+            case "--search":
+                if (!TryReadOptionValue(args, ref i, out search))
+                {
+                    return WriteUsageError("Missing value for --search.", json);
+                }
+                break;
+            default:
+                return WriteUsageError($"Unknown option '{args[i]}' for packages list.", json);
+        }
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<PackageSummaryDto>> res =
+            await packageService.QueryPackagesAsync(new PackageQuery(mode, search), session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to query packages.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (PackageSummaryDto p in res.Value)
+            {
+                Console.WriteLine($"{p.Name} ({p.Version}) | {p.InstallState} | Manual={p.IsManual} | Held={p.IsHeld} | SizeKb={p.InstalledSizeKb}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandlePackagesShowAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    string? name = null;
+    bool includeFiles = false;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        switch (args[i])
+        {
+            case "--name":
+                if (!TryReadOptionValue(args, ref i, out name))
+                {
+                    return WriteUsageError("Missing value for --name.", json);
+                }
+                break;
+            case "--files":
+                includeFiles = true;
+                break;
+            default:
+                return WriteUsageError($"Unknown option '{args[i]}' for packages show.", json);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(name))
+    {
+        return WriteUsageError("--name <pkg> is required for packages show.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<PackageDetailsDto> detailsRes = await packageService.GetPackageDetailsAsync(name, session).ConfigureAwait(false);
+        if (!detailsRes.Succeeded || detailsRes.Value is null)
+        {
+            return WriteModuleFailure(detailsRes.ErrorCode, detailsRes.ErrorMessage ?? $"Failed to show package '{name}'.", json);
+        }
+
+        IReadOnlyList<PackageFileEntryDto>? files = null;
+        if (includeFiles)
+        {
+            ModuleResult<IReadOnlyList<PackageFileEntryDto>> filesRes = await packageService.GetPackageFilesAsync(name, session).ConfigureAwait(false);
+            if (!filesRes.Succeeded || filesRes.Value is null)
+            {
+                return WriteModuleFailure(filesRes.ErrorCode, filesRes.ErrorMessage ?? $"Failed to list files for '{name}'.", json);
+            }
+
+            files = filesRes.Value;
+        }
+
+        if (json)
+        {
+            if (includeFiles)
+            {
+                CliJson.Write(new { details = detailsRes.Value, files });
+            }
+            else
+            {
+                CliJson.Write(detailsRes.Value);
+            }
+        }
+        else
+        {
+            PackageDetailsDto d = detailsRes.Value;
+            Console.WriteLine($"{d.Name} | State={d.InstallState} | Installed={d.InstalledVersion ?? "-"} | Candidate={d.CandidateVersion ?? "-"} | Manual={d.IsManual} | Held={d.IsHeld} | Arch={d.Architecture ?? "-"}");
+            if (!string.IsNullOrWhiteSpace(d.Summary))
+            {
+                Console.WriteLine($"Summary: {d.Summary}");
+            }
+
+            if (files is not null)
+            {
+                Console.WriteLine($"Files ({files.Count}):");
+                foreach (PackageFileEntryDto f in files)
+                {
+                    Console.WriteLine($"  [{f.Category}] {f.Path}");
+                }
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandlePackagesPreviewAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    PackageOperationPreviewAction? action = null;
+    var packages = new List<string>();
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        switch (args[i])
+        {
+            case "--action":
+                if (!TryReadOptionValue(args, ref i, out string? actionStr) ||
+                    !TryParsePreviewAction(actionStr, out PackageOperationPreviewAction parsedAction))
+                {
+                    return WriteUsageError("Invalid --action value. Expected: install|upgrade|upgrade-all|remove|purge|autoremove.", json);
+                }
+                action = parsedAction;
+                break;
+            case "--pkg":
+                if (!TryReadOptionValue(args, ref i, out string? pkg))
+                {
+                    return WriteUsageError("Missing value for --pkg.", json);
+                }
+                packages.Add(pkg);
+                break;
+            default:
+                return WriteUsageError($"Unknown option '{args[i]}' for packages preview.", json);
+        }
+    }
+
+    if (!action.HasValue)
+    {
+        return WriteUsageError("--action is required for packages preview.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<PackageOperationPreviewDto> res = await packageService
+            .PreviewOperationAsync(new PackageOperationPreviewRequest(action.Value, packages.Count > 0 ? packages : null), session)
+            .ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to preview package operation.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            PackageOperationPreviewDto p = res.Value;
+            Console.WriteLine($"SimOk={p.Succeeded} | {p.SummaryLine}");
+            Console.WriteLine($"Install={p.ToInstall.Count}, Upgrade={p.ToUpgrade.Count}, Remove={p.ToRemove.Count}, Purge={p.ToPurge.Count}, KeptBack={p.KeptBack.Count}");
+        }
+
+        return res.Value.Succeeded ? 0 : 1;
+    }
+}
+
+static async Task<int> HandlePackagesCleanupSummaryAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for packages cleanup-summary.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<PackageCleanupSummaryDto> res = await packageService.GetCleanupSummaryAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to get cleanup summary.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            PackageCleanupSummaryDto c = res.Value;
+            Console.WriteLine($"Autoremove={c.AutoremovePackages.Count} | CacheDebs={c.CacheDebCount} ({c.CacheBytes} bytes) | ResidualConfigs={c.ResidualConfigPackages.Count}");
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandlePackagesReposAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for packages repos.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<AptRepositoryDto>> res = await packageService.GetRepositoriesAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to get repositories.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (AptRepositoryDto r in res.Value)
+            {
+                Console.WriteLine($"[{(r.Enabled ? "ON" : "OFF")}] ({r.Format}) {r.Types} {r.Uris} {r.Suites} [{r.Components}] ({r.EntryId})");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandlePackagesAutoUpdatesAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for packages auto-updates.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<AutoUpdateSettingsDto> res = await packageService.GetAutoUpdateSettingsAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to get auto-update settings.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            AutoUpdateSettingsDto a = res.Value;
+            Console.WriteLine($"Installed={a.IsUnattendedUpgradesInstalled} | Enabled={a.Enabled} | Mode={a.Mode} | RemoveUnused={a.RemoveUnusedDependencies} | AutoReboot={a.AutomaticReboot} ({a.AutomaticRebootTime}) | TimersActive={a.TimersActive}");
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandlePackagesHistoryAsync(
+    string[] args,
+    IPackageManagementService packageService,
+    ILinuxAuthService authService)
+{
+    int limit = 50;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        if (args[i] == "--limit")
+        {
+            if (!TryReadOptionValue(args, ref i, out string? limitStr) ||
+                !int.TryParse(limitStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out limit) ||
+                limit <= 0)
+            {
+                return WriteUsageError("--limit must be a positive integer.", json);
+            }
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for packages history.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<AptHistoryEntryDto>> res = await packageService.GetHistoryAsync(limit, session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to read APT history.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (AptHistoryEntryDto h in res.Value)
+            {
+                Console.WriteLine($"{h.StartDate?.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) ?? "-"} | {h.Operation} | +{h.Installed.Count} ^{h.Upgraded.Count} -{h.Removed.Count} !{h.Purged.Count} | {h.CommandLine ?? "-"}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleSelfTestPackagesAsync(
+    string[] subArgs,
+    ILinuxAuthService authService,
+    IPackageManagementService packageService,
+    IPackageJobCoordinator jobCoordinator)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < subArgs.Length; i++)
+    {
+        if (TryConsumeSessionOption(subArgs, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{subArgs[i]}' for self-test-packages.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        var selfTest = new SelfTestPackagesRunner(packageService, jobCoordinator);
+        SelfTestOutput output = await selfTest.RunAsync(session).ConfigureAwait(false);
+
+        if (json)
+        {
+            CliJson.Write(output);
+        }
+        else
+        {
+            foreach (SelfTestCaseOutput c in output.Cases)
+            {
+                string status = c.Passed ? "PASS" : "FAIL";
+                Console.WriteLine($"[{status}] #{c.Id} {c.Name} ({c.DurationMs:F1}ms): {c.Details}");
+            }
+
+            Console.WriteLine($"Summary: {output.PassedCases}/{output.TotalCases} passed, {output.FailedCases} failed.");
+        }
+
+        return output.AllPassed ? 0 : 1;
+    }
+}
+
+static bool TryParseUpgradableFilter(string raw, out UpgradableFilter filter)
+{
+    switch (raw.Trim().ToLowerInvariant())
+    {
+        case "all":
+            filter = UpgradableFilter.All;
+            return true;
+        case "security":
+            filter = UpgradableFilter.Security;
+            return true;
+        case "system":
+        case "systemandkernel":
+            filter = UpgradableFilter.SystemAndKernel;
+            return true;
+        case "held":
+            filter = UpgradableFilter.Held;
+            return true;
+        default:
+            filter = UpgradableFilter.All;
+            return false;
+    }
+}
+
+static bool TryParsePackageQueryMode(string raw, out PackageQueryMode mode)
+{
+    switch (raw.Trim().ToLowerInvariant())
+    {
+        case "manual":
+        case "manualinstalled":
+            mode = PackageQueryMode.ManualInstalled;
+            return true;
+        case "held":
+            mode = PackageQueryMode.Held;
+            return true;
+        case "all":
+        case "allinstalled":
+            mode = PackageQueryMode.AllInstalled;
+            return true;
+        case "search":
+        case "repositorysearch":
+            mode = PackageQueryMode.RepositorySearch;
+            return true;
+        default:
+            mode = PackageQueryMode.ManualInstalled;
+            return false;
+    }
+}
+
+static bool TryParsePreviewAction(string raw, out PackageOperationPreviewAction action)
+{
+    switch (raw.Trim().ToLowerInvariant())
+    {
+        case "install":
+            action = PackageOperationPreviewAction.Install;
+            return true;
+        case "upgrade":
+            action = PackageOperationPreviewAction.Upgrade;
+            return true;
+        case "upgrade-all":
+        case "upgradeall":
+            action = PackageOperationPreviewAction.UpgradeAll;
+            return true;
+        case "remove":
+            action = PackageOperationPreviewAction.Remove;
+            return true;
+        case "purge":
+            action = PackageOperationPreviewAction.Purge;
+            return true;
+        case "autoremove":
+            action = PackageOperationPreviewAction.Autoremove;
+            return true;
+        default:
+            action = PackageOperationPreviewAction.Install;
+            return false;
+    }
+}
+
 static Task<(UserExecutionSession? Session, string? Error, CommandFailureKind FailureKind)> ResolveOptionalUserSessionAsync(
     string? user,
     string? passEnv,
@@ -1108,5 +1896,15 @@ static void PrintUsage()
           users get <username> [--user <name> --pass-env <VAR>] [--json]
           groups list [--user <name> --pass-env <VAR>] [--json]
           self-test-users [--user <sudoUser> --pass-env <VAR>] [--json]
+          packages status [--user <name> --pass-env <VAR>] [--json]
+          packages updates [--filter all|security|system|held] [--user <name> --pass-env <VAR>] [--json]
+          packages list [--mode manual|held|all|search] [--search <text>] [--user <name> --pass-env <VAR>] [--json]
+          packages show --name <pkg> [--files] [--user <name> --pass-env <VAR>] [--json]
+          packages preview --action install|upgrade|upgrade-all|remove|purge|autoremove [--pkg <name> ...] [--user <name> --pass-env <VAR>] [--json]
+          packages cleanup-summary [--user <name> --pass-env <VAR>] [--json]
+          packages repos [--user <name> --pass-env <VAR>] [--json]
+          packages auto-updates [--user <name> --pass-env <VAR>] [--json]
+          packages history [--limit <N>] [--user <name> --pass-env <VAR>] [--json]
+          self-test-packages [--user <name> --pass-env <VAR>] [--json]
         """);
 }

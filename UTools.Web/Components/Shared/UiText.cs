@@ -1,6 +1,8 @@
+using System.Globalization;
 using MudBlazor;
 using UTools.CommandRunner.Session;
 using UTools.Modules.Common;
+using UTools.Modules.Packages;
 using UTools.Modules.Users;
 
 namespace UTools.Web.Components.Shared;
@@ -171,4 +173,181 @@ public static class UiText
     }
 
     public static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    public static readonly IReadOnlyList<UpgradableFilter> UpgradableFilterOrder =
+    [
+        UpgradableFilter.All,
+        UpgradableFilter.Security,
+        UpgradableFilter.SystemAndKernel,
+        UpgradableFilter.Held
+    ];
+
+    public static string UpgradableFilterName(UpgradableFilter filter) => filter switch
+    {
+        UpgradableFilter.All => "Все",
+        UpgradableFilter.Security => "Безопасность",
+        UpgradableFilter.SystemAndKernel => "Ядро и система",
+        UpgradableFilter.Held => "Замороженные",
+        _ => filter.ToString()
+    };
+
+    public static readonly IReadOnlyList<PackageQueryMode> PackageQueryModeOrder =
+    [
+        PackageQueryMode.ManualInstalled,
+        PackageQueryMode.Held,
+        PackageQueryMode.AllInstalled,
+        PackageQueryMode.RepositorySearch
+    ];
+
+    public static string PackageQueryModeName(PackageQueryMode mode) => mode switch
+    {
+        PackageQueryMode.ManualInstalled => "Установленные вручную",
+        PackageQueryMode.Held => "Замороженные",
+        PackageQueryMode.AllInstalled => "Все установленные",
+        PackageQueryMode.RepositorySearch => "Поиск в репозиториях",
+        _ => mode.ToString()
+    };
+
+    public static string InstallStateName(PackageInstallState state) => state switch
+    {
+        PackageInstallState.NotInstalled => "Не установлен",
+        PackageInstallState.Installed => "Установлен",
+        PackageInstallState.HalfConfigured => "Требует настройки",
+        PackageInstallState.ResidualConfig => "Остаточные конфиги (rc)",
+        _ => state.ToString()
+    };
+
+    public static Color InstallStateColor(PackageInstallState state) => state switch
+    {
+        PackageInstallState.Installed => Color.Success,
+        PackageInstallState.HalfConfigured => Color.Error,
+        PackageInstallState.ResidualConfig => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string FileCategoryName(PackageFileCategory category) => category switch
+    {
+        PackageFileCategory.Config => "Конфиги (/etc)",
+        PackageFileCategory.SystemdUnit => "Systemd",
+        PackageFileCategory.Executable => "Исполняемые",
+        PackageFileCategory.Other => "Прочие",
+        _ => category.ToString()
+    };
+
+    public static Color FileCategoryColor(PackageFileCategory category) => category switch
+    {
+        PackageFileCategory.Config => Color.Warning,
+        PackageFileCategory.SystemdUnit => Color.Info,
+        PackageFileCategory.Executable => Color.Primary,
+        _ => Color.Default
+    };
+
+    public static string RepoFormatName(AptRepositoryFormat format) => format switch
+    {
+        AptRepositoryFormat.Deb822Sources => "DEB822",
+        AptRepositoryFormat.OneLineList => ".list",
+        _ => format.ToString()
+    };
+
+    public static string AutoUpdateModeName(AutoUpdateMode mode) => mode switch
+    {
+        AutoUpdateMode.SecurityOnly => "Только обновления безопасности",
+        AutoUpdateMode.AllUpdates => "Все обновления (включая -updates)",
+        _ => mode.ToString()
+    };
+
+    public static string HistoryOperationName(AptHistoryOperation op) => op switch
+    {
+        AptHistoryOperation.Install => "Установка",
+        AptHistoryOperation.Upgrade => "Обновление",
+        AptHistoryOperation.Remove => "Удаление",
+        AptHistoryOperation.Purge => "Полное удаление",
+        AptHistoryOperation.Reinstall => "Переустановка",
+        AptHistoryOperation.Other => "Прочее",
+        _ => op.ToString()
+    };
+
+    public static Color HistoryOperationColor(AptHistoryOperation op) => op switch
+    {
+        AptHistoryOperation.Install => Color.Success,
+        AptHistoryOperation.Upgrade => Color.Info,
+        AptHistoryOperation.Remove => Color.Warning,
+        AptHistoryOperation.Purge => Color.Error,
+        AptHistoryOperation.Reinstall => Color.Secondary,
+        _ => Color.Default
+    };
+
+    public static string PackageJobStateName(PackageJobState state) => state switch
+    {
+        PackageJobState.Pending => "В очереди",
+        PackageJobState.Running => "Выполняется",
+        PackageJobState.Succeeded => "Завершено",
+        PackageJobState.Failed => "Ошибка",
+        PackageJobState.Cancelled => "Отменено",
+        _ => state.ToString()
+    };
+
+    public static Color PackageJobStateColor(PackageJobState state) => state switch
+    {
+        PackageJobState.Pending => Color.Info,
+        PackageJobState.Running => Color.Primary,
+        PackageJobState.Succeeded => Color.Success,
+        PackageJobState.Failed => Color.Error,
+        PackageJobState.Cancelled => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string PackageJobKindName(PackageJobKind kind) => kind switch
+    {
+        PackageJobKind.UpdateLists => "Обновление списков пакетов",
+        PackageJobKind.UpgradeAll => "Обновление всех пакетов",
+        PackageJobKind.UpgradeSelected => "Обновление выбранных пакетов",
+        PackageJobKind.InstallPackages => "Установка пакетов",
+        PackageJobKind.InstallDebFile => "Установка .deb файла",
+        PackageJobKind.RemovePackages => "Удаление пакетов",
+        PackageJobKind.Autoremove => "Удаление неиспользуемых зависимостей",
+        PackageJobKind.CleanCache => "Очистка кэша пакетов",
+        PackageJobKind.PurgeResidualConfigs => "Удаление остаточных конфигов",
+        PackageJobKind.RepairBrokenPackages => "Исправление прерванной установки",
+        PackageJobKind.DryRunSimulation => "Тестовая симуляция",
+        _ => kind.ToString()
+    };
+
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes < 0)
+        {
+            return "-" + FormatBytes(-bytes);
+        }
+
+        if (bytes < 1024)
+        {
+            return $"{bytes} Б";
+        }
+
+        double kb = bytes / 1024d;
+        if (kb < 1024)
+        {
+            return $"{kb.ToString("0.#", CultureInfo.InvariantCulture)} КБ";
+        }
+
+        double mb = kb / 1024d;
+        if (mb < 1024)
+        {
+            return $"{mb.ToString("0.#", CultureInfo.InvariantCulture)} МБ";
+        }
+
+        double gb = mb / 1024d;
+        return $"{gb.ToString("0.##", CultureInfo.InvariantCulture)} ГБ";
+    }
+
+    public static string FormatSizeKb(long kb)
+    {
+        if (kb <= 0)
+        {
+            return "—";
+        }
+
+        return FormatBytes(kb * 1024L);
+    }
 }

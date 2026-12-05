@@ -4,4 +4,8 @@
     <ProjectReference Include="..\UTools.CommandRunner\UTools.CommandRunner.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="utools-cli" />
+  </ItemGroup>
+
 </Project>

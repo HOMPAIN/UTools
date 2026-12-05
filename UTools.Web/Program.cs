@@ -3,6 +3,7 @@ using UTools.CommandRunner.Abstractions;
 using UTools.CommandRunner.Auth;
 using UTools.CommandRunner.Execution;
 using UTools.CommandRunner.Files;
+using UTools.Modules.Packages;
 using UTools.Modules.Users;
 using UTools.Web.Components;
 using UTools.Web.Services;
@@ -20,6 +21,8 @@ builder.Services.AddSingleton<ILinuxAuthService, LinuxAuthService>();
 builder.Services.AddSingleton<ILinuxFileAccessor, LinuxFileAccessor>();
 builder.Services.AddSingleton<IUserManagementService, LinuxUserManagementService>();
 builder.Services.AddSingleton<IGroupManagementService, LinuxGroupManagementService>();
+builder.Services.AddSingleton<IPackageManagementService, LinuxPackageManagementService>();
+builder.Services.AddSingleton<IPackageJobCoordinator, PackageJobCoordinator>();
 
 // Scoped in Blazor Server == one instance per circuit. Disposing the circuit zeroes the in-memory password.
 builder.Services.AddScoped<WebSessionState>();

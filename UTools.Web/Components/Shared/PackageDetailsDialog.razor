@@ -1,0 +1,522 @@
+@implements IDisposable
+@inject IPackageManagementService PackageService
+@inject IPackageJobCoordinator JobCoordinator
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        @if (_loading)
+        {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="py-4">
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                <MudText Typo="Typo.body2">Загрузка сведений о пакете «@PackageName»…</MudText>
+            </MudStack>
+        }
+        else if (_error is not null)
+        {
+            <ErrorAlert Title="Не удалось загрузить информацию о пакете" Code="_errorCode" Message="@_error" />
+        }
+        else if (_details is { } d)
+        {
+            bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+            bool jobRunning = IsJobRunning();
+            bool actionsDisabled = !canSudo || _busy || jobRunning;
+            string disabledHint = !canSudo
+                ? "Требуются права sudo"
+                : (jobRunning ? "Дождитесь завершения текущей фоновой операции" : string.Empty);
+
+            bool isInstalled = d.InstallState is PackageInstallState.Installed or PackageInstallState.HalfConfigured;
+            bool hasUpgrade = isInstalled &&
+                              !string.IsNullOrWhiteSpace(d.CandidateVersion) &&
+                              !string.Equals(d.InstalledVersion, d.CandidateVersion, StringComparison.Ordinal);
+
+            <MudTabs Outlined="true"
+                     Rounded="true"
+                     TabPanelsClass="pa-3"
+                     ActivePanelIndex="_activeTabIndex"
+                     ActivePanelIndexChanged="OnTabChangedAsync"
+                     KeepPanelsAlive="true">
+                <MudTabPanel Text="Обзор и действия" Icon="@Icons.Material.Filled.Info">
+                    <MudStack Spacing="2">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
+                            <MudChip T="string" Size="Size.Small" Color="@UiText.InstallStateColor(d.InstallState)">
+                                @UiText.InstallStateName(d.InstallState)
+                            </MudChip>
+                            @if (isInstalled)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(d.IsManual ? Color.Primary : Color.Default)">
+                                    @(d.IsManual ? "установлен вручную" : "зависимость")
+                                </MudChip>
+                            }
+                            @if (d.IsHeld)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">
+                                    заморожен
+                                </MudChip>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(d.Architecture))
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@d.Architecture</MudChip>
+                            }
+                        </MudStack>
+
+                        @if (_actionError is not null)
+                        {
+                            <ErrorAlert Title="Ошибка операции" Code="_actionErrorCode" Message="@_actionError" />
+                        }
+
+                        <MudSimpleTable Dense="true" Elevation="0" Bordered="false">
+                            <tbody>
+                                <tr><td class="utools-label">Установленная версия</td><td class="utools-mono utools-break">@UiText.OrDash(d.InstalledVersion)</td></tr>
+                                <tr><td class="utools-label">Версия-кандидат</td><td class="utools-mono utools-break">@UiText.OrDash(d.CandidateVersion)</td></tr>
+                                <tr><td class="utools-label">Размер</td><td>@UiText.FormatSizeKb(d.InstalledSizeKb)</td></tr>
+                                <tr><td class="utools-label">Источник (Origin)</td><td class="utools-break">@UiText.OrDash(d.OriginRepository)</td></tr>
+                                <tr><td class="utools-label">Раздел (Section)</td><td>@UiText.OrDash(d.Section)</td></tr>
+                                <tr>
+                                    <td class="utools-label">Сайт (Homepage)</td>
+                                    <td class="utools-break">
+                                        @if (IsHttpUrl(d.Homepage))
+                                        {
+                                            <MudLink Href="@d.Homepage" Target="_blank" rel="noopener noreferrer">@d.Homepage</MudLink>
+                                        }
+                                        else
+                                        {
+                                            @UiText.OrDash(d.Homepage)
+                                        }
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </MudSimpleTable>
+
+                        @if (!string.IsNullOrWhiteSpace(d.Description))
+                        {
+                            <MudPaper Outlined="true" Class="pa-2">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Описание</MudText>
+                                <MudText Typo="Typo.body2" Style="white-space: pre-line;">@d.Description</MudText>
+                            </MudPaper>
+                        }
+
+                        @if (d.Depends.Count > 0)
+                        {
+                            <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
+                                <MudExpansionPanel Text="@($"Зависимости ({d.Depends.Count})")">
+                                    <div class="utools-mono utools-break">@string.Join(", ", d.Depends)</div>
+                                </MudExpansionPanel>
+                            </MudExpansionPanels>
+                        }
+
+                        <MudDivider />
+
+                        <MudTooltip Text="@disabledHint" Disabled="@(!actionsDisabled)">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                                @if (!isInstalled)
+                                {
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.Download"
+                                               Disabled="actionsDisabled"
+                                               OnClick="@(() => RunWithPreviewAsync(PackageOperationPreviewAction.Install, PackageJobKind.InstallPackages, purge: false))">
+                                        Установить
+                                    </MudButton>
+                                }
+                                @if (hasUpgrade)
+                                {
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Info"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.SystemUpdateAlt"
+                                               Disabled="actionsDisabled"
+                                               OnClick="@(() => RunWithPreviewAsync(PackageOperationPreviewAction.Upgrade, PackageJobKind.UpgradeSelected, purge: false))">
+                                        Обновить
+                                    </MudButton>
+                                }
+                                @if (isInstalled)
+                                {
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Warning"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.DeleteOutline"
+                                               Disabled="actionsDisabled"
+                                               OnClick="@(() => RunWithPreviewAsync(PackageOperationPreviewAction.Remove, PackageJobKind.RemovePackages, purge: false))">
+                                        Удалить
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.DeleteForever"
+                                               Disabled="actionsDisabled"
+                                               OnClick="@(() => RunWithPreviewAsync(PackageOperationPreviewAction.Purge, PackageJobKind.RemovePackages, purge: true))">
+                                        Удалить с конфигами (purge)
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Secondary"
+                                               Size="Size.Small"
+                                               StartIcon="@(d.IsHeld ? Icons.Material.Filled.LockOpen : Icons.Material.Filled.Lock)"
+                                               Disabled="actionsDisabled"
+                                               OnClick="@(() => ToggleHoldAsync(!d.IsHeld))">
+                                        @(d.IsHeld ? "Снять заморозку" : "Зафиксировать (hold)")
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.Label"
+                                               Disabled="actionsDisabled"
+                                               OnClick="@(() => ToggleManualAsync(!d.IsManual))">
+                                        @(d.IsManual ? "Пометить авто" : "Пометить вручную")
+                                    </MudButton>
+                                }
+                            </MudStack>
+                        </MudTooltip>
+                    </MudStack>
+                </MudTabPanel>
+
+                <MudTabPanel Text="Файлы пакета" Icon="@Icons.Material.Filled.FolderOpen">
+                    @if (d.InstallState == PackageInstallState.NotInstalled)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text">
+                            Пакет не установлен — список файлов недоступен.
+                        </MudAlert>
+                    }
+                    else if (_filesLoading)
+                    {
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="py-3">
+                            <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                            <MudText Typo="Typo.body2">Загрузка списка файлов (dpkg -L)…</MudText>
+                        </MudStack>
+                    }
+                    else if (_filesError is not null)
+                    {
+                        <ErrorAlert Title="Не удалось получить список файлов" Code="_filesErrorCode" Message="@_filesError" />
+                    }
+                    else if (_files is not null)
+                    {
+                        List<PackageFileEntryDto> filteredFiles = GetFilteredFiles();
+                        <MudStack Spacing="2">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudChipSet T="FileFilterKind"
+                                            @bind-SelectedValue="_fileFilter"
+                                            SelectionMode="SelectionMode.SingleSelection"
+                                            CheckMark="false"
+                                            Variant="Variant.Outlined"
+                                            SelectedColor="Color.Primary">
+                                    <MudChip T="FileFilterKind" Value="FileFilterKind.All" Text="@($"Все ({_files.Count})")" />
+                                    <MudChip T="FileFilterKind" Value="FileFilterKind.Config" Text="@($"Конфиги (/etc) ({_files.Count(f => f.Category == PackageFileCategory.Config)})")" />
+                                    <MudChip T="FileFilterKind" Value="FileFilterKind.Systemd" Text="@($"Systemd ({_files.Count(f => f.Category == PackageFileCategory.SystemdUnit)})")" />
+                                    <MudChip T="FileFilterKind" Value="FileFilterKind.Executable" Text="@($"Исполняемые ({_files.Count(f => f.Category == PackageFileCategory.Executable)})")" />
+                                </MudChipSet>
+                                <MudSpacer />
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Показано: @filteredFiles.Count</MudText>
+                            </MudStack>
+
+                            <div class="utools-job-log" style="max-height: 320px;">
+                                @if (filteredFiles.Count == 0)
+                                {
+                                    <span>Файлы выбранной категории отсутствуют.</span>
+                                }
+                                else
+                                {
+                                    @string.Join('\n', filteredFiles.Select(f => f.Path))
+                                }
+                            </div>
+                        </MudStack>
+                    }
+                </MudTabPanel>
+
+                <MudTabPanel Text="APT Policy" Icon="@Icons.Material.Filled.Policy">
+                    <pre class="utools-job-log" style="max-height: 360px;">@UiText.OrDash(d.PolicyText)</pre>
+                </MudTabPanel>
+            </MudTabs>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close" Variant="Variant.Text">Закрыть</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private enum FileFilterKind
+    {
+        All,
+        Config,
+        Systemd,
+        Executable
+    }
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private PackageDetailsDto? _details;
+    private IReadOnlyList<PackageFileEntryDto>? _files;
+    private FileFilterKind _fileFilter = FileFilterKind.All;
+    private int _activeTabIndex;
+    private bool _loading = true;
+    private bool _filesLoading;
+    private bool _busy;
+    private bool _changed;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+    private string? _filesError;
+    private ModuleErrorCode? _filesErrorCode;
+    private string? _actionError;
+    private ModuleErrorCode? _actionErrorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public string PackageName { get; set; } = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        JobCoordinator.JobChanged += OnJobChanged;
+        await LoadDetailsAsync();
+    }
+
+    private bool IsJobRunning() =>
+        JobCoordinator.CurrentJob is { State: PackageJobState.Pending or PackageJobState.Running };
+
+    private void OnJobChanged(PackageJobSnapshot snapshot) =>
+        _ = InvokeAsync(StateHasChanged);
+
+    private async Task LoadDetailsAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _loading = false;
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _loading = true;
+        _error = null;
+        _errorCode = null;
+
+        try
+        {
+            ModuleResult<PackageDetailsDto> res = await PackageService
+                .GetPackageDetailsAsync(PackageName, session, _disposeCts.Token);
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _details = res.Value;
+            }
+            else
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnTabChangedAsync(int index)
+    {
+        _activeTabIndex = index;
+        if (index == 1 &&
+            _files is null &&
+            !_filesLoading &&
+            _details is not null &&
+            _details.InstallState != PackageInstallState.NotInstalled)
+        {
+            await LoadFilesAsync();
+        }
+    }
+
+    private async Task LoadFilesAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _filesLoading = true;
+        _filesError = null;
+        _filesErrorCode = null;
+
+        try
+        {
+            ModuleResult<IReadOnlyList<PackageFileEntryDto>> res = await PackageService
+                .GetPackageFilesAsync(PackageName, session, _disposeCts.Token);
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _files = res.Value;
+            }
+            else
+            {
+                _filesError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _filesErrorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _filesError = ex.Message;
+        }
+        finally
+        {
+            _filesLoading = false;
+        }
+    }
+
+    private List<PackageFileEntryDto> GetFilteredFiles()
+    {
+        if (_files is null)
+        {
+            return [];
+        }
+
+        return _fileFilter switch
+        {
+            FileFilterKind.Config => _files.Where(f => f.Category == PackageFileCategory.Config).ToList(),
+            FileFilterKind.Systemd => _files.Where(f => f.Category == PackageFileCategory.SystemdUnit).ToList(),
+            FileFilterKind.Executable => _files.Where(f => f.Category == PackageFileCategory.Executable).ToList(),
+            _ => _files.ToList()
+        };
+    }
+
+    private async Task RunWithPreviewAsync(
+        PackageOperationPreviewAction previewAction,
+        PackageJobKind jobKind,
+        bool purge)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        string title = previewAction switch
+        {
+            PackageOperationPreviewAction.Install => $"Установка пакета «{PackageName}»",
+            PackageOperationPreviewAction.Upgrade => $"Обновление пакета «{PackageName}»",
+            PackageOperationPreviewAction.Remove => $"Удаление пакета «{PackageName}»",
+            PackageOperationPreviewAction.Purge => $"Полное удаление пакета «{PackageName}»",
+            _ => PackageName
+        };
+
+        var parameters = new DialogParameters<PackagePreviewDialog>
+        {
+            { x => x.Request, new PackageOperationPreviewRequest(previewAction, [PackageName]) },
+            { x => x.OperationTitle, title },
+            { x => x.ConfirmButtonText, previewAction is PackageOperationPreviewAction.Remove or PackageOperationPreviewAction.Purge ? "Удалить" : "Выполнить" },
+            { x => x.ConfirmColor, previewAction is PackageOperationPreviewAction.Remove or PackageOperationPreviewAction.Purge ? Color.Error : Color.Primary }
+        };
+
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<PackagePreviewDialog>(title, parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is not { Canceled: false })
+        {
+            return;
+        }
+
+        bool finalPurge = result.Data is bool b ? b : purge;
+        ModuleResult<PackageJobSnapshot> startRes = await JobCoordinator.StartJobAsync(
+            new PackageJobRequest(jobKind, [PackageName], Purge: finalPurge),
+            session,
+            _disposeCts.Token);
+
+        if (!startRes.Succeeded)
+        {
+            _actionError = startRes.ErrorMessage ?? "Не удалось запустить операцию.";
+            _actionErrorCode = startRes.ErrorCode;
+            return;
+        }
+
+        Snackbar.Add($"Задача запущена: {startRes.Value?.Title}", Severity.Info);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    private async Task ToggleHoldAsync(bool hold)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _actionError = null;
+        _actionErrorCode = null;
+        try
+        {
+            ModuleResult res = await PackageService.SetPackageHoldAsync(PackageName, hold, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _actionError = res.ErrorMessage ?? "Не удалось изменить статус заморозки.";
+                _actionErrorCode = res.ErrorCode;
+                return;
+            }
+
+            _changed = true;
+            Snackbar.Add(hold ? $"Пакет «{PackageName}» зафиксирован (hold)" : $"Заморозка пакета «{PackageName}» снята", Severity.Success);
+            await LoadDetailsAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleManualAsync(bool manual)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _actionError = null;
+        _actionErrorCode = null;
+        try
+        {
+            ModuleResult res = await PackageService.SetPackageManualAsync(PackageName, manual, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _actionError = res.ErrorMessage ?? "Не удалось изменить пометку установки.";
+                _actionErrorCode = res.ErrorCode;
+                return;
+            }
+
+            _changed = true;
+            Snackbar.Add(manual ? $"Пакет «{PackageName}» помечен как установленный вручную" : $"Пакет «{PackageName}» помечен как зависимость (auto)", Severity.Success);
+            await LoadDetailsAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static bool IsHttpUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url) &&
+        Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    private void Close() => MudDialog.Close(DialogResult.Ok(_changed));
+
+    public void Dispose()
+    {
+        JobCoordinator.JobChanged -= OnJobChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

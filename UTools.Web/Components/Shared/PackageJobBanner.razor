@@ -1,0 +1,237 @@
+@implements IDisposable
+@inject IPackageJobCoordinator JobCoordinator
+@inject ISnackbar Snackbar
+
+@if (JobCoordinator.CurrentJob is { } job && ShouldShow(job))
+{
+    bool isRunning = job.State is PackageJobState.Pending or PackageJobState.Running;
+    TimeSpan elapsed = (job.FinishedAt ?? DateTimeOffset.UtcNow) - job.StartedAt;
+    if (elapsed < TimeSpan.Zero)
+    {
+        elapsed = TimeSpan.Zero;
+    }
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Variant="Variant.Filled"
+                         Color="@UiText.PackageJobStateColor(job.State)">
+                    @UiText.PackageJobStateName(job.State)
+                </MudChip>
+                <MudText Typo="Typo.subtitle1"><b>@job.Title</b></MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Инициатор: @job.InitiatedBy • @UiText.Duration(elapsed)
+                </MudText>
+                <MudSpacer />
+                @if (isRunning)
+                {
+                    <MudTooltip Text="@(job.CanCancel ? "Прервать выполнение операции" : "Отмена недоступна после начала работы dpkg")">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Warning"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Cancel"
+                                       OnClick="CancelJob"
+                                       Disabled="@(!job.CanCancel || _cancelling)">
+                                Отменить
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Text"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Close"
+                               OnClick="@(() => Dismiss(job.JobId))">
+                        Скрыть
+                    </MudButton>
+                }
+            </MudStack>
+
+            @if (isRunning)
+            {
+                <MudProgressLinear Color="Color.Primary"
+                                   Value="@job.ProgressPercent"
+                                   Indeterminate="@(job.State == PackageJobState.Pending)"
+                                   Rounded="true"
+                                   Size="Size.Medium" />
+            }
+
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudText Typo="Typo.body2">@job.StatusMessage</MudText>
+                @if (isRunning)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">(@job.ProgressPercent%)</MudText>
+                }
+            </MudStack>
+
+            @if (!string.IsNullOrWhiteSpace(job.ErrorMessage) && job.State is PackageJobState.Failed or PackageJobState.Cancelled)
+            {
+                <MudAlert Severity="@(job.State == PackageJobState.Cancelled ? Severity.Warning : Severity.Error)"
+                          Dense="true"
+                          Variant="Variant.Outlined">
+                    @job.ErrorMessage
+                </MudAlert>
+            }
+
+            <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
+                <MudExpansionPanel Text="@($"Лог выполнения ({job.LogLines.Count})")">
+                    @if (job.LogLines.Count == 0)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Ожидание вывода…</MudText>
+                    }
+                    else
+                    {
+                        <div class="utools-job-log">@string.Join('\n', job.LogLines)</div>
+                    }
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        </MudStack>
+    </MudPaper>
+}
+
+@code {
+    private readonly Lock _throttleLock = new();
+    private Guid? _dismissedJobId;
+    private Guid? _lastNotifiedCompletedJobId;
+    private long _lastRenderTick;
+    private bool _renderScheduled;
+    private bool _cancelling;
+    private bool _disposed;
+
+    [Parameter]
+    public EventCallback<PackageJobSnapshot> OnJobCompleted { get; set; }
+
+    protected override void OnInitialized()
+    {
+        PackageJobSnapshot? initial = JobCoordinator.CurrentJob;
+        if (initial is not null && IsFinished(initial.State))
+        {
+            _lastNotifiedCompletedJobId = initial.JobId;
+        }
+
+        JobCoordinator.JobChanged += OnJobChanged;
+    }
+
+    private bool ShouldShow(PackageJobSnapshot job)
+    {
+        if (job.State is PackageJobState.Pending or PackageJobState.Running)
+        {
+            return true;
+        }
+
+        return _dismissedJobId != job.JobId;
+    }
+
+    private static bool IsFinished(PackageJobState state) =>
+        state is PackageJobState.Succeeded or PackageJobState.Failed or PackageJobState.Cancelled;
+
+    private void Dismiss(Guid jobId) => _dismissedJobId = jobId;
+
+    private void CancelJob()
+    {
+        _cancelling = true;
+        ModuleResult res = JobCoordinator.CancelCurrentJob();
+        if (!res.Succeeded)
+        {
+            _cancelling = false;
+            Snackbar.Add(res.ErrorMessage ?? "Не удалось отменить операцию.", Severity.Warning);
+        }
+    }
+
+    private void OnJobChanged(PackageJobSnapshot snapshot)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (snapshot.State is PackageJobState.Pending or PackageJobState.Running)
+        {
+            if (_dismissedJobId == snapshot.JobId)
+            {
+                _dismissedJobId = null;
+            }
+        }
+
+        bool isFinished = IsFinished(snapshot.State);
+        bool shouldNotifyCompletion = false;
+
+        lock (_throttleLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (isFinished && _lastNotifiedCompletedJobId != snapshot.JobId)
+            {
+                _lastNotifiedCompletedJobId = snapshot.JobId;
+                shouldNotifyCompletion = true;
+            }
+
+            if (isFinished)
+            {
+                _cancelling = false;
+                _lastRenderTick = Environment.TickCount64;
+                _renderScheduled = false;
+                _ = InvokeAsync(async () =>
+                {
+                    if (_disposed) return;
+                    StateHasChanged();
+                    if (shouldNotifyCompletion && OnJobCompleted.HasDelegate)
+                    {
+                        await OnJobCompleted.InvokeAsync(snapshot);
+                    }
+                });
+                return;
+            }
+
+            long now = Environment.TickCount64;
+            if (now - _lastRenderTick >= 150)
+            {
+                _lastRenderTick = now;
+                _renderScheduled = false;
+                _ = InvokeAsync(() =>
+                {
+                    if (!_disposed) StateHasChanged();
+                });
+                return;
+            }
+
+            if (!_renderScheduled)
+            {
+                _renderScheduled = true;
+                _ = Task.Delay(150).ContinueWith(_ =>
+                {
+                    lock (_throttleLock)
+                    {
+                        _renderScheduled = false;
+                        _lastRenderTick = Environment.TickCount64;
+                    }
+
+                    if (!_disposed)
+                    {
+                        _ = InvokeAsync(() =>
+                        {
+                            if (!_disposed) StateHasChanged();
+                        });
+                    }
+                }, TaskScheduler.Default);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_throttleLock)
+        {
+            _disposed = true;
+        }
+
+        JobCoordinator.JobChanged -= OnJobChanged;
+    }
+}

@@ -43,6 +43,7 @@ internal static class PtyCommandExecutor
         bool isSensitiveInput,
         ProtectedCredentials? sudoCredentials,
         TimeSpan timeout,
+        Action<CommandOutputChunk>? onOutput,
         CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
@@ -82,12 +83,23 @@ internal static class PtyCommandExecutor
         var outSb = new StringBuilder();
         var errSb = new StringBuilder();
 
-        Task readOutTask = ReadStreamToStringBuilderAsync(process.StandardOutput.BaseStream, outSb, markerToWatch: null, markerTcs: null, linkedToken);
+        Task readOutTask = ReadStreamToStringBuilderAsync(
+            process.StandardOutput.BaseStream,
+            outSb,
+            markerToWatch: null,
+            markerTcs: null,
+            onOutput,
+            isStdErr: false,
+            stripMarker: null,
+            linkedToken);
         Task readErrTask = ReadStreamToStringBuilderAsync(
             process.StandardError.BaseStream,
             errSb,
             sudoCredentials is not null ? SudoPromptMarker : null,
             sudoCredentials is not null ? sudoPromptTcs : null,
+            onOutput,
+            isStdErr: true,
+            stripMarker: sudoCredentials is not null ? SudoPromptMarker : null,
             linkedToken);
 
         Task writeStdinTask = WritePipeStdinAsync(
@@ -142,6 +154,7 @@ internal static class PtyCommandExecutor
         IReadOnlyDictionary<string, string>? environment,
         bool forceEnglishLocale,
         TimeSpan timeout,
+        Action<CommandOutputChunk>? onOutput,
         CancellationToken ct)
     {
         string scriptBinary = LinuxIdentityHelper.ResolveSystemBinary("script", "/usr/bin/script", "/bin/script");
@@ -208,6 +221,11 @@ internal static class PtyCommandExecutor
         var errSb = new StringBuilder();
         bool markerSeen = false;
         bool promptTimedOut = false;
+        StreamingMarkerFilter? postMarkerFilter = onOutput is not null
+            ? new StreamingMarkerFilter(
+                sudoCredentials is not null ? SudoPromptMarker : null,
+                text => SafeEmitOutput(onOutput, text, isStdErr: false))
+            : null;
 
         Task readOutTask = Task.Run(async () =>
         {
@@ -235,7 +253,8 @@ internal static class PtyCommandExecutor
                                 ref markerSeen,
                                 ref suPromptSignaled,
                                 suPromptTcs,
-                                markerSeenTcs);
+                                markerSeenTcs,
+                                postMarkerFilter);
                         }
 
                         break;
@@ -252,7 +271,8 @@ internal static class PtyCommandExecutor
                             ref markerSeen,
                             ref suPromptSignaled,
                             suPromptTcs,
-                            markerSeenTcs);
+                            markerSeenTcs,
+                            postMarkerFilter);
                     }
                 }
             }
@@ -262,12 +282,25 @@ internal static class PtyCommandExecutor
             }
             finally
             {
+                if (markerSeen)
+                {
+                    postMarkerFilter?.Flush();
+                }
+
                 suPromptTcs.TrySetResult(false);
                 markerSeenTcs.TrySetResult(markerSeen);
             }
         }, CancellationToken.None);
 
-        Task readErrTask = ReadStreamToStringBuilderAsync(process.StandardError.BaseStream, errSb, markerToWatch: null, markerTcs: null, linkedToken);
+        Task readErrTask = ReadStreamToStringBuilderAsync(
+            process.StandardError.BaseStream,
+            errSb,
+            markerToWatch: null,
+            markerTcs: null,
+            onOutput,
+            isStdErr: true,
+            stripMarker: sudoCredentials is not null ? SudoPromptMarker : null,
+            linkedToken);
 
         Task stdinTask = Task.Run(async () =>
         {
@@ -424,7 +457,8 @@ internal static class PtyCommandExecutor
         ref bool markerSeen,
         ref bool suPromptSignaled,
         TaskCompletionSource<bool> suPromptTcs,
-        TaskCompletionSource<bool> markerSeenTcs)
+        TaskCompletionSource<bool> markerSeenTcs,
+        StreamingMarkerFilter? postMarkerFilter)
     {
         if (!markerSeen)
         {
@@ -439,6 +473,12 @@ internal static class PtyCommandExecutor
 
                 suPromptTcs.TrySetResult(false);
                 markerSeenTcs.TrySetResult(true);
+
+                if (remainder.Length > 0)
+                {
+                    postMarkerFilter?.Push(remainder.AsSpan());
+                }
+
                 return;
             }
 
@@ -451,6 +491,7 @@ internal static class PtyCommandExecutor
         else
         {
             postMarkerSb.Append(chunk);
+            postMarkerFilter?.Push(chunk);
         }
     }
 
@@ -549,12 +590,18 @@ internal static class PtyCommandExecutor
         StringBuilder sb,
         string? markerToWatch,
         TaskCompletionSource<bool>? markerTcs,
+        Action<CommandOutputChunk>? onOutput,
+        bool isStdErr,
+        string? stripMarker,
         CancellationToken ct)
     {
         byte[] byteBuf = new byte[4096];
         char[] charBuf = new char[Encoding.UTF8.GetMaxCharCount(byteBuf.Length)];
         Decoder decoder = Encoding.UTF8.GetDecoder();
         bool markerSignaled = false;
+        StreamingMarkerFilter? outputFilter = onOutput is not null
+            ? new StreamingMarkerFilter(stripMarker, text => SafeEmitOutput(onOutput, text, isStdErr))
+            : null;
 
         try
         {
@@ -566,7 +613,9 @@ internal static class PtyCommandExecutor
                     int finalChars = decoder.GetChars(Array.Empty<byte>(), 0, 0, charBuf, 0, flush: true);
                     if (finalChars > 0)
                     {
-                        AppendAndCheckMarker(sb, charBuf.AsSpan(0, finalChars), markerToWatch, markerTcs, ref markerSignaled);
+                        ReadOnlySpan<char> finalSpan = charBuf.AsSpan(0, finalChars);
+                        AppendAndCheckMarker(sb, finalSpan, markerToWatch, markerTcs, ref markerSignaled);
+                        outputFilter?.Push(finalSpan);
                     }
 
                     break;
@@ -575,7 +624,9 @@ internal static class PtyCommandExecutor
                 int charsDecoded = decoder.GetChars(byteBuf, 0, bytesRead, charBuf, 0, flush: false);
                 if (charsDecoded > 0)
                 {
-                    AppendAndCheckMarker(sb, charBuf.AsSpan(0, charsDecoded), markerToWatch, markerTcs, ref markerSignaled);
+                    ReadOnlySpan<char> decodedSpan = charBuf.AsSpan(0, charsDecoded);
+                    AppendAndCheckMarker(sb, decodedSpan, markerToWatch, markerTcs, ref markerSignaled);
+                    outputFilter?.Push(decodedSpan);
                 }
             }
         }
@@ -585,7 +636,113 @@ internal static class PtyCommandExecutor
         }
         finally
         {
+            outputFilter?.Flush();
             markerTcs?.TrySetResult(false);
+        }
+    }
+
+    private static void SafeEmitOutput(Action<CommandOutputChunk>? onOutput, string text, bool isStdErr)
+    {
+        if (onOutput is null || string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        try
+        {
+            onOutput(new CommandOutputChunk(text, isStdErr));
+        }
+        catch
+        {
+            // Never let a faulty subscriber interrupt stream draining or credential cleanup.
+        }
+    }
+
+    private sealed class StreamingMarkerFilter
+    {
+        private readonly string? _marker;
+        private readonly Action<string> _emit;
+        private readonly StringBuilder _buffer = new();
+
+        public StreamingMarkerFilter(string? marker, Action<string> emit)
+        {
+            _marker = string.IsNullOrEmpty(marker) ? null : marker;
+            _emit = emit;
+        }
+
+        public void Push(ReadOnlySpan<char> chunk)
+        {
+            if (chunk.IsEmpty)
+            {
+                return;
+            }
+
+            if (_marker is null)
+            {
+                _emit(chunk.ToString());
+                return;
+            }
+
+            _buffer.Append(chunk);
+
+            while (true)
+            {
+                int idx = IndexOfOrdinal(_buffer, _marker, 0);
+                if (idx < 0)
+                {
+                    break;
+                }
+
+                if (idx > 0)
+                {
+                    _emit(_buffer.ToString(0, idx));
+                }
+
+                _buffer.Remove(0, idx + _marker.Length);
+            }
+
+            if (_buffer.Length == 0)
+            {
+                return;
+            }
+
+            int maxSuffixLen = Math.Min(_buffer.Length, _marker.Length - 1);
+            int heldSuffixLen = 0;
+            for (int k = maxSuffixLen; k >= 1; k--)
+            {
+                bool suffixMatches = true;
+                int start = _buffer.Length - k;
+                for (int i = 0; i < k; i++)
+                {
+                    if (_buffer[start + i] != _marker[i])
+                    {
+                        suffixMatches = false;
+                        break;
+                    }
+                }
+
+                if (suffixMatches)
+                {
+                    heldSuffixLen = k;
+                    break;
+                }
+            }
+
+            int emitLen = _buffer.Length - heldSuffixLen;
+            if (emitLen > 0)
+            {
+                _emit(_buffer.ToString(0, emitLen));
+                _buffer.Remove(0, emitLen);
+            }
+        }
+
+        public void Flush()
+        {
+            if (_buffer.Length > 0)
+            {
+                _emit(_buffer.ToString());
+                _buffer.Clear();
+            }
         }
     }
 

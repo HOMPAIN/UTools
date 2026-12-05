@@ -156,6 +156,7 @@ public sealed class LinuxCommandRunner : ILinuxCommandRunner
             request.Environment,
             request.ForceEnglishLocale,
             request.Timeout,
+            request.OnOutput,
             ct).ConfigureAwait(false);
 
         return BuildResultFromPty(pty, request.PrivilegeMode);
@@ -324,6 +325,7 @@ public sealed class LinuxCommandRunner : ILinuxCommandRunner
             request.IsSensitiveInput,
             sudoCredentials,
             request.Timeout,
+            request.OnOutput,
             ct).ConfigureAwait(false);
 
         return BuildResultFromPipe(outcome, request.PrivilegeMode);

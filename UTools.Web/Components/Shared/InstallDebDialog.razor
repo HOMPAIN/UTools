@@ -1,0 +1,311 @@
+@implements IDisposable
+@inject IPackageManagementService PackageService
+@inject IPackageJobCoordinator JobCoordinator
+@inject WebSessionState SessionState
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                Выберите локальный пакет <span class="utools-mono">.deb</span> (до 100 МБ). Перед установкой будут проверены метаданные и зависимости.
+            </MudText>
+
+            <InputFile OnChange="OnFileSelectedAsync" accept=".deb" disabled="@(_busy)" />
+
+            @if (_uploading)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                    <MudText Typo="Typo.body2">Загрузка и проверка файла…</MudText>
+                </MudStack>
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Ошибка при работе с .deb файлом" Code="_errorCode" Message="@_error" />
+            }
+
+            @if (_debInfo is { } info)
+            {
+                <MudPaper Outlined="true" Class="pa-3">
+                    <MudStack Spacing="2">
+                        <MudText Typo="Typo.subtitle1"><b>@info.PackageName</b></MudText>
+                        <MudSimpleTable Dense="true" Elevation="0" Bordered="false">
+                            <tbody>
+                                <tr><td class="utools-label">Версия</td><td class="utools-mono">@UiText.OrDash(info.Version)</td></tr>
+                                <tr><td class="utools-label">Архитектура</td><td class="utools-mono">@UiText.OrDash(info.Architecture)</td></tr>
+                                <tr><td class="utools-label">Размер после установки</td><td>@(info.InstalledSizeKb.HasValue ? UiText.FormatSizeKb(info.InstalledSizeKb.Value) : "—")</td></tr>
+                                <tr><td class="utools-label">Сопровождающий</td><td class="utools-break">@UiText.OrDash(info.Maintainer)</td></tr>
+                                <tr><td class="utools-label">Зависимости</td><td class="utools-mono utools-break">@UiText.OrDash(info.Depends)</td></tr>
+                            </tbody>
+                        </MudSimpleTable>
+
+                        @if (!string.IsNullOrWhiteSpace(info.Description))
+                        {
+                            <MudText Typo="Typo.body2" Style="white-space: pre-line;">@info.Description</MudText>
+                        }
+
+                        @if (info.InstallPreview is { } preview)
+                        {
+                            <MudDivider />
+                            <MudText Typo="Typo.subtitle2">Предварительный расчёт зависимостей</MudText>
+                            @if (!preview.Succeeded)
+                            {
+                                <MudAlert Severity="Severity.Error" Dense="true" Variant="Variant.Outlined">
+                                    Симуляция установки завершилась с ошибкой. Возможно, не удовлетворены зависимости.
+                                </MudAlert>
+                            }
+                            else
+                            {
+                                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success">Установить: @preview.ToInstall.Count</MudChip>
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Info">Обновить: @preview.ToUpgrade.Count</MudChip>
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">Удалить: @preview.ToRemove.Count</MudChip>
+                                </MudStack>
+
+                                @if (preview.ToInstall.Count > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Class="utools-mono utools-break">
+                                        <b>Будут установлены:</b> @string.Join(", ", preview.ToInstall)
+                                    </MudText>
+                                }
+                                @if (preview.ToRemove.Count > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Warning" Class="utools-mono utools-break">
+                                        <b>Будут удалены:</b> @string.Join(", ", preview.ToRemove)
+                                    </MudText>
+                                }
+                            }
+
+                            @if (!string.IsNullOrWhiteSpace(preview.RawSimulationOutput))
+                            {
+                                <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
+                                    <MudExpansionPanel Text="Вывод симуляции apt-get -s">
+                                        <div class="utools-job-log">@preview.RawSimulationOutput</div>
+                                    </MudExpansionPanel>
+                                </MudExpansionPanels>
+                            }
+                        }
+                    </MudStack>
+                </MudPaper>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="InstallAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(!CanInstall())">
+            Установить
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const long MaxDebBytes = 100L * 1024 * 1024;
+    private const string UploadRootDir = "/tmp/utools-pkg-upload";
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string? _stagedDir;
+    private string? _stagedFilePath;
+    private DebPackageInfoDto? _debInfo;
+    private bool _uploading;
+    private bool _starting;
+    private bool _jobStarted;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    private bool _busy => _uploading || _starting;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    private bool CanInstall() =>
+        !_busy &&
+        _debInfo is not null &&
+        _stagedFilePath is not null &&
+        (_debInfo.InstallPreview?.Succeeded ?? true) &&
+        UiText.CanSudo(SessionState.Capabilities) &&
+        JobCoordinator.CurrentJob is not { State: PackageJobState.Pending or PackageJobState.Running };
+
+    private async Task OnFileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        IBrowserFile file = args.File;
+        _error = null;
+        _errorCode = null;
+        _debInfo = null;
+        CleanupStagedFiles();
+
+        if (!file.Name.EndsWith(".deb", StringComparison.OrdinalIgnoreCase))
+        {
+            _error = "Допускаются только файлы с расширением .deb.";
+            return;
+        }
+
+        if (file.Size <= 0)
+        {
+            _error = "Выбран пустой файл.";
+            return;
+        }
+
+        if (file.Size > MaxDebBytes)
+        {
+            _error = $"Размер файла превышает лимит ({UiText.FormatBytes(MaxDebBytes)}).";
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _uploading = true;
+        try
+        {
+            string uploadId = Guid.NewGuid().ToString("N");
+            string dir = $"{UploadRootDir}/{uploadId}";
+            string targetPath = $"{dir}/package.deb";
+
+            Directory.CreateDirectory(UploadRootDir);
+            TrySetUnixMode(UploadRootDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                                          UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                                          UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+            Directory.CreateDirectory(dir);
+            _stagedDir = dir;
+            TrySetUnixMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+
+            await using (Stream input = file.OpenReadStream(MaxDebBytes, _disposeCts.Token))
+            await using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                await input.CopyToAsync(output, _disposeCts.Token);
+            }
+
+            _stagedFilePath = targetPath;
+            TrySetUnixMode(targetPath, UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                                       UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+
+            ModuleResult<DebPackageInfoDto> inspectRes = await PackageService
+                .InspectDebFileAsync(targetPath, includeInstallPreview: true, session, _disposeCts.Token);
+
+            if (!inspectRes.Succeeded || inspectRes.Value is null)
+            {
+                _error = inspectRes.ErrorMessage ?? "Не удалось проверить .deb пакет.";
+                _errorCode = inspectRes.ErrorCode;
+                CleanupStagedFiles();
+                return;
+            }
+
+            _debInfo = inspectRes.Value;
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            CleanupStagedFiles();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            CleanupStagedFiles();
+        }
+        finally
+        {
+            _uploading = false;
+        }
+    }
+
+    private async Task InstallAsync()
+    {
+        if (_stagedFilePath is null || SessionState.Session is null)
+        {
+            return;
+        }
+
+        _starting = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            ModuleResult<PackageJobSnapshot> startRes = await JobCoordinator.StartJobAsync(
+                new PackageJobRequest(
+                    PackageJobKind.InstallDebFile,
+                    LocalDebFilePath: _stagedFilePath,
+                    Description: _debInfo?.PackageName),
+                SessionState.Session,
+                _disposeCts.Token);
+
+            if (!startRes.Succeeded)
+            {
+                _error = startRes.ErrorMessage ?? "Не удалось запустить установку .deb файла.";
+                _errorCode = startRes.ErrorCode;
+                return;
+            }
+
+            _jobStarted = true;
+            Snackbar.Add($"Задача запущена: {startRes.Value?.Title}", Severity.Info);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        finally
+        {
+            _starting = false;
+        }
+    }
+
+    private static void TrySetUnixMode(string path, UnixFileMode mode)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        try
+        {
+            File.SetUnixFileMode(path, mode);
+        }
+        catch
+        {
+            // Ignore if directory is owned by another user.
+        }
+    }
+
+    private void CleanupStagedFiles()
+    {
+        string? dir = _stagedDir;
+        _stagedDir = null;
+        _stagedFilePath = null;
+
+        if (string.IsNullOrEmpty(dir))
+        {
+            return;
+        }
+
+        try
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+        if (!_jobStarted)
+        {
+            CleanupStagedFiles();
+        }
+    }
+}

@@ -1,0 +1,267 @@
+@implements IDisposable
+@inject IPackageManagementService PackageService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            @if (!string.IsNullOrWhiteSpace(OperationTitle))
+            {
+                <MudText Typo="Typo.subtitle1"><b>@OperationTitle</b></MudText>
+            }
+
+            @if (_isRemovalAction)
+            {
+                <MudCheckBox T="bool"
+                             Value="_purge"
+                             ValueChanged="OnPurgeChangedAsync"
+                             Label="Удалить также файлы конфигурации (purge)"
+                             Color="Color.Error"
+                             Dense="true"
+                             Disabled="_loading" />
+            }
+
+            @if (_loading)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="py-3">
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                    <MudText Typo="Typo.body2">Выполняется предварительный расчёт зависимостей (apt-get -s)…</MudText>
+                </MudStack>
+            }
+            else if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось рассчитать изменения" Code="_errorCode" Message="@_error" />
+            }
+            else if (_preview is { } p)
+            {
+                @if (!p.Succeeded)
+                {
+                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
+                        Симуляция apt-get завершилась с ошибкой. Проверьте вывод ниже.
+                    </MudAlert>
+                }
+                else if (p.ToInstall.Count == 0 && p.ToUpgrade.Count == 0 && p.ToRemove.Count == 0 && p.ToPurge.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        Изменения пакетов не требуются.
+                    </MudAlert>
+                }
+
+                <MudGrid Spacing="2">
+                    <MudItem xs="6" sm="4">
+                        <MudPaper Outlined="true" Class="pa-2">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Установить</MudText>
+                            <MudText Typo="Typo.h6" Color="Color.Success">@p.ToInstall.Count</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudPaper Outlined="true" Class="pa-2">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Обновить</MudText>
+                            <MudText Typo="Typo.h6" Color="Color.Info">@p.ToUpgrade.Count</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudPaper Outlined="true" Class="pa-2">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Удалить</MudText>
+                            <MudText Typo="Typo.h6" Color="Color.Warning">@p.ToRemove.Count</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudPaper Outlined="true" Class="pa-2">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Полностью удалить (purge)</MudText>
+                            <MudText Typo="Typo.h6" Color="Color.Error">@p.ToPurge.Count</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudPaper Outlined="true" Class="pa-2">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Отложено</MudText>
+                            <MudText Typo="Typo.h6">@p.KeptBack.Count</MudText>
+                        </MudPaper>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudPaper Outlined="true" Class="pa-2">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Загрузка / диск</MudText>
+                            <MudText Typo="Typo.body2">
+                                @(p.DownloadBytes.HasValue ? UiText.FormatBytes(p.DownloadBytes.Value) : "—")
+                                /
+                                @(p.DiskDeltaBytes.HasValue ? FormatDiskDelta(p.DiskDeltaBytes.Value) : "—")
+                            </MudText>
+                        </MudPaper>
+                    </MudItem>
+                </MudGrid>
+
+                @if (!string.IsNullOrWhiteSpace(p.SummaryLine))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">@p.SummaryLine</MudText>
+                }
+
+                <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
+                    @if (p.ToInstall.Count > 0)
+                    {
+                        <MudExpansionPanel Text="@($"Будут установлены ({p.ToInstall.Count})")">
+                            <div class="utools-mono utools-break">@string.Join(", ", p.ToInstall)</div>
+                        </MudExpansionPanel>
+                    }
+                    @if (p.ToUpgrade.Count > 0)
+                    {
+                        <MudExpansionPanel Text="@($"Будут обновлены ({p.ToUpgrade.Count})")">
+                            <div class="utools-mono utools-break">@string.Join(", ", p.ToUpgrade)</div>
+                        </MudExpansionPanel>
+                    }
+                    @if (p.ToRemove.Count > 0)
+                    {
+                        <MudExpansionPanel Text="@($"Будут удалены ({p.ToRemove.Count})")">
+                            <div class="utools-mono utools-break">@string.Join(", ", p.ToRemove)</div>
+                        </MudExpansionPanel>
+                    }
+                    @if (p.ToPurge.Count > 0)
+                    {
+                        <MudExpansionPanel Text="@($"Будут полностью удалены с конфигами ({p.ToPurge.Count})")">
+                            <div class="utools-mono utools-break">@string.Join(", ", p.ToPurge)</div>
+                        </MudExpansionPanel>
+                    }
+                    @if (p.KeptBack.Count > 0)
+                    {
+                        <MudExpansionPanel Text="@($"Отложены (kept back: {p.KeptBack.Count})")">
+                            <div class="utools-mono utools-break">@string.Join(", ", p.KeptBack)</div>
+                        </MudExpansionPanel>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(p.RawSimulationOutput))
+                    {
+                        <MudExpansionPanel Text="Полный вывод симуляции (apt-get -s)">
+                            <div class="utools-job-log">@p.RawSimulationOutput</div>
+                        </MudExpansionPanel>
+                    }
+                </MudExpansionPanels>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text">Отмена</MudButton>
+        <MudButton OnClick="Confirm"
+                   Color="@(_purge ? Color.Error : ConfirmColor)"
+                   Variant="Variant.Filled"
+                   Disabled="@(_loading || _preview is null || !_preview.Succeeded)">
+            @ConfirmButtonText
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private CancellationTokenSource? _loadCts;
+    private PackageOperationPreviewDto? _preview;
+    private bool _loading = true;
+    private bool _purge;
+    private bool _isRemovalAction;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public PackageOperationPreviewRequest Request { get; set; } = null!;
+
+    [Parameter]
+    public string OperationTitle { get; set; } = "Предварительный расчёт операции";
+
+    [Parameter]
+    public string ConfirmButtonText { get; set; } = "Выполнить";
+
+    [Parameter]
+    public Color ConfirmColor { get; set; } = Color.Primary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _isRemovalAction = Request.Action is PackageOperationPreviewAction.Remove or PackageOperationPreviewAction.Purge;
+        _purge = Request.Action == PackageOperationPreviewAction.Purge;
+        await LoadPreviewAsync();
+    }
+
+    private Task OnPurgeChangedAsync(bool value)
+    {
+        _purge = value;
+        return LoadPreviewAsync();
+    }
+
+    private async Task LoadPreviewAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _loading = false;
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        _loadCts = cts;
+
+        _loading = true;
+        _error = null;
+        _errorCode = null;
+        _preview = null;
+
+        PackageOperationPreviewRequest effectiveRequest = _isRemovalAction
+            ? Request with { Action = _purge ? PackageOperationPreviewAction.Purge : PackageOperationPreviewAction.Remove }
+            : Request;
+
+        try
+        {
+            ModuleResult<PackageOperationPreviewDto> res = await PackageService
+                .PreviewOperationAsync(effectiveRequest, session, cts.Token);
+
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _preview = res.Value;
+            }
+            else
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Superseded or disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadCts, cts))
+            {
+                _loading = false;
+            }
+        }
+    }
+
+    private static string FormatDiskDelta(long deltaBytes)
+    {
+        if (deltaBytes > 0) return "+" + UiText.FormatBytes(deltaBytes);
+        if (deltaBytes < 0) return UiText.FormatBytes(deltaBytes);
+        return "0 Б";
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Confirm() => MudDialog.Close(DialogResult.Ok(_purge));
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+    }
+}

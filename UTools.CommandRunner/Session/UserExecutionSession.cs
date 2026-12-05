@@ -64,6 +64,35 @@ public sealed class UserExecutionSession : IDisposable
         return new UserExecutionSession(ExecutionContextMode.UserSession, username, credentials, capabilities, ownsCredentials: false);
     }
 
+    /// <summary>
+    /// Creates an independent owned clone of this session (including cloned credentials and capabilities)
+    /// so background jobs can outlive caller session disposal.
+    /// </summary>
+    public UserExecutionSession CloneIndependent()
+    {
+        ThrowIfDisposed();
+
+        if (Mode == ExecutionContextMode.CurrentProcess)
+        {
+            UserExecutionSession currentClone = CurrentProcess();
+            if (Capabilities is not null)
+            {
+                currentClone.Capabilities = Capabilities with { };
+            }
+
+            return currentClone;
+        }
+
+        ProtectedCredentials? clonedCredentials = Credentials?.Clone();
+        SessionCapabilities? copiedCapabilities = Capabilities is null ? null : Capabilities with { };
+        return new UserExecutionSession(
+            Mode,
+            Username,
+            clonedCredentials,
+            copiedCapabilities,
+            ownsCredentials: clonedCredentials is not null);
+    }
+
     internal void ThrowIfDisposed()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

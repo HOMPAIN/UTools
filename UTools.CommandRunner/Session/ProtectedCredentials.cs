@@ -57,6 +57,18 @@ public sealed class ProtectedCredentials : IDisposable
         }
     }
 
+    /// <summary>
+    /// Creates an independent copy of the protected credentials buffer for long-lived background tasks.
+    /// </summary>
+    public ProtectedCredentials Clone()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return new ProtectedCredentials(_chars.AsSpan());
+        }
+    }
+
     public void ThrowIfDisposed()
     {
         lock (_sync)

@@ -1,0 +1,17 @@
+<MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+    <MudButton Href="/users"
+               StartIcon="@Icons.Material.Filled.People"
+               Variant="@(!IsGroups ? Variant.Filled : Variant.Outlined)"
+               Color="Color.Primary"
+               DropShadow="false">Пользователи</MudButton>
+    <MudButton Href="/groups"
+               StartIcon="@Icons.Material.Filled.Groups"
+               Variant="@(IsGroups ? Variant.Filled : Variant.Outlined)"
+               Color="Color.Primary"
+               DropShadow="false">Группы</MudButton>
+</MudStack>
+
+@code {
+    [Parameter]
+    public bool IsGroups { get; set; }
+}

@@ -50,6 +50,17 @@ h1:focus {
     overflow-y: auto;
 }
 
+.utools-nav-active .mud-nav-link,
+.mud-nav-link.utools-nav-active {
+    color: var(--mud-palette-primary);
+    background-color: var(--mud-palette-action-default-hover);
+    font-weight: 500;
+}
+
+.utools-nav-active .mud-nav-link-icon {
+    color: var(--mud-palette-primary);
+}
+
 .blazor-error-boundary {
     background: #b32121;
     padding: 1rem;

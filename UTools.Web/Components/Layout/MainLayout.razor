@@ -39,8 +39,7 @@ else
 
         <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="1" Variant="DrawerVariant.Responsive">
             <MudNavMenu Class="mt-2">
-                <MudNavLink Href="/users" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.People">Пользователи</MudNavLink>
-                <MudNavLink Href="/groups" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Groups">Группы</MudNavLink>
+                <MudNavLink Href="/users" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.People" Class="@UsersNavClass">Пользователи</MudNavLink>
             </MudNavMenu>
         </MudDrawer>
 
@@ -73,12 +72,21 @@ else
     private bool _drawerOpen = true;
     private bool _isDarkMode;
 
+    private string? UsersNavClass =>
+        Navigation.ToBaseRelativePath(Navigation.Uri).TrimStart('/').StartsWith("groups", StringComparison.OrdinalIgnoreCase)
+            ? "utools-nav-active"
+            : null;
+
     protected override void OnInitialized()
     {
         SessionState.Changed += OnSessionChanged;
+        Navigation.LocationChanged += OnLocationChanged;
     }
 
     private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(StateHasChanged);
 
     private void SignOut()
     {
@@ -89,5 +97,6 @@ else
     public void Dispose()
     {
         SessionState.Changed -= OnSessionChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
     }
 }

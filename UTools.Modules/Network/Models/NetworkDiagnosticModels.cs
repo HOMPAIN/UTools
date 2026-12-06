@@ -19,7 +19,8 @@ public sealed record TracerouteRequest(
     int MaxHops = 30,
     int WaitSeconds = 2,
     bool ResolveHostnames = false,
-    bool? ForceIpv6 = null);
+    bool? ForceIpv6 = null,
+    bool PreferTracepath = false);
 
 /// <summary>
 /// Request parameters for DNS record lookup diagnostics.

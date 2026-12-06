@@ -564,7 +564,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             return ModuleResult.Fail(ModuleErrorCode.NotFound, $"Сетевой интерфейс '{normIf}' не найден.");
         }
 
-        if (target.Kind is NetworkInterfaceKind.Wireless or NetworkInterfaceKind.Virtual or NetworkInterfaceKind.Loopback)
+        if (target.Kind is NetworkInterfaceKind.Virtual or NetworkInterfaceKind.Loopback)
         {
             return ModuleResult.Fail(
                 ModuleErrorCode.ProtectedResource,
@@ -1695,10 +1695,14 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
 
             hardwareByIf.TryGetValue(link.Name, out HardwareLinkExtras? hw);
 
+            bool hasPersistentProfile = nmDetailsByInterface.ContainsKey(link.Name) ||
+                                        mergedNetplan.ContainsKey(("wifis", link.Name));
+
             (bool canManage, string? blockedReason) = EvaluateManageability(
                 link.Name,
                 effectiveKind,
-                backendCtx.Status);
+                backendCtx.Status,
+                hasPersistentProfile);
 
             interfaces.Add(new NetworkInterfaceInfo(
                 Name: link.Name,
@@ -1855,7 +1859,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
                 continue;
             }
 
-            foreach (string section in new[] { "ethernets", "bridges", "vlans", "bonds" })
+            foreach (string section in new[] { "ethernets", "wifis", "bridges", "vlans", "bonds" })
             {
                 foreach (string ifName in doc.GetSectionInterfaces(section))
                 {
@@ -1947,6 +1951,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
     {
         string preferredSection = kind switch
         {
+            NetworkInterfaceKind.Wireless => "wifis",
             NetworkInterfaceKind.Bridge => "bridges",
             NetworkInterfaceKind.Vlan => "vlans",
             NetworkInterfaceKind.Bond => "bonds",
@@ -1958,7 +1963,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             return primary;
         }
 
-        foreach (string sec in new[] { "ethernets", "bridges", "vlans", "bonds" })
+        foreach (string sec in new[] { "ethernets", "wifis", "bridges", "vlans", "bonds" })
         {
             if (netplanMerged.TryGetValue((sec, ifName), out NetplanMergedEntry? match))
             {
@@ -2080,7 +2085,8 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
     private static (bool CanManage, string? Reason) EvaluateManageability(
         string ifName,
         NetworkInterfaceKind kind,
-        NetworkBackendStatusInfo backend)
+        NetworkBackendStatusInfo backend,
+        bool hasPersistentProfile)
     {
         if (kind == NetworkInterfaceKind.Loopback || string.Equals(ifName, "lo", StringComparison.Ordinal))
         {
@@ -2094,7 +2100,9 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
 
         if (kind == NetworkInterfaceKind.Wireless)
         {
-            return (false, "Управление Wi-Fi (SSID/WPA) не поддерживается в версии v1.");
+            return hasPersistentProfile
+                ? (true, null)
+                : (false, "Беспроводной адаптер не подключён к Wi-Fi сети (выбор SSID и пароля будет в отдельной утилите Wi-Fi).");
         }
 
         if (kind == NetworkInterfaceKind.Virtual)
@@ -2181,6 +2189,21 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             {
                 modArgs.Add("802-3-ethernet.wake-on-lan");
                 modArgs.Add(request.WakeOnLan.Value ? "magic" : "ignore");
+            }
+        }
+        else if (string.Equals(connType, "802-11-wireless", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(connType, "wifi", StringComparison.OrdinalIgnoreCase))
+        {
+            if (validIp.Mtu.HasValue)
+            {
+                modArgs.Add("802-11-wireless.mtu");
+                modArgs.Add(validIp.Mtu.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (!string.IsNullOrWhiteSpace(validIp.ClonedMacAddress))
+            {
+                modArgs.Add("802-11-wireless.cloned-mac-address");
+                modArgs.Add(validIp.ClonedMacAddress);
             }
         }
         else if (validIp.Mtu.HasValue && string.Equals(connType, "vlan", StringComparison.OrdinalIgnoreCase))
@@ -2754,6 +2777,13 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
         UserExecutionSession session,
         CancellationToken ct)
     {
+        if (target.Kind == NetworkInterfaceKind.Wireless && !snap.MergedNetplanConfigs.ContainsKey(("wifis", ifName)))
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.NotFound,
+                $"Беспроводной интерфейс '{ifName}' не настроен в разделе wifis конфигурации Netplan.");
+        }
+
         (string targetFile, string section, NetplanYamlDocument doc) = ResolveOrCreateNetplanTarget(ifName, target.Kind, snap);
         NetplanInterfaceConfig? existing = doc.GetInterfaceConfig(section, ifName);
 
@@ -2774,6 +2804,12 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
         combinedAddrs.AddRange(validIp.StaticIpv4Addresses);
         combinedAddrs.AddRange(validIp.StaticIpv6Addresses);
 
+        string? effectiveMac = validIp.ClonedMacAddress
+            ?? (target.Kind == NetworkInterfaceKind.Wireless ? existing?.MacAddress : null);
+        bool? effectiveWol = target.Kind == NetworkInterfaceKind.Wireless
+            ? existing?.WakeOnLan
+            : (request.WakeOnLan ?? existing?.WakeOnLan);
+
         var updatedConfig = new NetplanInterfaceConfig(
             Dhcp4: request.Ipv4Method == Ipv4Method.Auto,
             Dhcp6: request.Ipv6Method is Ipv6Method.Auto or Ipv6Method.Dhcp,
@@ -2785,8 +2821,8 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             NameserversSearch: dnsSearch,
             LinkLocal: BuildNetplanLinkLocal(request.Ipv4Method, request.Ipv6Method),
             Mtu: validIp.Mtu,
-            MacAddress: validIp.ClonedMacAddress,
-            WakeOnLan: request.WakeOnLan ?? existing?.WakeOnLan,
+            MacAddress: effectiveMac,
+            WakeOnLan: effectiveWol,
             Optional: existing?.Optional,
             AcceptRa: request.Ipv6Method == Ipv6Method.Disabled ? false : null,
             Interfaces: existing?.Interfaces,
@@ -3447,6 +3483,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
 
         string section = kind switch
         {
+            NetworkInterfaceKind.Wireless => "wifis",
             NetworkInterfaceKind.Bridge => "bridges",
             NetworkInterfaceKind.Vlan => "vlans",
             NetworkInterfaceKind.Bond => "bonds",

@@ -54,9 +54,9 @@ internal sealed class NetplanYamlDocument
 
     internal sealed class YamlMappingNode : YamlNode
     {
-        private readonly List<(string Key, YamlNode Value)> _entries = new();
+        private readonly List<(string Key, YamlNode Value, bool PreferQuotedKey)> _entries = new();
 
-        public IReadOnlyList<(string Key, YamlNode Value)> Entries => _entries;
+        public IReadOnlyList<(string Key, YamlNode Value, bool PreferQuotedKey)> Entries => _entries;
 
         public bool ContainsKey(string key) => FindIndex(key) >= 0;
 
@@ -73,16 +73,17 @@ internal sealed class NetplanYamlDocument
             return false;
         }
 
-        public void Set(string key, YamlNode value)
+        public void Set(string key, YamlNode value, bool? preferQuotedKey = null)
         {
             int idx = FindIndex(key);
             if (idx >= 0)
             {
-                _entries[idx] = (key, value);
+                bool quoted = preferQuotedKey ?? _entries[idx].PreferQuotedKey;
+                _entries[idx] = (key, value, quoted);
             }
             else
             {
-                _entries.Add((key, value));
+                _entries.Add((key, value, preferQuotedKey ?? false));
             }
         }
 
@@ -311,7 +312,7 @@ internal sealed class NetplanYamlDocument
         if (map.TryGetValue("parameters", out YamlNode? paramNode) && paramNode is YamlMappingNode paramMap)
         {
             parameters = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach ((string pKey, YamlNode pVal) in paramMap.Entries)
+            foreach ((string pKey, YamlNode pVal, _) in paramMap.Entries)
             {
                 if (pVal is YamlScalarNode sc)
                 {
@@ -917,7 +918,7 @@ internal sealed class NetplanYamlDocument
             return ParseSequence(lines, ref index, indent);
         }
 
-        if (TrySplitMapping(content, out _, out _))
+        if (TrySplitMapping(content, out _, out _, out _))
         {
             return ParseMapping(lines, ref index, indent);
         }
@@ -937,7 +938,7 @@ internal sealed class NetplanYamlDocument
                 break;
             }
 
-            if (!TrySplitMapping(content, out string key, out string valRaw))
+            if (!TrySplitMapping(content, out string key, out string valRaw, out bool keyQuoted))
             {
                 break;
             }
@@ -945,17 +946,17 @@ internal sealed class NetplanYamlDocument
             index++;
             if (valRaw.Length > 0)
             {
-                map.Set(key, ParseFlowOrScalar(valRaw));
+                map.Set(key, ParseFlowOrScalar(valRaw), keyQuoted);
             }
             else if (index < lines.Count &&
                      (lines[index].Indent > mapIndent ||
                       (lines[index].Indent == mapIndent && IsSequenceDash(lines[index].Content))))
             {
-                map.Set(key, ParseBlockNode(lines, ref index));
+                map.Set(key, ParseBlockNode(lines, ref index), keyQuoted);
             }
             else
             {
-                map.Set(key, new YamlMappingNode());
+                map.Set(key, new YamlMappingNode(), keyQuoted);
             }
         }
 
@@ -998,29 +999,29 @@ internal sealed class NetplanYamlDocument
             {
                 seq.Items.Add(ParseFlowOrScalar(afterDash));
             }
-            else if (TrySplitMapping(afterDash, out string firstKey, out string firstValRaw))
+            else if (TrySplitMapping(afterDash, out string firstKey, out string firstValRaw, out bool firstKeyQuoted))
             {
                 int entryIndent = seqIndent + 1 + spacesAfterDash;
                 var itemMap = new YamlMappingNode();
 
                 if (firstValRaw.Length > 0)
                 {
-                    itemMap.Set(firstKey, ParseFlowOrScalar(firstValRaw));
+                    itemMap.Set(firstKey, ParseFlowOrScalar(firstValRaw), firstKeyQuoted);
                 }
                 else if (index < lines.Count &&
                          (lines[index].Indent > entryIndent ||
                           (lines[index].Indent == entryIndent && IsSequenceDash(lines[index].Content))))
                 {
-                    itemMap.Set(firstKey, ParseBlockNode(lines, ref index));
+                    itemMap.Set(firstKey, ParseBlockNode(lines, ref index), firstKeyQuoted);
                 }
                 else
                 {
-                    itemMap.Set(firstKey, new YamlMappingNode());
+                    itemMap.Set(firstKey, new YamlMappingNode(), firstKeyQuoted);
                 }
 
                 while (index < lines.Count && lines[index].Indent == entryIndent && !IsSequenceDash(lines[index].Content))
                 {
-                    if (!TrySplitMapping(lines[index].Content, out string sibKey, out string sibValRaw))
+                    if (!TrySplitMapping(lines[index].Content, out string sibKey, out string sibValRaw, out bool sibKeyQuoted))
                     {
                         break;
                     }
@@ -1028,17 +1029,17 @@ internal sealed class NetplanYamlDocument
                     index++;
                     if (sibValRaw.Length > 0)
                     {
-                        itemMap.Set(sibKey, ParseFlowOrScalar(sibValRaw));
+                        itemMap.Set(sibKey, ParseFlowOrScalar(sibValRaw), sibKeyQuoted);
                     }
                     else if (index < lines.Count &&
                              (lines[index].Indent > entryIndent ||
                               (lines[index].Indent == entryIndent && IsSequenceDash(lines[index].Content))))
                     {
-                        itemMap.Set(sibKey, ParseBlockNode(lines, ref index));
+                        itemMap.Set(sibKey, ParseBlockNode(lines, ref index), sibKeyQuoted);
                     }
                     else
                     {
-                        itemMap.Set(sibKey, new YamlMappingNode());
+                        itemMap.Set(sibKey, new YamlMappingNode(), sibKeyQuoted);
                     }
                 }
 
@@ -1058,21 +1059,21 @@ internal sealed class NetplanYamlDocument
         return content == "-" || (content.Length >= 2 && content[0] == '-' && content[1] == ' ');
     }
 
-    private static bool TrySplitMapping(string content, out string key, out string valRaw)
+    private static bool TrySplitMapping(string content, out string key, out string valRaw, out bool keyQuoted)
     {
         key = string.Empty;
         valRaw = string.Empty;
+        keyQuoted = false;
         if (string.IsNullOrEmpty(content) || content[0] is '[' or '{')
         {
             return false;
         }
 
         int pos = 0;
-        bool quotedKey = false;
         string parsedKey;
         if (content[0] is '"' or '\'')
         {
-            quotedKey = true;
+            keyQuoted = true;
             parsedKey = ReadQuotedToken(content, ref pos);
             while (pos < content.Length && content[pos] == ' ')
             {
@@ -1102,7 +1103,7 @@ internal sealed class NetplanYamlDocument
             }
 
             string rawKey = content[..colonIdx].TrimEnd();
-            if (!quotedKey && rawKey.Contains(':'))
+            if (rawKey.Contains(':'))
             {
                 return false;
             }
@@ -1202,9 +1203,11 @@ internal sealed class NetplanYamlDocument
                 break;
             }
 
+            bool keyQuoted = false;
             string key;
             if (text[idx] is '"' or '\'')
             {
+                keyQuoted = true;
                 key = ReadQuotedToken(text, ref idx);
             }
             else
@@ -1228,7 +1231,7 @@ internal sealed class NetplanYamlDocument
             YamlNode val = ParseFlowElement(text, ref idx, stopChars: [',', '}']);
             if (key.Length > 0)
             {
-                map.Set(key, val);
+                map.Set(key, val, keyQuoted);
             }
 
             SkipWhitespace(text, ref idx);
@@ -1361,9 +1364,9 @@ internal sealed class NetplanYamlDocument
     private static void RenderMapping(YamlMappingNode map, int indent, StringBuilder sb)
     {
         string prefix = new(' ', indent);
-        foreach ((string key, YamlNode value) in map.Entries)
+        foreach ((string key, YamlNode value, bool preferQuotedKey) in map.Entries)
         {
-            string renderedKey = FormatScalar(key, preferQuoted: false, isKey: true);
+            string renderedKey = FormatScalar(key, preferQuoted: preferQuotedKey, isKey: true);
             if (value is YamlScalarNode sc)
             {
                 sb.Append(prefix).Append(renderedKey).Append(": ").Append(FormatScalar(sc.Value, sc.PreferQuoted, isKey: false)).Append('\n');
@@ -1414,8 +1417,8 @@ internal sealed class NetplanYamlDocument
 
                 for (int i = 0; i < itemMap.Entries.Count; i++)
                 {
-                    (string k, YamlNode v) = itemMap.Entries[i];
-                    string renderedKey = FormatScalar(k, preferQuoted: false, isKey: true);
+                    (string k, YamlNode v, bool kQuoted) = itemMap.Entries[i];
+                    string renderedKey = FormatScalar(k, preferQuoted: kQuoted, isKey: true);
                     string linePrefix = i == 0 ? prefix + "- " : new string(' ', indent + 2);
                     if (v is YamlScalarNode vSc)
                     {
@@ -1472,10 +1475,12 @@ internal sealed class NetplanYamlDocument
         bool needsQuotes = preferQuoted ||
                            char.IsWhiteSpace(value[0]) ||
                            char.IsWhiteSpace(value[^1]) ||
+                           value[^1] == ':' ||
                            value.Contains('#', StringComparison.Ordinal) ||
                            value.Contains(": ", StringComparison.Ordinal) ||
                            value.Contains('\n', StringComparison.Ordinal) ||
                            value.Contains('\r', StringComparison.Ordinal) ||
+                           value.Contains('\t', StringComparison.Ordinal) ||
                            value[0] is '-' or '[' or ']' or '{' or '}' or '*' or '&' or '!' or '?' or '|' or '>' or '@' or '`' or '"' or '\'';
 
         if (isKey && value.Contains(':'))
@@ -1492,7 +1497,8 @@ internal sealed class NetplanYamlDocument
             .Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("\"", "\\\"", StringComparison.Ordinal)
             .Replace("\n", "\\n", StringComparison.Ordinal)
-            .Replace("\r", "\\r", StringComparison.Ordinal);
+            .Replace("\r", "\\r", StringComparison.Ordinal)
+            .Replace("\t", "\\t", StringComparison.Ordinal);
         return $"\"{escaped}\"";
     }
 }

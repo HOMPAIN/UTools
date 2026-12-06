@@ -435,6 +435,7 @@ internal static class NmcliParser
                     ParseNmRoutes(val, isIpv6: true, staticRoutes);
                     break;
                 case "802-3-ethernet.mtu":
+                case "802-11-wireless.mtu":
                     if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMtu) &&
                         parsedMtu > 0)
                     {
@@ -442,6 +443,7 @@ internal static class NmcliParser
                     }
                     break;
                 case "802-3-ethernet.cloned-mac-address":
+                case "802-11-wireless.cloned-mac-address":
                     clonedMac = EmptyToNull(val);
                     break;
                 case "802-3-ethernet.wake-on-lan":

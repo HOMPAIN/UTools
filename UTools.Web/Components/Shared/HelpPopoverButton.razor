@@ -1,0 +1,43 @@
+@* Clickable '?' help popover explaining a technical concept in place. *@
+
+<MudMenu Icon="@Icons.Material.Outlined.HelpOutline"
+         Size="Size.Small"
+         Color="Color.Secondary"
+         Dense="true"
+         AriaLabel="@AriaLabel"
+         AnchorOrigin="Origin.BottomLeft"
+         TransformOrigin="Origin.TopLeft"
+         ListClass="pa-0">
+    <div class="pa-3" style="max-width: 360px; white-space: normal;">
+        <MudStack Spacing="1">
+            @if (!string.IsNullOrWhiteSpace(Title))
+            {
+                <MudText Typo="Typo.subtitle2"><b>@Title</b></MudText>
+            }
+            @if (!string.IsNullOrWhiteSpace(Description))
+            {
+                <MudText Typo="Typo.body2">@Description</MudText>
+            }
+            @if (!string.IsNullOrWhiteSpace(Note))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@Note</MudText>
+            }
+            @if (ChildContent is not null)
+            {
+                @ChildContent
+            }
+        </MudStack>
+    </div>
+</MudMenu>
+
+@code {
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public string? Description { get; set; }
+
+    [Parameter] public string? Note { get; set; }
+
+    [Parameter] public string AriaLabel { get; set; } = "Справка";
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

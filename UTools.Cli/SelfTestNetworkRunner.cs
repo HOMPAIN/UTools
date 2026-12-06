@@ -513,6 +513,127 @@ internal sealed class SelfTestNetworkRunner
             return (true, "Verified 1s auto-rollback (RolledBack, rollback=1) and manual ConfirmAsync (Confirmed, rollback=0).");
         }).ConfigureAwait(false));
 
+        // Case 12: TracerouteAsync("127.0.0.1", MaxHops=4, WaitSeconds=1)
+        results.Add(await RunCaseAsync(12, "TracerouteAsync('127.0.0.1', MaxHops=4, WaitSeconds=1)", async () =>
+        {
+            var chunks = new List<DiagnosticStreamChunk>();
+            var chunkLock = new object();
+
+            ModuleResult<DiagnosticCommandSummary> res = await _diagnosticService.TracerouteAsync(
+                new TracerouteRequest("127.0.0.1", MaxHops: 4, WaitSeconds: 1),
+                session,
+                chunk =>
+                {
+                    lock (chunkLock)
+                    {
+                        chunks.Add(chunk);
+                    }
+                },
+                ct).ConfigureAwait(false);
+
+            if (!res.Succeeded || res.Value is null || !res.Value.Succeeded || res.Value.ExitCode != 0)
+            {
+                return (false, $"TracerouteAsync failed: {res.ErrorCode} {res.ErrorMessage} | Summary={res.Value}");
+            }
+
+            if (chunks.Count == 0)
+            {
+                return (false, "TracerouteAsync succeeded but emitted 0 stream chunks.");
+            }
+
+            return (true, $"Tool={res.Value.ToolUsed}, ExitCode={res.Value.ExitCode}, Elapsed={res.Value.ElapsedMs:F1}ms, Chunks={chunks.Count}.");
+        }).ConfigureAwait(false));
+
+        // Case 13: NetplanYamlDocument wifis round-trip preserving quoted SSID and auth
+        results.Add(await RunCaseAsync(13, "NetplanYamlDocument wifis round-trip (quoted SSID & auth preserved)", () =>
+        {
+            const string sampleWifiYaml = """
+                network:
+                  version: 2
+                  renderer: NetworkManager
+                  wifis:
+                    wlan0:
+                      dhcp4: true
+                      macaddress: "c0:f5:35:c3:d8:03"
+                      regulatory-domain: "US"
+                      access-points:
+                        "Top":
+                          auth:
+                            key-management: "psk"
+                            password: "my#secret:password"
+                """;
+
+            NetplanYamlDocument doc = NetplanYamlDocument.Parse(sampleWifiYaml);
+            NetplanInterfaceConfig? before = doc.GetInterfaceConfig("wifis", "wlan0");
+            if (before is null || before.Dhcp4 != true || before.MacAddress != "c0:f5:35:c3:d8:03")
+            {
+                return Task.FromResult((false, "Failed to parse initial wifis YAML for wlan0."));
+            }
+
+            doc.SetInterfaceConfig("wifis", "wlan0", new NetplanInterfaceConfig(
+                Dhcp4: false,
+                Dhcp6: false,
+                Addresses: ["192.168.0.88/24"],
+                Routes: [new NetplanRouteConfig("default", "192.168.0.1")],
+                NameserversAddresses: ["1.1.1.1", "8.8.8.8"],
+                MacAddress: before.MacAddress));
+
+            string rendered = doc.Render();
+            if (!rendered.Contains("\"Top\":", StringComparison.Ordinal) ||
+                !rendered.Contains("key-management: \"psk\"", StringComparison.Ordinal) ||
+                !rendered.Contains("password: \"my#secret:password\"", StringComparison.Ordinal) ||
+                !rendered.Contains("regulatory-domain: \"US\"", StringComparison.Ordinal) ||
+                !rendered.Contains("macaddress: \"c0:f5:35:c3:d8:03\"", StringComparison.Ordinal))
+            {
+                return Task.FromResult((false, $"Rendered wifis YAML lost quoted SSID, auth, or hardware metadata:\n{rendered}"));
+            }
+
+            NetplanYamlDocument reparsed = NetplanYamlDocument.Parse(rendered);
+            NetplanInterfaceConfig? after = reparsed.GetInterfaceConfig("wifis", "wlan0");
+            if (after is null ||
+                after.Dhcp4 != false ||
+                after.MacAddress != "c0:f5:35:c3:d8:03" ||
+                after.Addresses is null || after.Addresses.Count != 1 || after.Addresses[0] != "192.168.0.88/24" ||
+                after.Routes is null || after.Routes.Count != 1 || after.Routes[0].Via != "192.168.0.1" ||
+                after.NameserversAddresses is null || after.NameserversAddresses.Count != 2)
+            {
+                return Task.FromResult((false, "Reparsed wifis YAML mismatch after L3 edit."));
+            }
+
+            return Task.FromResult((true, "Verified wifis round-trip: L3 fields updated while \"Top\", auth, macaddress, and regulatory-domain preserved verbatim."));
+        }).ConfigureAwait(false));
+
+        // Case 14: NetworkValidators.TryParseIpv4MaskOrPrefix & PrefixLengthToIpv4Mask
+        results.Add(await RunCaseAsync(14, "NetworkValidators IPv4 subnet mask / prefix helpers", () =>
+        {
+            if (!NetworkValidators.TryParseIpv4MaskOrPrefix("255.255.255.0", out int p1, out _) || p1 != 24 ||
+                !NetworkValidators.TryParseIpv4MaskOrPrefix("/24", out int p2, out _) || p2 != 24 ||
+                !NetworkValidators.TryParseIpv4MaskOrPrefix("24", out int p3, out _) || p3 != 24 ||
+                !NetworkValidators.TryParseIpv4MaskOrPrefix("255.255.0.0", out int p4, out _) || p4 != 16 ||
+                !NetworkValidators.TryParseIpv4MaskOrPrefix("255.255.255.255", out int p5, out _) || p5 != 32)
+            {
+                return Task.FromResult((false, "TryParseIpv4MaskOrPrefix failed valid mask/prefix cases."));
+            }
+
+            if (NetworkValidators.TryParseIpv4MaskOrPrefix("255.0.255.0", out _, out _) ||
+                NetworkValidators.TryParseIpv4MaskOrPrefix("0.0.0.0", out _, out _) ||
+                NetworkValidators.TryParseIpv4MaskOrPrefix("/0", out _, out _) ||
+                NetworkValidators.TryParseIpv4MaskOrPrefix("/33", out _, out _) ||
+                NetworkValidators.TryParseIpv4MaskOrPrefix("255.255", out _, out _))
+            {
+                return Task.FromResult((false, "TryParseIpv4MaskOrPrefix accepted an invalid subnet mask or prefix."));
+            }
+
+            if (NetworkValidators.PrefixLengthToIpv4Mask(24) != "255.255.255.0" ||
+                NetworkValidators.PrefixLengthToIpv4Mask(16) != "255.255.0.0" ||
+                NetworkValidators.PrefixLengthToIpv4Mask(32) != "255.255.255.255")
+            {
+                return Task.FromResult((false, "PrefixLengthToIpv4Mask returned unexpected dotted mask."));
+            }
+
+            return Task.FromResult((true, "Verified TryParseIpv4MaskOrPrefix (255.255.255.0 -> 24, /24 -> 24, invalid 255.0.255.0 -> false) and PrefixLengthToIpv4Mask(24) == 255.255.255.0."));
+        }).ConfigureAwait(false));
+
         int passed = results.Count(r => r.Passed);
         int failed = results.Count - passed;
         return new SelfTestOutput(

@@ -98,6 +98,7 @@ public enum DiagnosticToolKind
     Ping,
     Traceroute,
     Tracepath,
+    IcmpTraceroute,
     DnsLookup,
     TcpPortCheck
 }

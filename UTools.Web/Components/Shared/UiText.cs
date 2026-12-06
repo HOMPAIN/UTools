@@ -489,6 +489,7 @@ public static class UiText
         DiagnosticToolKind.Ping => "Ping",
         DiagnosticToolKind.Traceroute => "Traceroute",
         DiagnosticToolKind.Tracepath => "Tracepath",
+        DiagnosticToolKind.IcmpTraceroute => "ICMP Traceroute",
         DiagnosticToolKind.DnsLookup => "DNS-запрос",
         DiagnosticToolKind.TcpPortCheck => "Проверка TCP-порта",
         _ => tool.ToString()

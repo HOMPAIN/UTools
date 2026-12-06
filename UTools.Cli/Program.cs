@@ -1433,6 +1433,7 @@ static async Task<int> HandleNetworkTracerouteAsync(
     int waitSec = 2;
     bool resolve = false;
     bool? forceIpv6 = null;
+    bool preferTracepath = false;
     string? user = null;
     string? passEnv = null;
     bool passStdin = false;
@@ -1471,6 +1472,9 @@ static async Task<int> HandleNetworkTracerouteAsync(
             case "--ipv6":
                 forceIpv6 = true;
                 break;
+            case "--tracepath":
+                preferTracepath = true;
+                break;
             default:
                 if (!args[i].StartsWith('-') && target is null)
                 {
@@ -1496,7 +1500,7 @@ static async Task<int> HandleNetworkTracerouteAsync(
         var chunkLock = new object();
 
         ModuleResult<DiagnosticCommandSummary> res = await diagnosticService.TracerouteAsync(
-            new TracerouteRequest(target, maxHops, waitSec, resolve, forceIpv6),
+            new TracerouteRequest(target, maxHops, waitSec, resolve, forceIpv6, preferTracepath),
             session,
             chunk =>
             {
@@ -2754,7 +2758,7 @@ static void PrintUsage()
           network hostname [--user <name> --pass-env <VAR>] [--json]
           network hosts [--user <name> --pass-env <VAR>] [--json]
           network ping --target <host> [--count <N>] [--timeout <sec>] [--size <bytes>] [--iface <name>] [--ipv4|--ipv6] [--json]
-          network traceroute --target <host> [--max-hops <N>] [--wait <sec>] [--resolve] [--ipv4|--ipv6] [--json]
+          network traceroute --target <host> [--max-hops <N>] [--wait <sec>] [--resolve] [--ipv4|--ipv6] [--tracepath] [--json]
           network dns --query <name> [--type <type>] [--server <ip>] [--json]
           network tcp --host <host> --port <N> [--timeout-ms <ms>] [--json]
           self-test-network [--user <name> --pass-env <VAR>] [--json]

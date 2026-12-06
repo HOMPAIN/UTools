@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Numerics;
 using System.Text.RegularExpressions;
 
 namespace UTools.Modules.Network.Internal;
@@ -198,6 +199,76 @@ internal static partial class NetworkValidators
         normalized = $"{address}/{prefixLength.ToString(CultureInfo.InvariantCulture)}";
         error = null;
         return true;
+    }
+
+    public static bool TryParseIpv4MaskOrPrefix(string? input, out int prefixLength, out string? error)
+    {
+        prefixLength = 0;
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            error = "Маска подсети или префикс IPv4 не может быть пустой.";
+            return false;
+        }
+
+        string trimmed = input.Trim();
+        if (ContainsControlOrWhitespace(trimmed))
+        {
+            error = $"Некорректная маска подсети или префикс '{input}'.";
+            return false;
+        }
+
+        if (trimmed.Contains('.'))
+        {
+            if (!ValidateIpv4Address(trimmed, out IPAddress maskIp, out _))
+            {
+                error = $"Некорректная маска подсети IPv4 '{input}'. Ожидается, например, 255.255.255.0 или /24.";
+                return false;
+            }
+
+            byte[] bytes = maskIp.GetAddressBytes();
+            uint maskVal = ((uint)bytes[0] << 24) | ((uint)bytes[1] << 16) | ((uint)bytes[2] << 8) | bytes[3];
+            uint inverted = ~maskVal;
+            if (maskVal == 0 || (inverted & (inverted + 1u)) != 0)
+            {
+                error = $"Маска подсети '{input}' не является непрерывной (примеры корректных масок: 255.255.255.0, 255.255.0.0).";
+                return false;
+            }
+
+            prefixLength = BitOperations.LeadingZeroCount(inverted);
+            error = null;
+            return true;
+        }
+
+        string prefixText = trimmed.StartsWith('/') ? trimmed[1..] : trimmed;
+        if (prefixText.Length == 0 ||
+            !int.TryParse(prefixText, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPrefix) ||
+            parsedPrefix is < 1 or > 32)
+        {
+            error = $"Длина префикса IPv4 должна быть в диапазоне 1..32 (получено '{input}').";
+            return false;
+        }
+
+        prefixLength = parsedPrefix;
+        error = null;
+        return true;
+    }
+
+    public static string PrefixLengthToIpv4Mask(int prefixLength)
+    {
+        if (prefixLength is < 0 or > 32)
+        {
+            throw new ArgumentOutOfRangeException(nameof(prefixLength), "IPv4 prefix length must be between 0 and 32.");
+        }
+
+        uint mask = prefixLength == 0 ? 0u : uint.MaxValue << (32 - prefixLength);
+        Span<byte> bytes =
+        [
+            (byte)(mask >> 24),
+            (byte)(mask >> 16),
+            (byte)(mask >> 8),
+            (byte)mask
+        ];
+        return new IPAddress(bytes).ToString();
     }
 
     public static bool ValidateVlanId(int vlanId, out string? error)

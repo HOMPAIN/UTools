@@ -1,3 +1,6 @@
+@using System.Globalization
+@using System.Net
+@using UTools.Modules.Network.Internal
 @implements IDisposable
 @inject INetworkManagementService NetworkService
 @inject INetworkChangeCoordinator ChangeCoordinator
@@ -11,7 +14,8 @@
             </MudText>
 
             <MudSelect T="Ipv4Method"
-                       @bind-Value="_ipv4Method"
+                       Value="_ipv4Method"
+                       ValueChanged="OnIpv4MethodChanged"
                        Label="Настройка IPv4"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
@@ -24,20 +28,51 @@
 
             @if (_ipv4Method == Ipv4Method.Manual)
             {
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="7">
+                        <MudTextField T="string"
+                                      @bind-Value="_ipv4Address"
+                                      Label="IPv4-адрес"
+                                      Placeholder="192.168.0.88"
+                                      Required="true"
+                                      Error="@(_ipv4AddressError is not null)"
+                                      ErrorText="@_ipv4AddressError"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Disabled="_busy"
+                                      Class="utools-mono" />
+                    </MudItem>
+                    <MudItem xs="12" sm="5">
+                        <MudTextField T="string"
+                                      @bind-Value="_ipv4MaskOrPrefix"
+                                      Label="Маска подсети или префикс"
+                                      Placeholder="255.255.255.0 или /24"
+                                      Required="true"
+                                      Error="@(_ipv4MaskError is not null)"
+                                      ErrorText="@_ipv4MaskError"
+                                      HelperText="@GetIpv4CidrPreview()"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Disabled="_busy"
+                                      Class="utools-mono" />
+                    </MudItem>
+                </MudGrid>
+
                 <MudTextField T="string"
-                              @bind-Value="_ipv4AddressesText"
-                              Label="IPv4-адреса с префиксом (через запятую)"
-                              Placeholder="192.168.1.10/24"
-                              Required="true"
+                              @bind-Value="_ipv4Gateway"
+                              Label="Шлюз IPv4 (необязательно)"
+                              Placeholder="192.168.0.1"
+                              Error="@(_ipv4GatewayError is not null)"
+                              ErrorText="@_ipv4GatewayError"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Disabled="_busy"
                               Class="utools-mono" />
 
                 <MudTextField T="string"
-                              @bind-Value="_ipv4Gateway"
-                              Label="Шлюз IPv4 (необязательно)"
-                              Placeholder="192.168.1.1"
+                              @bind-Value="_additionalIpv4Text"
+                              Label="Дополнительные IPv4-адреса (CIDR, необязательно)"
+                              Placeholder="192.168.0.89/24, 10.0.0.2/24"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Disabled="_busy"
@@ -97,7 +132,7 @@
                           Class="utools-mono" />
 
             <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
-                <MudExpansionPanel Text="Дополнительно (MTU, MAC, Wake-on-LAN, Автоподключение)">
+                <MudExpansionPanel Text="@AdvancedPanelTitle">
                     <MudStack Spacing="2" Class="pt-1">
                         <MudNumericField T="int?"
                                          @bind-Value="_mtu"
@@ -119,16 +154,19 @@
                                       Disabled="_busy"
                                       Class="utools-mono" />
 
-                        <MudSelect T="string"
-                                   @bind-Value="_wolChoice"
-                                   Label="Wake-on-LAN"
-                                   Variant="Variant.Outlined"
-                                   Margin="Margin.Dense"
-                                   Disabled="_busy">
-                            <MudSelectItem T="string" Value="@("keep")">Не менять</MudSelectItem>
-                            <MudSelectItem T="string" Value="@("on")">Включить (magic)</MudSelectItem>
-                            <MudSelectItem T="string" Value="@("off")">Отключить</MudSelectItem>
-                        </MudSelect>
+                        @if (Interface.Kind != NetworkInterfaceKind.Wireless)
+                        {
+                            <MudSelect T="string"
+                                       @bind-Value="_wolChoice"
+                                       Label="Wake-on-LAN"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Disabled="_busy">
+                                <MudSelectItem T="string" Value="@("keep")">Не менять</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("on")">Включить (magic)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("off")">Отключить</MudSelectItem>
+                            </MudSelect>
+                        }
 
                         <MudSwitch T="bool"
                                    @bind-Value="_autoConnect"
@@ -167,12 +205,19 @@
 @code {
     private readonly CancellationTokenSource _disposeCts = new();
     private Ipv4Method _ipv4Method = Ipv4Method.Auto;
-    private string _ipv4AddressesText = string.Empty;
+    private string _ipv4Address = string.Empty;
+    private string _ipv4MaskOrPrefix = "255.255.255.0";
+    private string _additionalIpv4Text = string.Empty;
     private string? _ipv4Gateway;
+    private string? _ipv4AddressError;
+    private string? _ipv4MaskError;
+    private string? _ipv4GatewayError;
+
     private Ipv6Method _ipv6Method = Ipv6Method.Auto;
     private string _ipv6AddressesText = string.Empty;
     private string? _ipv6Gateway;
     private string _dnsServersText = string.Empty;
+    private bool _dnsAutoPrefilled;
     private string _searchDomainsText = string.Empty;
     private int? _mtu;
     private string? _clonedMacAddress;
@@ -188,18 +233,43 @@
     [Parameter]
     public NetworkInterfaceInfo Interface { get; set; } = null!;
 
+    private string AdvancedPanelTitle => Interface.Kind == NetworkInterfaceKind.Wireless
+        ? "Дополнительно (MTU, MAC, Автоподключение)"
+        : "Дополнительно (MTU, MAC, Wake-on-LAN, Автоподключение)";
+
     protected override void OnInitialized()
     {
+        NetworkAddressInfo? liveIpv4 = Interface.Addresses.FirstOrDefault(a => a.Family == "inet" && a.Scope != "link")
+            ?? Interface.Addresses.FirstOrDefault(a => a.Family == "inet");
         NetworkPersistentConfigInfo? cfg = Interface.PersistentConfig;
+
         if (cfg is not null)
         {
             _ipv4Method = cfg.Ipv4Method;
-            _ipv4AddressesText = string.Join(", ", cfg.StaticIpv4Addresses);
-            _ipv4Gateway = cfg.Ipv4Gateway;
+            if (cfg.StaticIpv4Addresses.Count > 0)
+            {
+                InitPrimaryAndExtraIpv4(cfg.StaticIpv4Addresses);
+                _ipv4Gateway = cfg.Ipv4Gateway;
+            }
+            else
+            {
+                PrefillIpv4FromLive(liveIpv4);
+                _ipv4Gateway = !string.IsNullOrWhiteSpace(cfg.Ipv4Gateway) ? cfg.Ipv4Gateway : Interface.ActiveIpv4Gateway;
+            }
+
             _ipv6Method = cfg.Ipv6Method;
             _ipv6AddressesText = string.Join(", ", cfg.StaticIpv6Addresses);
             _ipv6Gateway = cfg.Ipv6Gateway;
-            _dnsServersText = string.Join(", ", cfg.DnsServers);
+            if (cfg.DnsServers.Count > 0)
+            {
+                _dnsServersText = string.Join(", ", cfg.DnsServers);
+            }
+            else if (_ipv4Method == Ipv4Method.Manual && Interface.ActiveDnsServers.Count > 0)
+            {
+                _dnsServersText = string.Join(", ", Interface.ActiveDnsServers);
+                _dnsAutoPrefilled = true;
+            }
+
             _searchDomainsText = string.Join(", ", cfg.SearchDomains);
             _mtu = cfg.ConfiguredMtu;
             _clonedMacAddress = cfg.ClonedMacAddress;
@@ -213,12 +283,78 @@
         }
         else
         {
-            _ipv4AddressesText = string.Join(", ", Interface.Addresses.Where(a => a.Family == "inet" && !a.IsDynamic).Select(a => a.Cidr));
+            PrefillIpv4FromLive(liveIpv4);
             _ipv4Gateway = Interface.ActiveIpv4Gateway;
             _ipv6AddressesText = string.Join(", ", Interface.Addresses.Where(a => a.Family == "inet6" && !a.IsDynamic).Select(a => a.Cidr));
             _ipv6Gateway = Interface.ActiveIpv6Gateway;
             _dnsServersText = string.Join(", ", Interface.ActiveDnsServers);
         }
+    }
+
+    private void InitPrimaryAndExtraIpv4(IReadOnlyList<string> cidrs)
+    {
+        if (NetworkValidators.ValidateCidr(cidrs[0], expectIpv6: false, out _, out IPAddress ip, out int prefix, out _, out _))
+        {
+            _ipv4Address = ip.ToString();
+            _ipv4MaskOrPrefix = NetworkValidators.PrefixLengthToIpv4Mask(prefix);
+        }
+        else
+        {
+            _ipv4Address = cidrs[0];
+        }
+
+        _additionalIpv4Text = cidrs.Count > 1 ? string.Join(", ", cidrs.Skip(1)) : string.Empty;
+    }
+
+    private void PrefillIpv4FromLive(NetworkAddressInfo? liveIpv4)
+    {
+        if (liveIpv4 is null)
+        {
+            return;
+        }
+
+        _ipv4Address = liveIpv4.Address;
+        if (liveIpv4.PrefixLength is >= 1 and <= 32)
+        {
+            _ipv4MaskOrPrefix = NetworkValidators.PrefixLengthToIpv4Mask(liveIpv4.PrefixLength);
+        }
+    }
+
+    private void OnIpv4MethodChanged(Ipv4Method method)
+    {
+        _ipv4Method = method;
+        _ipv4AddressError = null;
+        _ipv4MaskError = null;
+        _ipv4GatewayError = null;
+
+        if (method == Ipv4Method.Manual &&
+            string.IsNullOrWhiteSpace(_dnsServersText) &&
+            Interface.ActiveDnsServers.Count > 0)
+        {
+            _dnsServersText = string.Join(", ", Interface.ActiveDnsServers);
+            _dnsAutoPrefilled = true;
+        }
+        else if (method != Ipv4Method.Manual && _dnsAutoPrefilled)
+        {
+            string activeDns = string.Join(", ", Interface.ActiveDnsServers);
+            if (string.Equals(_dnsServersText.Trim(), activeDns, StringComparison.Ordinal))
+            {
+                _dnsServersText = string.Empty;
+            }
+
+            _dnsAutoPrefilled = false;
+        }
+    }
+
+    private string? GetIpv4CidrPreview()
+    {
+        if (NetworkValidators.ValidateIpv4Address(_ipv4Address, out IPAddress ip, out _) &&
+            NetworkValidators.TryParseIpv4MaskOrPrefix(_ipv4MaskOrPrefix, out int prefix, out _))
+        {
+            return $"CIDR: {ip}/{prefix.ToString(CultureInfo.InvariantCulture)}";
+        }
+
+        return null;
     }
 
     private async Task SubmitAsync()
@@ -230,23 +366,69 @@
             return;
         }
 
-        _busy = true;
         _error = null;
         _errorCode = null;
+        _ipv4AddressError = null;
+        _ipv4MaskError = null;
+        _ipv4GatewayError = null;
+
+        IReadOnlyList<string>? ipv4Addresses = null;
+        string? normalizedGateway = null;
+
+        if (_ipv4Method == Ipv4Method.Manual)
+        {
+            if (!NetworkValidators.ValidateIpv4Address(_ipv4Address, out IPAddress primaryIp, out string? ipErr))
+            {
+                _ipv4AddressError = ipErr;
+                _error = ipErr;
+                _errorCode = ModuleErrorCode.ValidationError;
+                return;
+            }
+
+            if (!NetworkValidators.TryParseIpv4MaskOrPrefix(_ipv4MaskOrPrefix, out int prefixLen, out string? maskErr))
+            {
+                _ipv4MaskError = maskErr;
+                _error = maskErr;
+                _errorCode = ModuleErrorCode.ValidationError;
+                return;
+            }
+
+            string? trimmedGw = TrimOrNull(_ipv4Gateway);
+            if (trimmedGw is not null)
+            {
+                if (!NetworkValidators.ValidateIpv4Address(trimmedGw, out IPAddress gwIp, out string? gwErr))
+                {
+                    _ipv4GatewayError = gwErr;
+                    _error = gwErr;
+                    _errorCode = ModuleErrorCode.ValidationError;
+                    return;
+                }
+
+                normalizedGateway = gwIp.ToString();
+            }
+
+            var composed = new List<string> { $"{primaryIp}/{prefixLen.ToString(CultureInfo.InvariantCulture)}" };
+            composed.AddRange(SplitTokens(_additionalIpv4Text));
+            ipv4Addresses = composed;
+        }
+
+        _busy = true;
         try
         {
-            bool? wol = _wolChoice switch
-            {
-                "on" => true,
-                "off" => false,
-                _ => null
-            };
+            bool? wol = Interface.Kind == NetworkInterfaceKind.Wireless
+                ? null
+                : _wolChoice switch
+                {
+                    "on" => true,
+                    "off" => false,
+                    _ => null
+                };
 
             var req = new NetworkAdapterEditRequest(
                 InterfaceName: Interface.Name,
                 Ipv4Method: _ipv4Method,
-                StaticIpv4Addresses: _ipv4Method == Ipv4Method.Manual ? SplitTokens(_ipv4AddressesText) : null,
-                Ipv4Gateway: _ipv4Method == Ipv4Method.Manual ? TrimOrNull(_ipv4Gateway) : null,
+                StaticIpv4Addresses: ipv4Addresses,
+                Ipv4Gateway: normalizedGateway,
                 Ipv6Method: _ipv6Method,
                 StaticIpv6Addresses: _ipv6Method == Ipv6Method.Manual ? SplitTokens(_ipv6AddressesText) : null,
                 Ipv6Gateway: _ipv6Method == Ipv6Method.Manual ? TrimOrNull(_ipv6Gateway) : null,

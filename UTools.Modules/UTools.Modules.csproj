@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="utools-cli" />
+    <InternalsVisibleTo Include="UTools.Web" />
   </ItemGroup>
 
 </Project>

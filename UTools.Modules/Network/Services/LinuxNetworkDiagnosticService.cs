@@ -99,14 +99,15 @@ public sealed class LinuxNetworkDiagnosticService : INetworkDiagnosticService
         args.Add(target);
 
         string pingExe = NetworkSystemParsers.ResolveSystemBinary("ping", "/usr/bin/ping", "/bin/ping");
+        (string execExe, IReadOnlyList<string> execArgs) = WrapWithStdbufIfAvailable(pingExe, args);
         TimeSpan totalTimeout = TimeSpan.FromSeconds(request.Count * request.TimeoutSeconds + 15);
 
         var sw = Stopwatch.StartNew();
         CommandResult result = await _commandRunner.ExecuteAsync(
             new CommandRequest
             {
-                Executable = pingExe,
-                Arguments = args,
+                Executable = execExe,
+                Arguments = execArgs,
                 PrivilegeMode = CommandPrivilegeMode.CurrentProcess,
                 WorkingDirectory = OperatingSystem.IsLinux() ? "/" : null,
                 ForceEnglishLocale = true,
@@ -163,118 +164,159 @@ public sealed class LinuxNetworkDiagnosticService : INetworkDiagnosticService
                 "Время ожидания ответа на хопе (WaitSeconds) должно быть в диапазоне 1..10 сек.");
         }
 
-        var tracerouteArgs = new List<string>();
+        TimeSpan timeout = TimeSpan.FromSeconds(Math.Min(120, Math.Max(20, request.MaxHops * request.WaitSeconds + 10)));
+
+        if (!request.PreferTracepath)
+        {
+            string? traceroutePath = NetworkSystemParsers.FindExistingLinuxBinary(
+                "/usr/bin/traceroute",
+                "/usr/sbin/traceroute",
+                "/bin/traceroute",
+                "/sbin/traceroute");
+
+            if (traceroutePath is not null)
+            {
+                var tracerouteArgs = new List<string>();
+                if (request.ForceIpv6 == true)
+                {
+                    tracerouteArgs.Add("-6");
+                }
+                else if (request.ForceIpv6 == false)
+                {
+                    tracerouteArgs.Add("-4");
+                }
+
+                if (!request.ResolveHostnames)
+                {
+                    tracerouteArgs.Add("-n");
+                }
+
+                tracerouteArgs.Add("-m");
+                tracerouteArgs.Add(request.MaxHops.ToString(CultureInfo.InvariantCulture));
+                tracerouteArgs.Add("-w");
+                tracerouteArgs.Add(request.WaitSeconds.ToString(CultureInfo.InvariantCulture));
+                tracerouteArgs.Add("--");
+                tracerouteArgs.Add(target);
+
+                (string trExe, IReadOnlyList<string> trArgs) = WrapWithStdbufIfAvailable(traceroutePath, tracerouteArgs);
+
+                var trSw = Stopwatch.StartNew();
+                CommandResult trResult = await _commandRunner.ExecuteAsync(
+                    new CommandRequest
+                    {
+                        Executable = trExe,
+                        Arguments = trArgs,
+                        PrivilegeMode = CommandPrivilegeMode.CurrentProcess,
+                        WorkingDirectory = OperatingSystem.IsLinux() ? "/" : null,
+                        ForceEnglishLocale = true,
+                        Timeout = timeout,
+                        OnOutput = chunk => SafeInvokeChunk(onChunk, DiagnosticToolKind.Traceroute, chunk)
+                    },
+                    session,
+                    ct).ConfigureAwait(false);
+                trSw.Stop();
+
+                if (trResult.FailureKind != CommandFailureKind.CommandNotFound)
+                {
+                    if (trResult.FailureKind == CommandFailureKind.TimedOut)
+                    {
+                        return ModuleResult<DiagnosticCommandSummary>.Fail(
+                            ModuleErrorCode.TimedOut,
+                            "Превышено время ожидания ответа traceroute.");
+                    }
+
+                    if (trResult.FailureKind == CommandFailureKind.Cancelled)
+                    {
+                        return ModuleResult<DiagnosticCommandSummary>.FromCommandResult(trResult, "Трассировка маршрута отменена.");
+                    }
+
+                    string? trErr = trResult.IsSuccess
+                        ? null
+                        : ModuleResult.ExtractDiagnostic(trResult.StdErr, trResult.StdOut, $"Traceroute завершился с кодом {trResult.ExitCode}.");
+
+                    return ModuleResult<DiagnosticCommandSummary>.Ok(new DiagnosticCommandSummary(
+                        DiagnosticToolKind.Traceroute,
+                        trResult.ExitCode,
+                        Math.Round(trSw.Elapsed.TotalMilliseconds, 1),
+                        trResult.IsSuccess,
+                        trErr));
+                }
+            }
+
+            return await RunIcmpTracerouteAsync(request, target, session, onChunk, ct).ConfigureAwait(false);
+        }
+
+        var tracepathArgs = new List<string>();
         if (request.ForceIpv6 == true)
         {
-            tracerouteArgs.Add("-6");
+            tracepathArgs.Add("-6");
         }
         else if (request.ForceIpv6 == false)
         {
-            tracerouteArgs.Add("-4");
+            tracepathArgs.Add("-4");
         }
 
         if (!request.ResolveHostnames)
         {
-            tracerouteArgs.Add("-n");
+            tracepathArgs.Add("-n");
         }
 
-        tracerouteArgs.Add("-m");
-        tracerouteArgs.Add(request.MaxHops.ToString(CultureInfo.InvariantCulture));
-        tracerouteArgs.Add("-w");
-        tracerouteArgs.Add(request.WaitSeconds.ToString(CultureInfo.InvariantCulture));
-        tracerouteArgs.Add("--");
-        tracerouteArgs.Add(target);
+        tracepathArgs.Add("-m");
+        tracepathArgs.Add(request.MaxHops.ToString(CultureInfo.InvariantCulture));
+        tracepathArgs.Add("--");
+        tracepathArgs.Add(target);
 
-        string tracerouteExe = NetworkSystemParsers.ResolveSystemBinary(
-            "traceroute",
-            "/usr/bin/traceroute",
-            "/usr/sbin/traceroute",
-            "/bin/traceroute",
-            "/sbin/traceroute");
-
-        TimeSpan timeout = TimeSpan.FromSeconds(Math.Min(120, Math.Max(20, request.MaxHops * request.WaitSeconds + 10)));
-        DiagnosticToolKind activeTool = DiagnosticToolKind.Traceroute;
+        string tracepathExe = NetworkSystemParsers.ResolveSystemBinary(
+            "tracepath",
+            "/usr/bin/tracepath",
+            "/usr/sbin/tracepath",
+            "/bin/tracepath",
+            "/sbin/tracepath");
+        (string tpExe, IReadOnlyList<string> tpArgs) = WrapWithStdbufIfAvailable(tracepathExe, tracepathArgs);
 
         var sw = Stopwatch.StartNew();
         CommandResult result = await _commandRunner.ExecuteAsync(
             new CommandRequest
             {
-                Executable = tracerouteExe,
-                Arguments = tracerouteArgs,
+                Executable = tpExe,
+                Arguments = tpArgs,
                 PrivilegeMode = CommandPrivilegeMode.CurrentProcess,
                 WorkingDirectory = OperatingSystem.IsLinux() ? "/" : null,
                 ForceEnglishLocale = true,
                 Timeout = timeout,
-                OnOutput = chunk => SafeInvokeChunk(onChunk, DiagnosticToolKind.Traceroute, chunk)
+                OnOutput = chunk => SafeInvokeChunk(onChunk, DiagnosticToolKind.Tracepath, chunk)
             },
             session,
             ct).ConfigureAwait(false);
+        sw.Stop();
 
         if (result.FailureKind == CommandFailureKind.CommandNotFound)
         {
-            activeTool = DiagnosticToolKind.Tracepath;
-            SafeInvokeChunk(
-                onChunk,
-                DiagnosticToolKind.Tracepath,
-                new CommandOutputChunk("Утилита traceroute не установлена — используется встроенный tracepath...\n", false));
-
-            var tracepathArgs = new List<string>();
-            if (request.ForceIpv6 == true)
-            {
-                tracepathArgs.Add("-6");
-            }
-            else if (request.ForceIpv6 == false)
-            {
-                tracepathArgs.Add("-4");
-            }
-
-            if (!request.ResolveHostnames)
-            {
-                tracepathArgs.Add("-n");
-            }
-
-            tracepathArgs.Add("-m");
-            tracepathArgs.Add(request.MaxHops.ToString(CultureInfo.InvariantCulture));
-            tracepathArgs.Add("--");
-            tracepathArgs.Add(target);
-
-            string tracepathExe = NetworkSystemParsers.ResolveSystemBinary(
-                "tracepath",
-                "/usr/bin/tracepath",
-                "/usr/sbin/tracepath",
-                "/bin/tracepath");
-
-            sw.Restart();
-            result = await _commandRunner.ExecuteAsync(
-                new CommandRequest
-                {
-                    Executable = tracepathExe,
-                    Arguments = tracepathArgs,
-                    PrivilegeMode = CommandPrivilegeMode.CurrentProcess,
-                    WorkingDirectory = OperatingSystem.IsLinux() ? "/" : null,
-                    ForceEnglishLocale = true,
-                    Timeout = timeout,
-                    OnOutput = chunk => SafeInvokeChunk(onChunk, DiagnosticToolKind.Tracepath, chunk)
-                },
-                session,
-                ct).ConfigureAwait(false);
+            return ModuleResult<DiagnosticCommandSummary>.FromCommandResult(
+                result,
+                "Утилита tracepath недоступна на хосте.");
         }
 
-        sw.Stop();
+        if (result.FailureKind == CommandFailureKind.TimedOut)
+        {
+            return ModuleResult<DiagnosticCommandSummary>.Fail(
+                ModuleErrorCode.TimedOut,
+                "Превышено время ожидания ответа tracepath (часть промежуточных узлов фильтрует UDP-пробы).");
+        }
 
-        if (result.FailureKind is CommandFailureKind.TimedOut or CommandFailureKind.Cancelled or CommandFailureKind.CommandNotFound)
+        if (result.FailureKind == CommandFailureKind.Cancelled)
         {
             return ModuleResult<DiagnosticCommandSummary>.FromCommandResult(
                 result,
-                "Не удалось выполнить трассировку маршрута (ни traceroute, ни tracepath недоступны).");
+                "Трассировка маршрута отменена.");
         }
 
         string? errorMsg = result.IsSuccess
             ? null
-            : ModuleResult.ExtractDiagnostic(result.StdErr, result.StdOut, $"{activeTool} завершился с кодом {result.ExitCode}.");
+            : ModuleResult.ExtractDiagnostic(result.StdErr, result.StdOut, $"Tracepath завершился с кодом {result.ExitCode}.");
 
         return ModuleResult<DiagnosticCommandSummary>.Ok(new DiagnosticCommandSummary(
-            activeTool,
+            DiagnosticToolKind.Tracepath,
             result.ExitCode,
             Math.Round(sw.Elapsed.TotalMilliseconds, 1),
             result.IsSuccess,
@@ -586,6 +628,379 @@ public sealed class LinuxNetworkDiagnosticService : INetworkDiagnosticService
                 ErrorMessage: ex.Message));
         }
     }
+
+    private async Task<ModuleResult<DiagnosticCommandSummary>> RunIcmpTracerouteAsync(
+        TracerouteRequest request,
+        string target,
+        UserExecutionSession session,
+        Action<DiagnosticStreamChunk> onChunk,
+        CancellationToken ct)
+    {
+        string pingExe = NetworkSystemParsers.ResolveSystemBinary("ping", "/usr/bin/ping", "/bin/ping");
+        string? targetIp = IPAddress.TryParse(target, out IPAddress? directIp) ? directIp.ToString() : null;
+        TimeSpan hopTimeout = TimeSpan.FromSeconds(request.WaitSeconds + 8);
+        var totalSw = Stopwatch.StartNew();
+
+        SafeInvokeChunk(
+            onChunk,
+            DiagnosticToolKind.IcmpTraceroute,
+            new CommandOutputChunk(
+                $"ICMP-трассировка к {target}{(targetIp is null ? string.Empty : $" ({targetIp})")} (макс. {request.MaxHops} переходов, таймаут {request.WaitSeconds} с):\n",
+                false));
+
+        for (int ttl = 1; ttl <= request.MaxHops; ttl++)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                return ModuleResult<DiagnosticCommandSummary>.Fail(ModuleErrorCode.Cancelled, "Трассировка маршрута отменена.");
+            }
+
+            string probeTarget = targetIp ?? target;
+            var hopArgs = new List<string>();
+            if (request.ForceIpv6 == true)
+            {
+                hopArgs.Add("-6");
+            }
+            else if (request.ForceIpv6 == false)
+            {
+                hopArgs.Add("-4");
+            }
+
+            if (!request.ResolveHostnames)
+            {
+                hopArgs.Add("-n");
+            }
+
+            hopArgs.Add("-c");
+            hopArgs.Add("1");
+            hopArgs.Add("-W");
+            hopArgs.Add(request.WaitSeconds.ToString(CultureInfo.InvariantCulture));
+            hopArgs.Add("-t");
+            hopArgs.Add(ttl.ToString(CultureInfo.InvariantCulture));
+            hopArgs.Add("--");
+            hopArgs.Add(probeTarget);
+
+            (string execExe, IReadOnlyList<string> execArgs) = WrapWithStdbufIfAvailable(pingExe, hopArgs);
+
+            var hopSw = Stopwatch.StartNew();
+            CommandResult hopRes = await _commandRunner.ExecuteAsync(
+                new CommandRequest
+                {
+                    Executable = execExe,
+                    Arguments = execArgs,
+                    PrivilegeMode = CommandPrivilegeMode.CurrentProcess,
+                    WorkingDirectory = OperatingSystem.IsLinux() ? "/" : null,
+                    ForceEnglishLocale = true,
+                    Timeout = hopTimeout
+                },
+                session,
+                ct).ConfigureAwait(false);
+            hopSw.Stop();
+
+            if (hopRes.FailureKind == CommandFailureKind.CommandNotFound)
+            {
+                return ModuleResult<DiagnosticCommandSummary>.FromCommandResult(hopRes, "Утилита ping недоступна на хосте.");
+            }
+
+            if (hopRes.FailureKind == CommandFailureKind.Cancelled || ct.IsCancellationRequested)
+            {
+                return ModuleResult<DiagnosticCommandSummary>.Fail(ModuleErrorCode.Cancelled, "Трассировка маршрута отменена.");
+            }
+
+            if (targetIp is null && TryExtractPingTargetIp(hopRes.StdOut, out string? parsedTargetIp))
+            {
+                targetIp = parsedTargetIp;
+                if (!string.Equals(targetIp, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    SafeInvokeChunk(
+                        onChunk,
+                        DiagnosticToolKind.IcmpTraceroute,
+                        new CommandOutputChunk($"Разрешённый адрес цели: {targetIp}\n", false));
+                }
+            }
+
+            HopProbeResult probe = ParsePingHopOutcome(hopRes.StdOut, hopRes.StdErr, hopRes.ExitCode, targetIp ?? target, hopSw.Elapsed.TotalMilliseconds);
+            switch (probe.Kind)
+            {
+                case HopProbeKind.Reached:
+                    SafeInvokeChunk(
+                        onChunk,
+                        DiagnosticToolKind.IcmpTraceroute,
+                        new CommandOutputChunk($"{ttl,2}  {probe.Node}  {probe.RttText}  [достигнут]\n", false));
+                    totalSw.Stop();
+                    return ModuleResult<DiagnosticCommandSummary>.Ok(new DiagnosticCommandSummary(
+                        DiagnosticToolKind.IcmpTraceroute,
+                        0,
+                        Math.Round(totalSw.Elapsed.TotalMilliseconds, 1),
+                        Succeeded: true,
+                        ErrorMessage: null));
+
+                case HopProbeKind.Intermediate:
+                    SafeInvokeChunk(
+                        onChunk,
+                        DiagnosticToolKind.IcmpTraceroute,
+                        new CommandOutputChunk($"{ttl,2}  {probe.Node}  {probe.RttText}\n", false));
+                    break;
+
+                case HopProbeKind.Unreachable:
+                    SafeInvokeChunk(
+                        onChunk,
+                        DiagnosticToolKind.IcmpTraceroute,
+                        new CommandOutputChunk($"{ttl,2}  {probe.Node}  [недостижим: {probe.Detail}]\n", false));
+                    totalSw.Stop();
+                    return ModuleResult<DiagnosticCommandSummary>.Ok(new DiagnosticCommandSummary(
+                        DiagnosticToolKind.IcmpTraceroute,
+                        hopRes.ExitCode != 0 ? hopRes.ExitCode : 1,
+                        Math.Round(totalSw.Elapsed.TotalMilliseconds, 1),
+                        Succeeded: false,
+                        ErrorMessage: probe.Detail));
+
+                case HopProbeKind.FatalError:
+                    SafeInvokeChunk(
+                        onChunk,
+                        DiagnosticToolKind.IcmpTraceroute,
+                        new CommandOutputChunk(probe.Detail + "\n", true));
+                    totalSw.Stop();
+                    return ModuleResult<DiagnosticCommandSummary>.Ok(new DiagnosticCommandSummary(
+                        DiagnosticToolKind.IcmpTraceroute,
+                        hopRes.ExitCode != 0 ? hopRes.ExitCode : 1,
+                        Math.Round(totalSw.Elapsed.TotalMilliseconds, 1),
+                        Succeeded: false,
+                        ErrorMessage: probe.Detail));
+
+                default:
+                    SafeInvokeChunk(
+                        onChunk,
+                        DiagnosticToolKind.IcmpTraceroute,
+                        new CommandOutputChunk($"{ttl,2}  *  превышен интервал ожидания\n", false));
+                    if (ct.IsCancellationRequested)
+                    {
+                        return ModuleResult<DiagnosticCommandSummary>.Fail(ModuleErrorCode.Cancelled, "Трассировка маршрута отменена.");
+                    }
+                    break;
+            }
+        }
+
+        totalSw.Stop();
+        SafeInvokeChunk(
+            onChunk,
+            DiagnosticToolKind.IcmpTraceroute,
+            new CommandOutputChunk($"Трассировка завершена: узел {target} не достигнут за {request.MaxHops} переходов.\n", false));
+
+        return ModuleResult<DiagnosticCommandSummary>.Ok(new DiagnosticCommandSummary(
+            DiagnosticToolKind.IcmpTraceroute,
+            1,
+            Math.Round(totalSw.Elapsed.TotalMilliseconds, 1),
+            Succeeded: false,
+            ErrorMessage: $"Цель '{target}' не достигнута за {request.MaxHops} переходов."));
+    }
+
+    private static (string Executable, IReadOnlyList<string> Arguments) WrapWithStdbufIfAvailable(
+        string executable,
+        IReadOnlyList<string> arguments)
+    {
+        string? stdbufExe = NetworkSystemParsers.FindExistingLinuxBinary("/usr/bin/stdbuf", "/bin/stdbuf");
+        if (string.IsNullOrEmpty(stdbufExe))
+        {
+            return (executable, arguments);
+        }
+
+        var wrappedArgs = new List<string>(arguments.Count + 3) { "-oL", "-eL", executable };
+        wrappedArgs.AddRange(arguments);
+        return (stdbufExe, wrappedArgs);
+    }
+
+    private static bool TryExtractPingTargetIp(string? stdOut, out string? targetIp)
+    {
+        targetIp = null;
+        if (string.IsNullOrWhiteSpace(stdOut))
+        {
+            return false;
+        }
+
+        foreach (string rawLine in stdOut.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = rawLine.Trim();
+            if (!line.StartsWith("PING ", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            int bytesIdx = line.IndexOf(" 56", StringComparison.Ordinal);
+            if (bytesIdx < 0)
+            {
+                bytesIdx = line.IndexOf(" data bytes", StringComparison.OrdinalIgnoreCase);
+            }
+
+            string header = bytesIdx > 0 ? line[..bytesIdx] : line;
+            int closeIdx = header.LastIndexOf(')');
+            while (closeIdx > 0)
+            {
+                int openIdx = header.LastIndexOf('(', closeIdx - 1);
+                if (openIdx < 0)
+                {
+                    break;
+                }
+
+                string candidate = header[(openIdx + 1)..closeIdx].Trim();
+                int pctIdx = candidate.IndexOf('%');
+                string ipOnly = pctIdx > 0 ? candidate[..pctIdx] : candidate;
+                if (IPAddress.TryParse(ipOnly, out _))
+                {
+                    targetIp = candidate;
+                    return true;
+                }
+
+                closeIdx = header.LastIndexOf(')', closeIdx - 1);
+            }
+        }
+
+        return false;
+    }
+
+    private static HopProbeResult ParsePingHopOutcome(
+        string? stdOut,
+        string? stdErr,
+        int exitCode,
+        string fallbackTarget,
+        double probeElapsedMs)
+    {
+        string latencyFallback = $"{probeElapsedMs.ToString("0.1", CultureInfo.InvariantCulture)} ms";
+
+        if (!string.IsNullOrWhiteSpace(stdOut))
+        {
+            foreach (string rawLine in stdOut.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = rawLine.Trim();
+
+                int bytesFromIdx = line.IndexOf(" bytes from ", StringComparison.OrdinalIgnoreCase);
+                if (bytesFromIdx >= 0)
+                {
+                    string afterFrom = line[(bytesFromIdx + " bytes from ".Length)..];
+                    int sepIdx = afterFrom.IndexOf(": ", StringComparison.Ordinal);
+                    if (sepIdx < 0)
+                    {
+                        sepIdx = afterFrom.IndexOf(" icmp_seq", StringComparison.OrdinalIgnoreCase);
+                    }
+
+                    string endpoint = sepIdx > 0 ? afterFrom[..sepIdx].Trim() : fallbackTarget;
+                    string rttText = TryExtractPingTimeText(line) ?? latencyFallback;
+                    return new HopProbeResult(HopProbeKind.Reached, endpoint, rttText, string.Empty);
+                }
+
+                if (line.StartsWith("From ", StringComparison.OrdinalIgnoreCase))
+                {
+                    string afterFrom = line["From ".Length..].Trim();
+                    int icmpSeqIdx = afterFrom.IndexOf(" icmp_seq", StringComparison.OrdinalIgnoreCase);
+                    string router = icmpSeqIdx > 0 ? afterFrom[..icmpSeqIdx].Trim() : ExtractRouterPrefix(afterFrom);
+
+                    if (line.Contains("Time to live exceeded", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains("Hop limit", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains("Time exceeded", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string rttText = TryExtractPingTimeText(line) ?? latencyFallback;
+                        return new HopProbeResult(HopProbeKind.Intermediate, router, rttText, string.Empty);
+                    }
+
+                    if (line.Contains("Unreachable", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains("Prohibited", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string detail = ExtractUnreachableDetail(afterFrom, router);
+                        return new HopProbeResult(HopProbeKind.Unreachable, router, string.Empty, detail);
+                    }
+                }
+            }
+        }
+
+        if (exitCode == 0)
+        {
+            return new HopProbeResult(HopProbeKind.Reached, fallbackTarget, latencyFallback, string.Empty);
+        }
+
+        if (!string.IsNullOrWhiteSpace(stdErr))
+        {
+            string trimmedErr = stdErr.Trim();
+            if (trimmedErr.Contains("unreachable", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HopProbeResult(HopProbeKind.Unreachable, "*", string.Empty, trimmedErr);
+            }
+
+            if (string.IsNullOrWhiteSpace(stdOut))
+            {
+                return new HopProbeResult(HopProbeKind.FatalError, "*", string.Empty, trimmedErr);
+            }
+        }
+
+        return new HopProbeResult(HopProbeKind.Timeout, "*", string.Empty, string.Empty);
+    }
+
+    private static string? TryExtractPingTimeText(string line)
+    {
+        int timeIdx = line.IndexOf("time=", StringComparison.OrdinalIgnoreCase);
+        bool lessThan = false;
+        if (timeIdx < 0)
+        {
+            timeIdx = line.IndexOf("time<", StringComparison.OrdinalIgnoreCase);
+            lessThan = timeIdx >= 0;
+        }
+
+        if (timeIdx < 0)
+        {
+            return null;
+        }
+
+        string rest = line[(timeIdx + 5)..].TrimStart();
+        int spaceIdx = rest.IndexOf(' ');
+        if (spaceIdx <= 0)
+        {
+            return null;
+        }
+
+        string numPart = rest[..spaceIdx];
+        string prefix = lessThan ? "<" : string.Empty;
+        return $"{prefix}{numPart} ms";
+    }
+
+    private static string ExtractRouterPrefix(string afterFrom)
+    {
+        int spaceIdx = afterFrom.IndexOf(' ');
+        return spaceIdx > 0 ? afterFrom[..spaceIdx].Trim() : afterFrom;
+    }
+
+    private static string ExtractUnreachableDetail(string afterFrom, string router)
+    {
+        int seqIdx = afterFrom.IndexOf("icmp_seq=", StringComparison.OrdinalIgnoreCase);
+        if (seqIdx >= 0)
+        {
+            int afterSeqSpace = afterFrom.IndexOf(' ', seqIdx);
+            if (afterSeqSpace > 0 && afterSeqSpace + 1 < afterFrom.Length)
+            {
+                return afterFrom[(afterSeqSpace + 1)..].Trim();
+            }
+        }
+
+        if (afterFrom.Length > router.Length)
+        {
+            return afterFrom[router.Length..].Trim();
+        }
+
+        return afterFrom;
+    }
+
+    private enum HopProbeKind
+    {
+        Timeout,
+        Intermediate,
+        Reached,
+        Unreachable,
+        FatalError
+    }
+
+    private readonly record struct HopProbeResult(
+        HopProbeKind Kind,
+        string Node,
+        string RttText,
+        string Detail);
 
     private Task<CommandResult> RunLookupCommandAsync(
         string executable,

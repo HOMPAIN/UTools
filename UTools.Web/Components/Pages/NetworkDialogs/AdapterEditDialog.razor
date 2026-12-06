@@ -1,0 +1,306 @@
+@implements IDisposable
+@inject INetworkManagementService NetworkService
+@inject INetworkChangeCoordinator ChangeCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Изменения применяются с защитой от потери связи (автоматический откат через 60 сек без подтверждения).
+            </MudText>
+
+            <MudSelect T="Ipv4Method"
+                       @bind-Value="_ipv4Method"
+                       Label="Настройка IPv4"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (Ipv4Method m in UiText.Ipv4MethodOrder)
+                {
+                    <MudSelectItem T="Ipv4Method" Value="m">@UiText.Ipv4MethodName(m)</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_ipv4Method == Ipv4Method.Manual)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_ipv4AddressesText"
+                              Label="IPv4-адреса с префиксом (через запятую)"
+                              Placeholder="192.168.1.10/24"
+                              Required="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+
+                <MudTextField T="string"
+                              @bind-Value="_ipv4Gateway"
+                              Label="Шлюз IPv4 (необязательно)"
+                              Placeholder="192.168.1.1"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            <MudSelect T="Ipv6Method"
+                       @bind-Value="_ipv6Method"
+                       Label="Настройка IPv6"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (Ipv6Method m in UiText.Ipv6MethodOrder)
+                {
+                    <MudSelectItem T="Ipv6Method" Value="m">@UiText.Ipv6MethodName(m)</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_ipv6Method == Ipv6Method.Manual)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_ipv6AddressesText"
+                              Label="IPv6-адреса с префиксом (через запятую)"
+                              Placeholder="fd00::10/64"
+                              Required="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+
+                <MudTextField T="string"
+                              @bind-Value="_ipv6Gateway"
+                              Label="Шлюз IPv6 (необязательно)"
+                              Placeholder="fd00::1"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            <MudTextField T="string"
+                          @bind-Value="_dnsServersText"
+                          Label="DNS-серверы (через запятую или пробел)"
+                          Placeholder="1.1.1.1, 8.8.8.8"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField T="string"
+                          @bind-Value="_searchDomainsText"
+                          Label="Домены поиска DNS (через запятую или пробел)"
+                          Placeholder="corp.local"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
+                <MudExpansionPanel Text="Дополнительно (MTU, MAC, Wake-on-LAN, Автоподключение)">
+                    <MudStack Spacing="2" Class="pt-1">
+                        <MudNumericField T="int?"
+                                         @bind-Value="_mtu"
+                                         Label="MTU (68..65535, пусто — по умолчанию)"
+                                         Min="68"
+                                         Max="65535"
+                                         Clearable="true"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         Disabled="_busy" />
+
+                        <MudTextField T="string"
+                                      @bind-Value="_clonedMacAddress"
+                                      Label="Клонированный MAC-адрес (необязательно)"
+                                      Placeholder="AA:BB:CC:DD:EE:FF"
+                                      Clearable="true"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Disabled="_busy"
+                                      Class="utools-mono" />
+
+                        <MudSelect T="string"
+                                   @bind-Value="_wolChoice"
+                                   Label="Wake-on-LAN"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="_busy">
+                            <MudSelectItem T="string" Value="@("keep")">Не менять</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("on")">Включить (magic)</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("off")">Отключить</MudSelectItem>
+                        </MudSelect>
+
+                        <MudSwitch T="bool"
+                                   @bind-Value="_autoConnect"
+                                   Label="Подключать автоматически при старте системы"
+                                   Color="Color.Primary"
+                                   Disabled="_busy" />
+                    </MudStack>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось применить настройки адаптера" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Применение…</span>
+            }
+            else
+            {
+                <span>Применить с автооткатом</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private Ipv4Method _ipv4Method = Ipv4Method.Auto;
+    private string _ipv4AddressesText = string.Empty;
+    private string? _ipv4Gateway;
+    private Ipv6Method _ipv6Method = Ipv6Method.Auto;
+    private string _ipv6AddressesText = string.Empty;
+    private string? _ipv6Gateway;
+    private string _dnsServersText = string.Empty;
+    private string _searchDomainsText = string.Empty;
+    private int? _mtu;
+    private string? _clonedMacAddress;
+    private string _wolChoice = "keep";
+    private bool _autoConnect = true;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public NetworkInterfaceInfo Interface { get; set; } = null!;
+
+    protected override void OnInitialized()
+    {
+        NetworkPersistentConfigInfo? cfg = Interface.PersistentConfig;
+        if (cfg is not null)
+        {
+            _ipv4Method = cfg.Ipv4Method;
+            _ipv4AddressesText = string.Join(", ", cfg.StaticIpv4Addresses);
+            _ipv4Gateway = cfg.Ipv4Gateway;
+            _ipv6Method = cfg.Ipv6Method;
+            _ipv6AddressesText = string.Join(", ", cfg.StaticIpv6Addresses);
+            _ipv6Gateway = cfg.Ipv6Gateway;
+            _dnsServersText = string.Join(", ", cfg.DnsServers);
+            _searchDomainsText = string.Join(", ", cfg.SearchDomains);
+            _mtu = cfg.ConfiguredMtu;
+            _clonedMacAddress = cfg.ClonedMacAddress;
+            _wolChoice = cfg.WakeOnLan switch
+            {
+                true => "on",
+                false => "off",
+                null => "keep"
+            };
+            _autoConnect = cfg.AutoConnect;
+        }
+        else
+        {
+            _ipv4AddressesText = string.Join(", ", Interface.Addresses.Where(a => a.Family == "inet" && !a.IsDynamic).Select(a => a.Cidr));
+            _ipv4Gateway = Interface.ActiveIpv4Gateway;
+            _ipv6AddressesText = string.Join(", ", Interface.Addresses.Where(a => a.Family == "inet6" && !a.IsDynamic).Select(a => a.Cidr));
+            _ipv6Gateway = Interface.ActiveIpv6Gateway;
+            _dnsServersText = string.Join(", ", Interface.ActiveDnsServers);
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            bool? wol = _wolChoice switch
+            {
+                "on" => true,
+                "off" => false,
+                _ => null
+            };
+
+            var req = new NetworkAdapterEditRequest(
+                InterfaceName: Interface.Name,
+                Ipv4Method: _ipv4Method,
+                StaticIpv4Addresses: _ipv4Method == Ipv4Method.Manual ? SplitTokens(_ipv4AddressesText) : null,
+                Ipv4Gateway: _ipv4Method == Ipv4Method.Manual ? TrimOrNull(_ipv4Gateway) : null,
+                Ipv6Method: _ipv6Method,
+                StaticIpv6Addresses: _ipv6Method == Ipv6Method.Manual ? SplitTokens(_ipv6AddressesText) : null,
+                Ipv6Gateway: _ipv6Method == Ipv6Method.Manual ? TrimOrNull(_ipv6Gateway) : null,
+                DnsServers: SplitTokens(_dnsServersText),
+                SearchDomains: SplitTokens(_searchDomainsText),
+                Mtu: _mtu,
+                ClonedMacAddress: TrimOrNull(_clonedMacAddress),
+                WakeOnLan: wol,
+                AutoConnect: _autoConnect,
+                ReplaceDnsServers: true);
+
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
+                $"Настройка интерфейса {Interface.Name}",
+                Interface.Name,
+                (s, ct) => NetworkService.ApplyAdapterConfigAsync(req, s, ct),
+                session,
+                ct: _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string[] SplitTokens(string? raw) =>
+        string.IsNullOrWhiteSpace(raw)
+            ? []
+            : raw.Split([',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string? TrimOrNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

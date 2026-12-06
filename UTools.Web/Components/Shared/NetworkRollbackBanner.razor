@@ -1,0 +1,201 @@
+@implements IDisposable
+@inject INetworkChangeCoordinator ChangeCoordinator
+@inject WebSessionState SessionState
+@inject ISnackbar Snackbar
+
+@if (ChangeCoordinator.CurrentChange is { } info && ShouldShow(info))
+{
+    bool isPending = info.Status == PendingChangeStatus.PendingConfirmation;
+    bool isActiveTransition = info.Status is PendingChangeStatus.Confirming or PendingChangeStatus.RollingBack;
+    bool isActive = isPending || isActiveTransition;
+    bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+    double progressPct = info.TimeoutSeconds > 0
+        ? Math.Clamp(info.AutoRollbackRemainingSeconds * 100.0 / info.TimeoutSeconds, 0, 100)
+        : 0;
+
+    Severity alertSeverity = info.Status switch
+    {
+        PendingChangeStatus.Confirmed => Severity.Success,
+        PendingChangeStatus.RolledBack => Severity.Info,
+        PendingChangeStatus.RollbackFailed => Severity.Error,
+        _ => Severity.Warning
+    };
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Variant="Variant.Filled"
+                         Color="@UiText.PendingChangeStatusColor(info.Status)">
+                    @UiText.PendingChangeStatusName(info.Status)
+                </MudChip>
+                <MudText Typo="Typo.subtitle1"><b>@info.OperationTitle</b></MudText>
+                @if (!string.IsNullOrWhiteSpace(info.TargetInterface))
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="utools-mono">
+                        @info.TargetInterface
+                    </MudChip>
+                }
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Инициатор: @info.InitiatedBy • @UiText.NetworkBackendName(info.Backend)
+                </MudText>
+                <MudSpacer />
+                @if (isPending)
+                {
+                    <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+                        <MudStack Row="true" Spacing="1">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Success"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Check"
+                                       OnClick="@(() => ConfirmAsync(info.ChangeId))"
+                                       Disabled="@(!canSudo || _actionBusy)">
+                                Подтвердить настройки
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Undo"
+                                       OnClick="@(() => RollbackNowAsync(info.ChangeId))"
+                                       Disabled="@(!canSudo || _actionBusy)">
+                                Откатить сейчас
+                            </MudButton>
+                        </MudStack>
+                    </MudTooltip>
+                }
+                else if (!isActive)
+                {
+                    <MudButton Variant="Variant.Text"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Close"
+                               OnClick="@(() => Dismiss(info.ChangeId))">
+                        Скрыть
+                    </MudButton>
+                }
+            </MudStack>
+
+            @if (isPending)
+            {
+                <MudProgressLinear Color="Color.Warning"
+                                   Value="@progressPct"
+                                   Rounded="true"
+                                   Size="Size.Medium" />
+                <MudText Typo="Typo.body2">
+                    Автоматический откат через <b>@info.AutoRollbackRemainingSeconds</b> сек, если не нажать «Подтвердить настройки».
+                    Если связь по SSH/веб-интерфейсу пропала, подождите окончания таймера.
+                </MudText>
+            }
+            else if (isActiveTransition)
+            {
+                <MudProgressLinear Color="Color.Primary"
+                                   Indeterminate="true"
+                                   Rounded="true"
+                                   Size="Size.Medium" />
+                <MudText Typo="Typo.body2">@(info.StatusMessage ?? "Применение…")</MudText>
+            }
+            else
+            {
+                <MudAlert Severity="@alertSeverity" Dense="true" Variant="Variant.Outlined">
+                    <div>@(info.StatusMessage ?? UiText.PendingChangeStatusName(info.Status))</div>
+                    @if (!string.IsNullOrWhiteSpace(info.ErrorMessage))
+                    {
+                        <div class="utools-mono utools-break mt-1">@info.ErrorMessage</div>
+                    }
+                </MudAlert>
+            }
+        </MudStack>
+    </MudPaper>
+}
+
+@code {
+    private Guid? _dismissedChangeId;
+    private bool _actionBusy;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        ChangeCoordinator.StateChanged += OnStateChanged;
+    }
+
+    private bool ShouldShow(PendingNetworkChangeInfo info)
+    {
+        if (info.Status is PendingChangeStatus.PendingConfirmation or PendingChangeStatus.Confirming or PendingChangeStatus.RollingBack)
+        {
+            return true;
+        }
+
+        return _dismissedChangeId != info.ChangeId;
+    }
+
+    private void Dismiss(Guid changeId) => _dismissedChangeId = changeId;
+
+    private async Task ConfirmAsync(Guid changeId)
+    {
+        _actionBusy = true;
+        try
+        {
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ConfirmAsync(changeId);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось подтвердить изменения.", Severity.Error);
+            }
+            else
+            {
+                Snackbar.Add("Сетевые настройки подтверждены", Severity.Success);
+            }
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task RollbackNowAsync(Guid changeId)
+    {
+        _actionBusy = true;
+        try
+        {
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.RollbackNowAsync(changeId);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось выполнить откат.", Severity.Error);
+            }
+            else
+            {
+                Snackbar.Add("Выполнен откат сетевых настроек", Severity.Info);
+            }
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private void OnStateChanged(PendingNetworkChangeInfo info)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (info.Status == PendingChangeStatus.PendingConfirmation && _dismissedChangeId == info.ChangeId)
+        {
+            _dismissedChangeId = null;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (!_disposed)
+            {
+                StateHasChanged();
+            }
+        });
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ChangeCoordinator.StateChanged -= OnStateChanged;
+    }
+}

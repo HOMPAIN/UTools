@@ -1,0 +1,222 @@
+@implements IDisposable
+@inject INetworkManagementService NetworkService
+@inject INetworkChangeCoordinator ChangeCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudSelect T="string"
+                       @bind-Value="_parentInterface"
+                       Label="Родительский интерфейс"
+                       Required="true"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (NetworkInterfaceInfo iface in ParentInterfaces)
+                {
+                    <MudSelectItem T="string" Value="@iface.Name">@iface.Name (@UiText.InterfaceKindName(iface.Kind))</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="5">
+                    <MudNumericField T="int"
+                                     @bind-Value="_vlanId"
+                                     Label="VLAN ID (1..4094)"
+                                     Min="1"
+                                     Max="4094"
+                                     Required="true"
+                                     Variant="Variant.Outlined"
+                                     Margin="Margin.Dense"
+                                     Disabled="_busy" />
+                </MudItem>
+                <MudItem xs="12" sm="7">
+                    <MudTextField T="string"
+                                  @bind-Value="_vlanInterfaceName"
+                                  Label="Имя интерфейса (необязательно)"
+                                  Placeholder="@($"{_parentInterface}.{_vlanId}")"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Disabled="_busy"
+                                  Class="utools-mono" />
+                </MudItem>
+            </MudGrid>
+
+            <MudSelect T="Ipv4Method"
+                       @bind-Value="_ipv4Method"
+                       Label="Настройка IPv4"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (Ipv4Method m in UiText.Ipv4MethodOrder)
+                {
+                    <MudSelectItem T="Ipv4Method" Value="m">@UiText.Ipv4MethodName(m)</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_ipv4Method == Ipv4Method.Manual)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_ipv4AddressesText"
+                              Label="IPv4-адреса с префиксом (через запятую)"
+                              Placeholder="10.10.10.2/24"
+                              Required="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+
+                <MudTextField T="string"
+                              @bind-Value="_ipv4Gateway"
+                              Label="Шлюз IPv4 (необязательно)"
+                              Placeholder="10.10.10.1"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            <MudTextField T="string"
+                          @bind-Value="_dnsServersText"
+                          Label="DNS-серверы (необязательно)"
+                          Placeholder="1.1.1.1"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudNumericField T="int?"
+                             @bind-Value="_mtu"
+                             Label="MTU (необязательно)"
+                             Min="68"
+                             Max="65535"
+                             Clearable="true"
+                             Variant="Variant.Outlined"
+                             Margin="Margin.Dense"
+                             Disabled="_busy" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось создать VLAN" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_parentInterface))">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Создание…</span>
+            }
+            else
+            {
+                <span>Создать VLAN</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _parentInterface = string.Empty;
+    private int _vlanId = 10;
+    private string? _vlanInterfaceName;
+    private Ipv4Method _ipv4Method = Ipv4Method.Auto;
+    private string _ipv4AddressesText = string.Empty;
+    private string? _ipv4Gateway;
+    private string _dnsServersText = string.Empty;
+    private int? _mtu;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public IReadOnlyList<NetworkInterfaceInfo> ParentInterfaces { get; set; } = [];
+
+    protected override void OnInitialized()
+    {
+        if (ParentInterfaces.Count > 0)
+        {
+            _parentInterface = ParentInterfaces[0].Name;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            string parent = _parentInterface.Trim();
+            string? explicitName = string.IsNullOrWhiteSpace(_vlanInterfaceName) ? null : _vlanInterfaceName.Trim();
+            string targetLabel = explicitName ?? $"{parent}.{_vlanId}";
+
+            var req = new NetworkVlanCreateRequest(
+                ParentInterface: parent,
+                VlanId: _vlanId,
+                VlanInterfaceName: explicitName,
+                Ipv4Method: _ipv4Method,
+                StaticIpv4Addresses: _ipv4Method == Ipv4Method.Manual ? SplitTokens(_ipv4AddressesText) : null,
+                Ipv4Gateway: _ipv4Method == Ipv4Method.Manual && !string.IsNullOrWhiteSpace(_ipv4Gateway) ? _ipv4Gateway.Trim() : null,
+                DnsServers: SplitTokens(_dnsServersText),
+                Mtu: _mtu);
+
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
+                $"Создание VLAN {targetLabel}",
+                targetLabel,
+                (s, ct) => NetworkService.CreateVlanAsync(req, s, ct),
+                session,
+                ct: _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string[] SplitTokens(string? raw) =>
+        string.IsNullOrWhiteSpace(raw)
+            ? []
+            : raw.Split([',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

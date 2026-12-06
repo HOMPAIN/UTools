@@ -8,6 +8,7 @@ using UTools.CommandRunner.Files;
 using UTools.CommandRunner.Models;
 using UTools.CommandRunner.Session;
 using UTools.Modules.Common;
+using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Users;
 
@@ -18,6 +19,9 @@ IUserManagementService userService = new LinuxUserManagementService(commandRunne
 IGroupManagementService groupService = new LinuxGroupManagementService(commandRunner, fileAccessor);
 IPackageManagementService packageService = new LinuxPackageManagementService(commandRunner, fileAccessor);
 using IPackageJobCoordinator packageJobCoordinator = new PackageJobCoordinator(commandRunner);
+INetworkManagementService networkService = new LinuxNetworkManagementService(commandRunner, fileAccessor);
+INetworkDiagnosticService networkDiagnosticService = new LinuxNetworkDiagnosticService(commandRunner);
+using INetworkChangeCoordinator networkChangeCoordinator = new NetworkChangeCoordinator(commandRunner, fileAccessor);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -42,6 +46,8 @@ try
         "self-test-users" => await HandleSelfTestUsersAsync(subArgs, commandRunner, authService, fileAccessor, userService, groupService).ConfigureAwait(false),
         "packages" => await HandlePackagesCommandAsync(subArgs, packageService, authService).ConfigureAwait(false),
         "self-test-packages" => await HandleSelfTestPackagesAsync(subArgs, authService, packageService, packageJobCoordinator).ConfigureAwait(false),
+        "network" => await HandleNetworkCommandAsync(subArgs, networkService, networkDiagnosticService, authService).ConfigureAwait(false),
+        "self-test-network" => await HandleSelfTestNetworkAsync(subArgs, authService, networkService, networkDiagnosticService, networkChangeCoordinator).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -890,6 +896,837 @@ static async Task<int> HandleSelfTestUsersAsync(
     }
 }
 
+static async Task<int> HandleNetworkCommandAsync(
+    string[] subArgs,
+    INetworkManagementService networkService,
+    INetworkDiagnosticService diagnosticService,
+    ILinuxAuthService authService)
+{
+    bool json = subArgs.Contains("--json");
+    if (subArgs.Length == 0 || subArgs[0] is "-h" or "--help")
+    {
+        PrintUsage();
+        return subArgs.Length == 0 ? 2 : 0;
+    }
+
+    string action = subArgs[0];
+    string[] actionArgs = subArgs[1..];
+
+    return action switch
+    {
+        "backend" => await HandleNetworkBackendAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "interfaces" => await HandleNetworkInterfacesAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "bridges" => await HandleNetworkBridgesAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "vlans" => await HandleNetworkVlansAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "bonds" => await HandleNetworkBondsAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "routes" => await HandleNetworkRoutesAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "neighbors" => await HandleNetworkNeighborsAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "hostname" => await HandleNetworkHostnameAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "hosts" => await HandleNetworkHostsAsync(actionArgs, networkService, authService).ConfigureAwait(false),
+        "ping" => await HandleNetworkPingAsync(actionArgs, diagnosticService, authService).ConfigureAwait(false),
+        "traceroute" => await HandleNetworkTracerouteAsync(actionArgs, diagnosticService, authService).ConfigureAwait(false),
+        "dns" => await HandleNetworkDnsAsync(actionArgs, diagnosticService, authService).ConfigureAwait(false),
+        "tcp" => await HandleNetworkTcpAsync(actionArgs, diagnosticService).ConfigureAwait(false),
+        _ => WriteUsageError($"Unknown network subcommand '{action}'.", json)
+    };
+}
+
+static async Task<(UserExecutionSession? Session, int? EarlyExit)> ParseSessionOnlyArgsAsync(
+    string[] args,
+    string subcommandName,
+    ILinuxAuthService authService,
+    Action<bool> setJson)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue)
+            {
+                setJson(json);
+                return (null, earlyExit.Value);
+            }
+            continue;
+        }
+
+        setJson(json);
+        return (null, WriteUsageError($"Unknown option '{args[i]}' for {subcommandName}.", json));
+    }
+
+    setJson(json);
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return (null, WriteUsageError(sessionErr ?? "Failed to establish session.", json));
+    }
+
+    return (session, null);
+}
+
+static async Task<int> HandleNetworkBackendAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "network backend", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<NetworkBackendStatusInfo> res = await networkService.GetBackendStatusAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to detect network backend.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            NetworkBackendStatusInfo s = res.Value;
+            Console.WriteLine($"Backend={s.Backend} | Renderer={s.NetplanRenderer ?? "-"} | NM={s.IsNetworkManagerRunning} | Netplan={s.HasNetplan} ({s.NetplanConfigFiles.Count}) | CanPersist={s.CanPersistChanges}");
+            if (!string.IsNullOrWhiteSpace(s.DiagnosticNote))
+            {
+                Console.WriteLine($"Note: {s.DiagnosticNote}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkInterfacesAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    string? ifaceName = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        if (args[i] == "--name")
+        {
+            if (!TryReadOptionValue(args, ref i, out ifaceName))
+                return WriteUsageError("Missing value for --name.", json);
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for network interfaces.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        if (!string.IsNullOrWhiteSpace(ifaceName))
+        {
+            ModuleResult<NetworkInterfaceInfo> detRes = await networkService.GetInterfaceDetailsAsync(ifaceName, session).ConfigureAwait(false);
+            if (!detRes.Succeeded || detRes.Value is null)
+            {
+                return WriteModuleFailure(detRes.ErrorCode, detRes.ErrorMessage ?? $"Failed to inspect interface '{ifaceName}'.", json);
+            }
+
+            if (json)
+            {
+                CliJson.Write(detRes.Value);
+            }
+            else
+            {
+                NetworkInterfaceInfo i = detRes.Value;
+                string addrs = string.Join(", ", i.Addresses.Select(a => a.Cidr));
+                Console.WriteLine($"{i.Name} ({i.Kind}) | State={i.State} | AdminUp={i.IsAdminUp} | Carrier={i.HasCarrier} | MTU={i.Mtu} | MAC={i.MacAddress ?? "-"} | Addrs=[{addrs}]");
+            }
+
+            return 0;
+        }
+
+        ModuleResult<IReadOnlyList<NetworkInterfaceInfo>> res = await networkService.GetInterfacesAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list interfaces.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (NetworkInterfaceInfo i in res.Value)
+            {
+                string addrs = string.Join(", ", i.Addresses.Select(a => a.Cidr));
+                Console.WriteLine($"{i.Name} ({i.Kind}) | {i.State} | MTU={i.Mtu} | MAC={i.MacAddress ?? "-"} | Addrs=[{addrs}] | Default={i.IsDefaultRouteInterface}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkBridgesAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "network bridges", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<NetworkBridgeInfo>> res = await networkService.GetBridgesAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list bridges.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (NetworkBridgeInfo b in res.Value)
+            {
+                Console.WriteLine($"{b.Name} | {b.State} | STP={b.StpEnabled?.ToString() ?? "-"} | Members=[{string.Join(',', b.MemberInterfaces)}] | Addrs=[{string.Join(',', b.Addresses.Select(a => a.Cidr))}]");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkVlansAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "network vlans", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<NetworkVlanInfo>> res = await networkService.GetVlansAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list VLANs.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (NetworkVlanInfo v in res.Value)
+            {
+                Console.WriteLine($"{v.Name} | Parent={v.ParentInterface} | ID={v.VlanId} | {v.State} | Addrs=[{string.Join(',', v.Addresses.Select(a => a.Cidr))}]");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkBondsAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "network bonds", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<NetworkBondInfo>> res = await networkService.GetBondsAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list bonds.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (NetworkBondInfo b in res.Value)
+            {
+                Console.WriteLine($"{b.Name} | Mode={b.Mode} ({b.RawMode}) | {b.State} | Members=[{string.Join(',', b.MemberInterfaces)}] | Addrs=[{string.Join(',', b.Addresses.Select(a => a.Cidr))}]");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkRoutesAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "network routes", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<NetworkRouteInfo>> res = await networkService.GetRoutesAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list routes.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (NetworkRouteInfo r in res.Value)
+            {
+                Console.WriteLine($"{(r.IsIpv6 ? "IPv6" : "IPv4")} | {r.Destination} via {r.Gateway ?? "-"} dev {r.InterfaceName ?? "-"} | Metric={r.Metric?.ToString(CultureInfo.InvariantCulture) ?? "-"} | Persistent={r.IsPersistent}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkNeighborsAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "network neighbors", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<NetworkNeighborInfo>> res = await networkService.GetNeighborsAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list neighbors.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (NetworkNeighborInfo n in res.Value)
+            {
+                Console.WriteLine($"{n.IpAddress} dev {n.InterfaceName} lladdr {n.MacAddress ?? "-"} | {n.State}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkHostnameAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "network hostname", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<NetworkHostnameDnsInfo> res = await networkService.GetHostnameAndDnsAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to read hostname and DNS.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            NetworkHostnameDnsInfo h = res.Value;
+            Console.WriteLine($"Static={h.StaticHostname} | Transient={h.TransientHostname ?? "-"} | Pretty={h.PrettyHostname ?? "-"} | DNS=[{string.Join(',', h.EffectiveDnsServers)}] | Search=[{string.Join(',', h.SearchDomains)}] | Source={h.DnsResolverSource}");
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkHostsAsync(
+    string[] args,
+    INetworkManagementService networkService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "network hosts", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<HostEntryRecord>> res = await networkService.GetHostsEntriesAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to read /etc/hosts.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (HostEntryRecord e in res.Value)
+            {
+                Console.WriteLine($"L{e.LineNumber} [{(e.IsEnabled ? "ON" : "OFF")}] {e.IpAddress} -> {string.Join(' ', e.Hostnames)}{(e.IsMandatoryLoopback ? " (mandatory)" : "")}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkPingAsync(
+    string[] args,
+    INetworkDiagnosticService diagnosticService,
+    ILinuxAuthService authService)
+{
+    string? target = null;
+    int count = 4;
+    int timeoutSec = 2;
+    int? packetSize = null;
+    string? iface = null;
+    bool? forceIpv6 = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        switch (args[i])
+        {
+            case "--target":
+                if (!TryReadOptionValue(args, ref i, out target))
+                    return WriteUsageError("Missing value for --target.", json);
+                break;
+            case "--count":
+                if (!TryReadOptionValue(args, ref i, out string? cStr) ||
+                    !int.TryParse(cStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out count))
+                    return WriteUsageError("--count must be an integer.", json);
+                break;
+            case "--timeout":
+                if (!TryReadOptionValue(args, ref i, out string? tStr) ||
+                    !int.TryParse(tStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out timeoutSec))
+                    return WriteUsageError("--timeout must be an integer.", json);
+                break;
+            case "--size":
+                if (!TryReadOptionValue(args, ref i, out string? sStr) ||
+                    !int.TryParse(sStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSize))
+                    return WriteUsageError("--size must be an integer.", json);
+                packetSize = parsedSize;
+                break;
+            case "--iface":
+                if (!TryReadOptionValue(args, ref i, out iface))
+                    return WriteUsageError("Missing value for --iface.", json);
+                break;
+            case "--ipv4":
+                forceIpv6 = false;
+                break;
+            case "--ipv6":
+                forceIpv6 = true;
+                break;
+            default:
+                if (!args[i].StartsWith('-') && target is null)
+                {
+                    target = args[i];
+                    break;
+                }
+                return WriteUsageError($"Unknown option '{args[i]}' for network ping.", json);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(target))
+    {
+        return WriteUsageError("--target <host> is required for network ping.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        var chunks = new List<string>();
+        var chunkLock = new object();
+
+        ModuleResult<DiagnosticCommandSummary> res = await diagnosticService.PingAsync(
+            new PingRequest(target, count, timeoutSec, packetSize, iface, forceIpv6),
+            session,
+            chunk =>
+            {
+                lock (chunkLock)
+                {
+                    chunks.Add(chunk.Text);
+                }
+
+                if (!json)
+                {
+                    Console.Write(chunk.Text);
+                }
+            }).ConfigureAwait(false);
+
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Ping failed.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(new { summary = res.Value, output = string.Concat(chunks) });
+        }
+
+        return res.Value.Succeeded ? 0 : 1;
+    }
+}
+
+static async Task<int> HandleNetworkTracerouteAsync(
+    string[] args,
+    INetworkDiagnosticService diagnosticService,
+    ILinuxAuthService authService)
+{
+    string? target = null;
+    int maxHops = 30;
+    int waitSec = 2;
+    bool resolve = false;
+    bool? forceIpv6 = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        switch (args[i])
+        {
+            case "--target":
+                if (!TryReadOptionValue(args, ref i, out target))
+                    return WriteUsageError("Missing value for --target.", json);
+                break;
+            case "--max-hops":
+                if (!TryReadOptionValue(args, ref i, out string? hStr) ||
+                    !int.TryParse(hStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out maxHops))
+                    return WriteUsageError("--max-hops must be an integer.", json);
+                break;
+            case "--wait":
+                if (!TryReadOptionValue(args, ref i, out string? wStr) ||
+                    !int.TryParse(wStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out waitSec))
+                    return WriteUsageError("--wait must be an integer.", json);
+                break;
+            case "--resolve":
+                resolve = true;
+                break;
+            case "--ipv4":
+                forceIpv6 = false;
+                break;
+            case "--ipv6":
+                forceIpv6 = true;
+                break;
+            default:
+                if (!args[i].StartsWith('-') && target is null)
+                {
+                    target = args[i];
+                    break;
+                }
+                return WriteUsageError($"Unknown option '{args[i]}' for network traceroute.", json);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(target))
+    {
+        return WriteUsageError("--target <host> is required for network traceroute.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        var chunks = new List<string>();
+        var chunkLock = new object();
+
+        ModuleResult<DiagnosticCommandSummary> res = await diagnosticService.TracerouteAsync(
+            new TracerouteRequest(target, maxHops, waitSec, resolve, forceIpv6),
+            session,
+            chunk =>
+            {
+                lock (chunkLock)
+                {
+                    chunks.Add(chunk.Text);
+                }
+
+                if (!json)
+                {
+                    Console.Write(chunk.Text);
+                }
+            }).ConfigureAwait(false);
+
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Traceroute failed.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(new { summary = res.Value, output = string.Concat(chunks) });
+        }
+
+        return res.Value.Succeeded ? 0 : 1;
+    }
+}
+
+static async Task<int> HandleNetworkDnsAsync(
+    string[] args,
+    INetworkDiagnosticService diagnosticService,
+    ILinuxAuthService authService)
+{
+    string? query = null;
+    string recordType = "A";
+    string? server = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        switch (args[i])
+        {
+            case "--query":
+                if (!TryReadOptionValue(args, ref i, out query))
+                    return WriteUsageError("Missing value for --query.", json);
+                break;
+            case "--type":
+                if (!TryReadOptionValue(args, ref i, out recordType))
+                    return WriteUsageError("Missing value for --type.", json);
+                break;
+            case "--server":
+                if (!TryReadOptionValue(args, ref i, out server))
+                    return WriteUsageError("Missing value for --server.", json);
+                break;
+            default:
+                if (!args[i].StartsWith('-') && query is null)
+                {
+                    query = args[i];
+                    break;
+                }
+                return WriteUsageError($"Unknown option '{args[i]}' for network dns.", json);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(query))
+    {
+        return WriteUsageError("--query <name> is required for network dns.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        ModuleResult<DnsLookupResult> res = await diagnosticService
+            .DnsLookupAsync(new DnsLookupRequest(query, recordType, server), session)
+            .ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "DNS lookup failed.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            DnsLookupResult r = res.Value;
+            Console.WriteLine($"Query={r.Query} ({r.RecordType}) | Tool={r.ToolUsed} | Server={r.DnsServerUsed ?? "system"} | Elapsed={r.ElapsedMs:F1}ms | Records={r.Records.Count}");
+            foreach (DnsRecordEntry rec in r.Records)
+            {
+                Console.WriteLine($"  {rec.Name} {rec.TtlSeconds?.ToString(CultureInfo.InvariantCulture) ?? "-"} {rec.RecordType} {rec.Value}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleNetworkTcpAsync(
+    string[] args,
+    INetworkDiagnosticService diagnosticService)
+{
+    string? host = null;
+    int? port = null;
+    int timeoutMs = 3000;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--json":
+                json = true;
+                break;
+            case "--host":
+                if (!TryReadOptionValue(args, ref i, out host))
+                    return WriteUsageError("Missing value for --host.", json);
+                break;
+            case "--port":
+                if (!TryReadOptionValue(args, ref i, out string? pStr) ||
+                    !int.TryParse(pStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPort))
+                    return WriteUsageError("--port must be an integer.", json);
+                port = parsedPort;
+                break;
+            case "--timeout-ms":
+                if (!TryReadOptionValue(args, ref i, out string? tStr) ||
+                    !int.TryParse(tStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out timeoutMs))
+                    return WriteUsageError("--timeout-ms must be an integer.", json);
+                break;
+            case "-h":
+            case "--help":
+                PrintUsage();
+                return 0;
+            default:
+                return WriteUsageError($"Unknown option '{args[i]}' for network tcp.", json);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(host) || !port.HasValue)
+    {
+        return WriteUsageError("--host <host> and --port <N> are required for network tcp.", json);
+    }
+
+    ModuleResult<TcpCheckResult> res = await diagnosticService
+        .CheckTcpPortAsync(new TcpCheckRequest(host, port.Value, timeoutMs))
+        .ConfigureAwait(false);
+    if (!res.Succeeded || res.Value is null)
+    {
+        return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "TCP check failed.", json);
+    }
+
+    if (json)
+    {
+        CliJson.Write(res.Value);
+    }
+    else
+    {
+        TcpCheckResult t = res.Value;
+        Console.WriteLine($"{t.Host}:{t.Port} | Reachable={t.Reachable} | IP={t.ResolvedAddress ?? "-"} | Latency={t.LatencyMs:F2}ms{(string.IsNullOrWhiteSpace(t.ErrorMessage) ? "" : $" | Error={t.ErrorMessage}")}");
+    }
+
+    return res.Value.Reachable ? 0 : 1;
+}
+
+static async Task<int> HandleSelfTestNetworkAsync(
+    string[] subArgs,
+    ILinuxAuthService authService,
+    INetworkManagementService networkService,
+    INetworkDiagnosticService diagnosticService,
+    INetworkChangeCoordinator changeCoordinator)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < subArgs.Length; i++)
+    {
+        if (TryConsumeSessionOption(subArgs, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{subArgs[i]}' for self-test-network.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        var selfTest = new SelfTestNetworkRunner(networkService, diagnosticService, changeCoordinator);
+        SelfTestOutput output = await selfTest.RunAsync(session).ConfigureAwait(false);
+
+        if (json)
+        {
+            CliJson.Write(output);
+        }
+        else
+        {
+            foreach (SelfTestCaseOutput c in output.Cases)
+            {
+                string status = c.Passed ? "PASS" : "FAIL";
+                Console.WriteLine($"[{status}] #{c.Id} {c.Name} ({c.DurationMs:F1}ms): {c.Details}");
+            }
+
+            Console.WriteLine($"Summary: {output.PassedCases}/{output.TotalCases} passed, {output.FailedCases} failed.");
+        }
+
+        return output.AllPassed ? 0 : 1;
+    }
+}
+
 static async Task<int> HandlePackagesCommandAsync(
     string[] subArgs,
     IPackageManagementService packageService,
@@ -1596,6 +2433,7 @@ static async Task<int> HandleSelfTestPackagesAsync(
     }
 }
 
+
 static bool TryParseUpgradableFilter(string raw, out UpgradableFilter filter)
 {
     switch (raw.Trim().ToLowerInvariant())
@@ -1906,5 +2744,19 @@ static void PrintUsage()
           packages auto-updates [--user <name> --pass-env <VAR>] [--json]
           packages history [--limit <N>] [--user <name> --pass-env <VAR>] [--json]
           self-test-packages [--user <name> --pass-env <VAR>] [--json]
+          network backend [--user <name> --pass-env <VAR>] [--json]
+          network interfaces [--name <iface>] [--user <name> --pass-env <VAR>] [--json]
+          network bridges [--user <name> --pass-env <VAR>] [--json]
+          network vlans [--user <name> --pass-env <VAR>] [--json]
+          network bonds [--user <name> --pass-env <VAR>] [--json]
+          network routes [--user <name> --pass-env <VAR>] [--json]
+          network neighbors [--user <name> --pass-env <VAR>] [--json]
+          network hostname [--user <name> --pass-env <VAR>] [--json]
+          network hosts [--user <name> --pass-env <VAR>] [--json]
+          network ping --target <host> [--count <N>] [--timeout <sec>] [--size <bytes>] [--iface <name>] [--ipv4|--ipv6] [--json]
+          network traceroute --target <host> [--max-hops <N>] [--wait <sec>] [--resolve] [--ipv4|--ipv6] [--json]
+          network dns --query <name> [--type <type>] [--server <ip>] [--json]
+          network tcp --host <host> --port <N> [--timeout-ms <ms>] [--json]
+          self-test-network [--user <name> --pass-env <VAR>] [--json]
         """);
 }

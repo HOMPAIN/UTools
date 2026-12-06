@@ -2,6 +2,7 @@ using System.Globalization;
 using MudBlazor;
 using UTools.CommandRunner.Session;
 using UTools.Modules.Common;
+using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Users;
 
@@ -349,5 +350,162 @@ public static class UiText
         }
 
         return FormatBytes(kb * 1024L);
+    }
+
+    // ---------- Network Management ----------
+
+    public static string NetworkBackendName(NetworkBackendKind backend) => backend switch
+    {
+        NetworkBackendKind.NetworkManager => "NetworkManager (nmcli)",
+        NetworkBackendKind.Netplan => "Netplan",
+        NetworkBackendKind.ReadOnlyFallback => "Только чтение (Read-Only)",
+        _ => backend.ToString()
+    };
+
+    public static Color NetworkBackendColor(NetworkBackendKind backend) => backend switch
+    {
+        NetworkBackendKind.NetworkManager => Color.Success,
+        NetworkBackendKind.Netplan => Color.Info,
+        NetworkBackendKind.ReadOnlyFallback => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string InterfaceKindName(NetworkInterfaceKind kind) => kind switch
+    {
+        NetworkInterfaceKind.Loopback => "Loopback",
+        NetworkInterfaceKind.Ethernet => "Ethernet",
+        NetworkInterfaceKind.Bridge => "Мост (Bridge)",
+        NetworkInterfaceKind.Vlan => "VLAN",
+        NetworkInterfaceKind.Bond => "Bond",
+        NetworkInterfaceKind.Wireless => "Wi-Fi",
+        NetworkInterfaceKind.Virtual => "Виртуальный",
+        _ => "Неизвестно"
+    };
+
+    public static string OperationalStateName(OperationalState state) => state switch
+    {
+        OperationalState.Up => "Активен (UP)",
+        OperationalState.Down => "Отключён (DOWN)",
+        OperationalState.LowerLayerDown => "Нет несущей",
+        OperationalState.Dormant => "Ожидание",
+        OperationalState.Testing => "Тестирование",
+        OperationalState.NotPresent => "Отсутствует",
+        _ => "Неизвестно"
+    };
+
+    public static Color OperationalStateColor(OperationalState state) => state switch
+    {
+        OperationalState.Up => Color.Success,
+        OperationalState.Down => Color.Default,
+        OperationalState.LowerLayerDown => Color.Warning,
+        OperationalState.NotPresent => Color.Error,
+        _ => Color.Info
+    };
+
+    public static readonly IReadOnlyList<Ipv4Method> Ipv4MethodOrder =
+    [
+        Ipv4Method.Auto,
+        Ipv4Method.Manual,
+        Ipv4Method.LinkLocal,
+        Ipv4Method.Disabled
+    ];
+
+    public static string Ipv4MethodName(Ipv4Method method) => method switch
+    {
+        Ipv4Method.Auto => "Автоматически (DHCP)",
+        Ipv4Method.Manual => "Вручную (Статический IP)",
+        Ipv4Method.LinkLocal => "Только локальный (Link-Local)",
+        Ipv4Method.Disabled => "Отключён",
+        _ => method.ToString()
+    };
+
+    public static readonly IReadOnlyList<Ipv6Method> Ipv6MethodOrder =
+    [
+        Ipv6Method.Auto,
+        Ipv6Method.Dhcp,
+        Ipv6Method.Manual,
+        Ipv6Method.LinkLocal,
+        Ipv6Method.Disabled
+    ];
+
+    public static string Ipv6MethodName(Ipv6Method method) => method switch
+    {
+        Ipv6Method.Auto => "Автоматически (SLAAC / RA)",
+        Ipv6Method.Dhcp => "DHCPv6",
+        Ipv6Method.Manual => "Вручную (Статический IP)",
+        Ipv6Method.LinkLocal => "Только локальный (Link-Local)",
+        Ipv6Method.Disabled => "Отключён",
+        _ => method.ToString()
+    };
+
+    public static readonly IReadOnlyList<BondMode> BondModeOrder =
+    [
+        BondMode.ActiveBackup,
+        BondMode.Ieee8023ad,
+        BondMode.BalanceRr,
+        BondMode.BalanceXor,
+        BondMode.Broadcast,
+        BondMode.BalanceTlb,
+        BondMode.BalanceAlb
+    ];
+
+    public static string BondModeName(BondMode mode) => mode switch
+    {
+        BondMode.BalanceRr => "Round-Robin (balance-rr / 0)",
+        BondMode.ActiveBackup => "Active-Backup (резервирование / 1)",
+        BondMode.BalanceXor => "XOR (balance-xor / 2)",
+        BondMode.Broadcast => "Broadcast (3)",
+        BondMode.Ieee8023ad => "LACP 802.3ad (динамический / 4)",
+        BondMode.BalanceTlb => "Adaptive Transmit (balance-tlb / 5)",
+        BondMode.BalanceAlb => "Adaptive Load Balancing (balance-alb / 6)",
+        _ => mode.ToString()
+    };
+
+    public static string PendingChangeStatusName(PendingChangeStatus status) => status switch
+    {
+        PendingChangeStatus.Idle => "Ожидание",
+        PendingChangeStatus.PendingConfirmation => "Ожидает подтверждения",
+        PendingChangeStatus.Confirming => "Подтверждение…",
+        PendingChangeStatus.Confirmed => "Подтверждено",
+        PendingChangeStatus.RollingBack => "Выполняется откат…",
+        PendingChangeStatus.RolledBack => "Откат выполнен",
+        PendingChangeStatus.RollbackFailed => "Ошибка отката",
+        _ => status.ToString()
+    };
+
+    public static Color PendingChangeStatusColor(PendingChangeStatus status) => status switch
+    {
+        PendingChangeStatus.PendingConfirmation => Color.Warning,
+        PendingChangeStatus.Confirming => Color.Info,
+        PendingChangeStatus.Confirmed => Color.Success,
+        PendingChangeStatus.RollingBack => Color.Warning,
+        PendingChangeStatus.RolledBack => Color.Info,
+        PendingChangeStatus.RollbackFailed => Color.Error,
+        _ => Color.Default
+    };
+
+    public static string DiagnosticToolName(DiagnosticToolKind tool) => tool switch
+    {
+        DiagnosticToolKind.Ping => "Ping",
+        DiagnosticToolKind.Traceroute => "Traceroute",
+        DiagnosticToolKind.Tracepath => "Tracepath",
+        DiagnosticToolKind.DnsLookup => "DNS-запрос",
+        DiagnosticToolKind.TcpPortCheck => "Проверка TCP-порта",
+        _ => tool.ToString()
+    };
+
+    public static string FormatLinkSpeed(int? speedMbps)
+    {
+        if (speedMbps is null or <= 0)
+        {
+            return "—";
+        }
+
+        if (speedMbps.Value >= 1000 && speedMbps.Value % 1000 == 0)
+        {
+            return $"{speedMbps.Value / 1000} Гбит/с";
+        }
+
+        return $"{speedMbps.Value} Мбит/с";
     }
 }

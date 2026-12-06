@@ -41,11 +41,13 @@ else
             <MudNavMenu Class="mt-2">
                 <MudNavLink Href="/users" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.People" Class="@UsersNavClass">Пользователи</MudNavLink>
                 <MudNavLink Href="/packages" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Inventory2">Пакеты</MudNavLink>
+                <MudNavLink Href="/network" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Lan">Сеть</MudNavLink>
             </MudNavMenu>
         </MudDrawer>
 
         <MudMainContent>
             <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-4">
+                <NetworkRollbackBanner />
                 @Body
             </MudContainer>
         </MudMainContent>

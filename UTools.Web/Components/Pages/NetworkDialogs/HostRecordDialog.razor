@@ -1,0 +1,153 @@
+@implements IDisposable
+@inject INetworkManagementService NetworkService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudTextField T="string"
+                          @bind-Value="_ipAddress"
+                          Label="IP-адрес (IPv4 или IPv6)"
+                          Placeholder="192.168.1.50"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          AutoFocus="true"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField T="string"
+                          @bind-Value="_hostnamesText"
+                          Label="Имена хостов (через пробел или запятую)"
+                          Placeholder="server.local server"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField T="string"
+                          @bind-Value="_comment"
+                          Label="Комментарий (необязательно)"
+                          Placeholder="Локальный сервер"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy" />
+
+            <MudSwitch T="bool"
+                       @bind-Value="_isEnabled"
+                       Label="Запись активна"
+                       Color="Color.Primary"
+                       Disabled="@(_busy || (ExistingEntry?.IsMandatoryLoopback ?? false))" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось сохранить запись /etc/hosts" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_ipAddress) || string.IsNullOrWhiteSpace(_hostnamesText))">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Сохранение…</span>
+            }
+            else
+            {
+                <span>@(ExistingEntry is null ? "Добавить" : "Сохранить")</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _ipAddress = string.Empty;
+    private string _hostnamesText = string.Empty;
+    private string? _comment;
+    private bool _isEnabled = true;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public HostEntryRecord? ExistingEntry { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (ExistingEntry is not null)
+        {
+            _ipAddress = ExistingEntry.IpAddress;
+            _hostnamesText = string.Join(' ', ExistingEntry.Hostnames);
+            _comment = ExistingEntry.Comment;
+            _isEnabled = ExistingEntry.IsEnabled;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            string[] hosts = _hostnamesText.Split(
+                [' ', ',', ';', '\t', '\r', '\n'],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            var req = new HostEntryUpsertRequest(
+                LineNumber: ExistingEntry?.LineNumber,
+                IpAddress: _ipAddress.Trim(),
+                Hostnames: hosts,
+                Comment: string.IsNullOrWhiteSpace(_comment) ? null : _comment.Trim(),
+                IsEnabled: _isEnabled);
+
+            ModuleResult<IReadOnlyList<HostEntryRecord>> res = await NetworkService
+                .UpsertHostEntryAsync(req, session, _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

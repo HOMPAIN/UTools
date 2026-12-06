@@ -1,0 +1,253 @@
+@implements IDisposable
+@inject INetworkManagementService NetworkService
+@inject INetworkChangeCoordinator ChangeCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudTextField T="string"
+                          @bind-Value="_bondName"
+                          Label="Имя интерфейса Bond"
+                          Placeholder="bond0"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          AutoFocus="true"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudSelect T="BondMode"
+                       @bind-Value="_mode"
+                       Label="Режим агрегации (Bonding Mode)"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (BondMode m in UiText.BondModeOrder)
+                {
+                    <MudSelectItem T="BondMode" Value="m">@UiText.BondModeName(m)</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudSelect T="string"
+                       Label="Порты-участники (минимум 1)"
+                       MultiSelection="true"
+                       @bind-SelectedValues="_selectedMembers"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (NetworkInterfaceInfo iface in CandidateInterfaces)
+                {
+                    <MudSelectItem T="string" Value="@iface.Name">
+                        @iface.Name (@UiText.InterfaceKindName(iface.Kind))
+                    </MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudNumericField T="int"
+                                     @bind-Value="_miiMonitorMs"
+                                     Label="Интервал MII Monitor (мс)"
+                                     Min="10"
+                                     Max="60000"
+                                     Variant="Variant.Outlined"
+                                     Margin="Margin.Dense"
+                                     Disabled="_busy" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    @if (_mode == BondMode.ActiveBackup)
+                    {
+                        <MudSelect T="string"
+                                   @bind-Value="_primaryInterface"
+                                   Label="Основной интерфейс (необязательно)"
+                                   Clearable="true"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="_busy">
+                            @foreach (string member in _selectedMembers)
+                            {
+                                <MudSelectItem T="string" Value="@member">@member</MudSelectItem>
+                            }
+                        </MudSelect>
+                    }
+                </MudItem>
+            </MudGrid>
+
+            <MudSelect T="Ipv4Method"
+                       @bind-Value="_ipv4Method"
+                       Label="Настройка IPv4"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (Ipv4Method m in UiText.Ipv4MethodOrder)
+                {
+                    <MudSelectItem T="Ipv4Method" Value="m">@UiText.Ipv4MethodName(m)</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_ipv4Method == Ipv4Method.Manual)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_ipv4AddressesText"
+                              Label="IPv4-адреса с префиксом (через запятую)"
+                              Placeholder="192.168.20.10/24"
+                              Required="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+
+                <MudTextField T="string"
+                              @bind-Value="_ipv4Gateway"
+                              Label="Шлюз IPv4 (необязательно)"
+                              Placeholder="192.168.20.1"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            <MudTextField T="string"
+                          @bind-Value="_dnsServersText"
+                          Label="DNS-серверы (необязательно)"
+                          Placeholder="1.1.1.1"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudNumericField T="int?"
+                             @bind-Value="_mtu"
+                             Label="MTU (необязательно)"
+                             Min="68"
+                             Max="65535"
+                             Clearable="true"
+                             Variant="Variant.Outlined"
+                             Margin="Margin.Dense"
+                             Disabled="_busy" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось создать Bond" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_bondName) || !_selectedMembers.Any())">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Создание…</span>
+            }
+            else
+            {
+                <span>Создать Bond</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _bondName = "bond0";
+    private BondMode _mode = BondMode.ActiveBackup;
+    private IReadOnlyCollection<string> _selectedMembers = Array.Empty<string>();
+    private int _miiMonitorMs = 100;
+    private string? _primaryInterface;
+    private Ipv4Method _ipv4Method = Ipv4Method.Auto;
+    private string _ipv4AddressesText = string.Empty;
+    private string? _ipv4Gateway;
+    private string _dnsServersText = string.Empty;
+    private int? _mtu;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public IReadOnlyList<NetworkInterfaceInfo> CandidateInterfaces { get; set; } = [];
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            string name = _bondName.Trim();
+            string[] members = _selectedMembers.ToArray();
+            string? primary = _mode == BondMode.ActiveBackup &&
+                              !string.IsNullOrWhiteSpace(_primaryInterface) &&
+                              members.Contains(_primaryInterface, StringComparer.Ordinal)
+                ? _primaryInterface
+                : null;
+
+            var req = new NetworkBondCreateRequest(
+                BondName: name,
+                Mode: _mode,
+                MemberInterfaces: members,
+                MiiMonitorMs: _miiMonitorMs,
+                PrimaryInterface: primary,
+                Ipv4Method: _ipv4Method,
+                StaticIpv4Addresses: _ipv4Method == Ipv4Method.Manual ? SplitTokens(_ipv4AddressesText) : null,
+                Ipv4Gateway: _ipv4Method == Ipv4Method.Manual && !string.IsNullOrWhiteSpace(_ipv4Gateway) ? _ipv4Gateway.Trim() : null,
+                DnsServers: SplitTokens(_dnsServersText),
+                Mtu: _mtu);
+
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
+                $"Создание Bond {name}",
+                name,
+                (s, ct) => NetworkService.CreateBondAsync(req, s, ct),
+                session,
+                ct: _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string[] SplitTokens(string? raw) =>
+        string.IsNullOrWhiteSpace(raw)
+            ? []
+            : raw.Split([',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

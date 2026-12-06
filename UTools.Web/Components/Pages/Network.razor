@@ -1,0 +1,2073 @@
+@page "/network"
+@implements IDisposable
+@using UTools.Web.Components.Pages.NetworkDialogs
+@inject INetworkManagementService NetworkService
+@inject INetworkChangeCoordinator ChangeCoordinator
+@inject INetworkDiagnosticService DiagnosticService
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Сеть — UTools</PageTitle>
+
+@{
+    bool isAuthenticated = SessionState.IsAuthenticated;
+    bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+    bool canPersist = _backendStatus?.CanPersistChanges ?? false;
+    bool hasPending = ChangeCoordinator.HasPendingChange;
+    bool mutateNetDisabled = !isAuthenticated || !canSudo || !canPersist || hasPending || _actionBusy;
+    bool mutateSystemDisabled = !isAuthenticated || !canSudo || _actionBusy;
+
+    string mutateNetTooltip = !isAuthenticated
+        ? "Выполните вход в систему"
+        : !canSudo
+            ? "Требуются права sudo"
+            : !canPersist
+                ? (_backendStatus?.DiagnosticNote ?? "Текущий бэкенд работает в режиме только для чтения")
+                : hasPending
+                    ? "Сначала подтвердите или откатите текущее изменение"
+                    : string.Empty;
+
+    string mutateSystemTooltip = !isAuthenticated
+        ? "Выполните вход в систему"
+        : !canSudo
+            ? "Требуются права sudo"
+            : string.Empty;
+}
+
+@if (_backendStatus is { } bs)
+{
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Filled.Lan" Color="Color.Primary" />
+            <MudText Typo="Typo.subtitle1"><b>Управление сетью</b></MudText>
+            <MudChip T="string" Size="Size.Small" Color="@UiText.NetworkBackendColor(bs.Backend)">
+                @UiText.NetworkBackendName(bs.Backend)
+            </MudChip>
+            @if (!string.IsNullOrWhiteSpace(bs.NetplanRenderer))
+            {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="utools-mono">
+                    renderer: @bs.NetplanRenderer
+                </MudChip>
+            }
+            @if (bs.NetplanConfigFiles.Count > 0)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                    Netplan: @bs.NetplanConfigFiles.Count файл(ов)
+                </MudText>
+            }
+            <MudSpacer />
+            @if (!canSudo)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
+                    Режим только чтения (нет sudo)
+                </MudChip>
+            }
+        </MudStack>
+        @if (!string.IsNullOrWhiteSpace(bs.DiagnosticNote))
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mt-2">
+                @bs.DiagnosticNote
+            </MudAlert>
+        }
+    </MudPaper>
+}
+else if (_backendLoading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+}
+
+<MudTabs Outlined="true"
+         Rounded="true"
+         TabPanelsClass="pt-4"
+         ActivePanelIndex="_activeTabIndex"
+         ActivePanelIndexChanged="OnTabIndexChangedAsync">
+
+    @* ===================== TAB 0: ADAPTERS ===================== *@
+    <MudTabPanel Text="Адаптеры" Icon="@Icons.Material.Filled.SettingsEthernet">
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                <MudSwitch T="bool"
+                           @bind-Value="_showAllInterfaces"
+                           Label="Показать loopback и виртуальные"
+                           Color="Color.Primary" />
+                <MudSpacer />
+                <MudTextField T="string"
+                              @bind-Value="_adaptersSearch"
+                              Placeholder="Поиск по имени, IP или MAC"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              DebounceInterval="250"
+                              Clearable="true"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Class="utools-search" />
+                <MudButton Variant="Variant.Outlined"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           OnClick="@(() => RefreshTabAsync(0))"
+                           Disabled="@(_backendLoading || _adaptersLoading)">
+                    Обновить
+                </MudButton>
+            </MudStack>
+        </MudPaper>
+
+        @if (_adaptersError is not null)
+        {
+            <ErrorAlert Title="Не удалось загрузить сетевые интерфейсы" Code="_adaptersErrorCode" Message="@_adaptersError" />
+        }
+
+        @{ List<NetworkInterfaceInfo> filteredInterfaces = GetFilteredInterfaces(); }
+
+        <MudTable T="NetworkInterfaceInfo"
+                  Items="filteredInterfaces"
+                  Loading="_adaptersLoading"
+                  Hover="true"
+                  Dense="true"
+                  Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Интерфейс</MudTh>
+                <MudTh>Состояние</MudTh>
+                <MudTh>IP-адреса и шлюз</MudTh>
+                <MudTh>Канал / MAC / MTU</MudTh>
+                <MudTh>Трафик (RX / TX)</MudTh>
+                <MudTh>Действия</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Интерфейс">
+                    <MudStack Spacing="1">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <MudText Typo="Typo.body1" Class="utools-mono"><b>@context.Name</b></MudText>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                @UiText.InterfaceKindName(context.Kind)
+                            </MudChip>
+                            @if (context.IsDefaultRouteInterface)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary">Default</MudChip>
+                            }
+                        </MudStack>
+                        @if (!string.IsNullOrWhiteSpace(context.Driver) || !string.IsNullOrWhiteSpace(context.MasterInterface))
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                                @if (!string.IsNullOrWhiteSpace(context.Driver))
+                                {
+                                    <span>driver: @context.Driver</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(context.MasterInterface))
+                                {
+                                    <span>@(string.IsNullOrWhiteSpace(context.Driver) ? "" : " • ")master: @context.MasterInterface</span>
+                                }
+                            </MudText>
+                        }
+                    </MudStack>
+                </MudTd>
+                <MudTd DataLabel="Состояние">
+                    <MudStack Spacing="1">
+                        <MudChip T="string" Size="Size.Small" Color="@UiText.OperationalStateColor(context.State)">
+                            @UiText.OperationalStateName(context.State)
+                        </MudChip>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Admin: @(context.IsAdminUp ? "UP" : "DOWN") • Carrier: @(context.HasCarrier ? "да" : "нет")
+                        </MudText>
+                    </MudStack>
+                </MudTd>
+                <MudTd DataLabel="IP-адреса и шлюз" Class="utools-mono">
+                    @if (context.Addresses.Count == 0)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">—</MudText>
+                    }
+                    else
+                    {
+                        @foreach (NetworkAddressInfo addr in context.Addresses)
+                        {
+                            <div class="utools-break">
+                                @addr.Cidr
+                                @if (addr.IsDynamic)
+                                {
+                                    <MudText Inline="true" Typo="Typo.caption" Color="Color.Secondary"> (dhcp)</MudText>
+                                }
+                            </div>
+                        }
+                    }
+                    @if (!string.IsNullOrWhiteSpace(context.ActiveIpv4Gateway))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">gw4: @context.ActiveIpv4Gateway</MudText>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(context.ActiveIpv6Gateway))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">gw6: @context.ActiveIpv6Gateway</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Канал / MAC / MTU" Class="utools-mono">
+                    <div>@UiText.FormatLinkSpeed(context.SpeedMbps)@(string.IsNullOrWhiteSpace(context.Duplex) ? "" : $" ({context.Duplex})")</div>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        MAC: @UiText.OrDash(context.MacAddress) • MTU: @context.Mtu
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Трафик (RX / TX)">
+                    <div class="utools-mono">↓ @UiText.FormatBytes(context.Stats.RxBytes)</div>
+                    <div class="utools-mono">↑ @UiText.FormatBytes(context.Stats.TxBytes)</div>
+                </MudTd>
+                <MudTd DataLabel="Действия">
+                    @{
+                        bool ifaceBlocked = mutateNetDisabled || !context.CanManage;
+                        string ifaceTip = !string.IsNullOrWhiteSpace(mutateNetTooltip)
+                            ? mutateNetTooltip
+                            : (context.ManageBlockedReason ?? string.Empty);
+                    }
+                    <MudTooltip Text="@ifaceTip" Disabled="@(!ifaceBlocked || string.IsNullOrWhiteSpace(ifaceTip))">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Tune"
+                                       OnClick="@(() => OpenAdapterEditDialogAsync(context))"
+                                       Disabled="ifaceBlocked">
+                                Настроить…
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="@(context.IsAdminUp ? Color.Warning : Color.Success)"
+                                       Size="Size.Small"
+                                       OnClick="@(() => ToggleInterfaceAdminStateAsync(context))"
+                                       Disabled="ifaceBlocked">
+                                @(context.IsAdminUp ? "Откл." : "Вкл.")
+                            </MudButton>
+                            @if (CanMigrateToBridge(context))
+                            {
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Secondary"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.Hub"
+                                           OnClick="@(() => OpenMigrateToBridgeDialogAsync(context.Name))"
+                                           Disabled="ifaceBlocked">
+                                    В мост…
+                                </MudButton>
+                            }
+                        </MudStack>
+                    </MudTooltip>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+                    @(_adaptersLoading ? "Загрузка интерфейсов…" : "Сетевые интерфейсы не найдены.")
+                </MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </MudTabPanel>
+
+    @* ===================== TAB 1: BRIDGES, VLANS, BONDS ===================== *@
+    <MudTabPanel Text="Мосты и виртуальные сети" Icon="@Icons.Material.Filled.Hub">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3" Spacing="2">
+            <MudText Typo="Typo.h6">Мосты, VLAN и агрегация каналов</MudText>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(1))"
+                       Disabled="_topologyLoading">
+                Обновить
+            </MudButton>
+        </MudStack>
+
+        @if (_topologyLoading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+
+        @if (_topologyError is not null)
+        {
+            <ErrorAlert Title="Не удалось загрузить виртуальные интерфейсы" Code="_topologyErrorCode" Message="@_topologyError" />
+        }
+
+        <MudStack Spacing="3">
+            @* Bridges *@
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
+                    <MudText Typo="Typo.subtitle1"><b>Мосты (Bridges)</b></MudText>
+                    <MudSpacer />
+                    <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Secondary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Transform"
+                                       OnClick="@(() => OpenMigrateToBridgeDialogAsync(null))"
+                                       Disabled="mutateNetDisabled">
+                                Мигрировать адаптер в мост…
+                            </MudButton>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="OpenCreateBridgeDialogAsync"
+                                       Disabled="mutateNetDisabled">
+                                Создать мост…
+                            </MudButton>
+                        </MudStack>
+                    </MudTooltip>
+                </MudStack>
+
+                <MudTable T="NetworkBridgeInfo" Items="_bridges ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Мост</MudTh>
+                        <MudTh>Состояние</MudTh>
+                        <MudTh>Порты</MudTh>
+                        <MudTh>STP</MudTh>
+                        <MudTh>IP-адреса</MudTh>
+                        <MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Мост" Class="utools-mono"><b>@context.Name</b></MudTd>
+                        <MudTd DataLabel="Состояние">
+                            <MudChip T="string" Size="Size.Small" Color="@UiText.OperationalStateColor(context.State)">
+                                @UiText.OperationalStateName(context.State)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Порты" Class="utools-mono">
+                            @(context.MemberInterfaces.Count == 0 ? "—" : string.Join(", ", context.MemberInterfaces))
+                        </MudTd>
+                        <MudTd DataLabel="STP">
+                            @(context.StpEnabled == true ? $"Вкл (delay={context.ForwardDelaySeconds?.ToString() ?? "-"})" : context.StpEnabled == false ? "Выкл" : "—")
+                        </MudTd>
+                        <MudTd DataLabel="IP-адреса" Class="utools-mono utools-break">
+                            @(context.Addresses.Count == 0 ? "—" : string.Join(", ", context.Addresses.Select(a => a.Cidr)))
+                        </MudTd>
+                        <MudTd>
+                            <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
+                                <span class="d-inline-block">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                                   Color="Color.Error"
+                                                   Size="Size.Small"
+                                                   aria-label="Удалить мост"
+                                                   OnClick="@(() => DeleteBridgeAsync(context.Name))"
+                                                   Disabled="mutateNetDisabled" />
+                                </span>
+                            </MudTooltip>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Мосты не настроены.</MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+
+            @* VLANs *@
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
+                    <MudText Typo="Typo.subtitle1"><b>VLAN (802.1Q)</b></MudText>
+                    <MudSpacer />
+                    <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="OpenCreateVlanDialogAsync"
+                                       Disabled="mutateNetDisabled">
+                                Создать VLAN…
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+                </MudStack>
+
+                <MudTable T="NetworkVlanInfo" Items="_vlans ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Интерфейс</MudTh>
+                        <MudTh>Родитель</MudTh>
+                        <MudTh>VLAN ID</MudTh>
+                        <MudTh>Состояние</MudTh>
+                        <MudTh>IP-адреса</MudTh>
+                        <MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Интерфейс" Class="utools-mono"><b>@context.Name</b></MudTd>
+                        <MudTd DataLabel="Родитель" Class="utools-mono">@context.ParentInterface</MudTd>
+                        <MudTd DataLabel="VLAN ID" Class="utools-mono">@context.VlanId</MudTd>
+                        <MudTd DataLabel="Состояние">
+                            <MudChip T="string" Size="Size.Small" Color="@UiText.OperationalStateColor(context.State)">
+                                @UiText.OperationalStateName(context.State)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="IP-адреса" Class="utools-mono utools-break">
+                            @(context.Addresses.Count == 0 ? "—" : string.Join(", ", context.Addresses.Select(a => a.Cidr)))
+                        </MudTd>
+                        <MudTd>
+                            <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
+                                <span class="d-inline-block">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                                   Color="Color.Error"
+                                                   Size="Size.Small"
+                                                   aria-label="Удалить VLAN"
+                                                   OnClick="@(() => DeleteVlanAsync(context.Name))"
+                                                   Disabled="mutateNetDisabled" />
+                                </span>
+                            </MudTooltip>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">VLAN-интерфейсы не настроены.</MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+
+            @* Bonds *@
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
+                    <MudText Typo="Typo.subtitle1"><b>Агрегация каналов (Bonds)</b></MudText>
+                    <MudSpacer />
+                    <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="OpenCreateBondDialogAsync"
+                                       Disabled="mutateNetDisabled">
+                                Создать Bond…
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+                </MudStack>
+
+                <MudTable T="NetworkBondInfo" Items="_bonds ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Интерфейс</MudTh>
+                        <MudTh>Режим</MudTh>
+                        <MudTh>Порты</MudTh>
+                        <MudTh>Состояние</MudTh>
+                        <MudTh>IP-адреса</MudTh>
+                        <MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Интерфейс" Class="utools-mono"><b>@context.Name</b></MudTd>
+                        <MudTd DataLabel="Режим">@UiText.BondModeName(context.Mode)</MudTd>
+                        <MudTd DataLabel="Порты" Class="utools-mono">
+                            @(context.MemberInterfaces.Count == 0 ? "—" : string.Join(", ", context.MemberInterfaces))
+                        </MudTd>
+                        <MudTd DataLabel="Состояние">
+                            <MudChip T="string" Size="Size.Small" Color="@UiText.OperationalStateColor(context.State)">
+                                @UiText.OperationalStateName(context.State)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="IP-адреса" Class="utools-mono utools-break">
+                            @(context.Addresses.Count == 0 ? "—" : string.Join(", ", context.Addresses.Select(a => a.Cidr)))
+                        </MudTd>
+                        <MudTd>
+                            <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
+                                <span class="d-inline-block">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                                   Color="Color.Error"
+                                                   Size="Size.Small"
+                                                   aria-label="Удалить Bond"
+                                                   OnClick="@(() => DeleteBondAsync(context.Name))"
+                                                   Disabled="mutateNetDisabled" />
+                                </span>
+                            </MudTooltip>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Bond-интерфейсы не настроены.</MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        </MudStack>
+    </MudTabPanel>
+
+    @* ===================== TAB 2: ROUTES & NEIGHBORS ===================== *@
+    <MudTabPanel Text="Маршруты и соседи" Icon="@Icons.Material.Filled.AltRoute">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3" Spacing="2">
+            <MudText Typo="Typo.h6">Таблица маршрутизации и ARP/NDP</MudText>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(2))"
+                       Disabled="_routesLoading">
+                Обновить
+            </MudButton>
+        </MudStack>
+
+        @if (_routesError is not null)
+        {
+            <ErrorAlert Title="Ошибка загрузки маршрутов и соседей" Code="_routesErrorCode" Message="@_routesError" />
+        }
+
+        <MudStack Spacing="3">
+            @* Routes *@
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
+                    <MudText Typo="Typo.subtitle1"><b>Маршруты</b></MudText>
+                    <MudChipSet T="string"
+                                @bind-SelectedValue="_routeFamilyFilter"
+                                SelectionMode="SelectionMode.SingleSelection"
+                                CheckMark="false"
+                                Variant="Variant.Outlined"
+                                SelectedColor="Color.Primary">
+                        <MudChip T="string" Value="@("all")" Text="Все" />
+                        <MudChip T="string" Value="@("ipv4")" Text="IPv4" />
+                        <MudChip T="string" Value="@("ipv6")" Text="IPv6" />
+                    </MudChipSet>
+                    <MudSpacer />
+                    <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="OpenAddStaticRouteDialogAsync"
+                                       Disabled="mutateNetDisabled">
+                                Добавить статический маршрут…
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+                </MudStack>
+
+                <MudTable T="NetworkRouteInfo"
+                          Items="GetFilteredRoutes()"
+                          Loading="_routesLoading"
+                          Dense="true"
+                          Hover="true"
+                          Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Семейство</MudTh>
+                        <MudTh>Назначение</MudTh>
+                        <MudTh>Шлюз</MudTh>
+                        <MudTh>Интерфейс</MudTh>
+                        <MudTh>Метрика</MudTh>
+                        <MudTh>Тип</MudTh>
+                        <MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Семейство">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                @(context.IsIpv6 ? "IPv6" : "IPv4")
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Назначение" Class="utools-mono">
+                            <b>@context.Destination</b>
+                            @if (context.IsDefault)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="ml-1">default</MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Шлюз" Class="utools-mono">@UiText.OrDash(context.Gateway)</MudTd>
+                        <MudTd DataLabel="Интерфейс" Class="utools-mono">@UiText.OrDash(context.InterfaceName)</MudTd>
+                        <MudTd DataLabel="Метрика" Class="utools-mono">@(context.Metric?.ToString() ?? "—")</MudTd>
+                        <MudTd DataLabel="Тип">
+                            @if (context.IsPersistent)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info">Постоянный</MudChip>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@UiText.OrDash(context.Protocol)</MudText>
+                            }
+                        </MudTd>
+                        <MudTd>
+                            @if (context.IsPersistent && !string.IsNullOrWhiteSpace(context.InterfaceName))
+                            {
+                                <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
+                                    <span class="d-inline-block">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                                       Color="Color.Error"
+                                                       Size="Size.Small"
+                                                       aria-label="Удалить постоянный маршрут"
+                                                       OnClick="@(() => DeleteStaticRouteAsync(context))"
+                                                       Disabled="mutateNetDisabled" />
+                                    </span>
+                                </MudTooltip>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Маршруты не найдены.</MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+
+            @* Neighbors *@
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
+                    <MudText Typo="Typo.subtitle1"><b>Кэш соседей (ARP / NDP)</b></MudText>
+                    <MudSpacer />
+                    <MudTextField T="string"
+                                  @bind-Value="_neighborsSearch"
+                                  Placeholder="Фильтр по IP, MAC или интерфейсу"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Immediate="true"
+                                  DebounceInterval="250"
+                                  Clearable="true"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Search"
+                                  Class="utools-search" />
+                    <MudTooltip Text="@mutateSystemTooltip" Disabled="@(!mutateSystemDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Warning"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.CleaningServices"
+                                       OnClick="FlushNeighborsAsync"
+                                       Disabled="mutateSystemDisabled">
+                                Очистить кэш ARP/NDP
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+                </MudStack>
+
+                <MudTable T="NetworkNeighborInfo"
+                          Items="GetFilteredNeighbors()"
+                          Loading="_routesLoading"
+                          RowsPerPage="25"
+                          Dense="true"
+                          Hover="true"
+                          Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>IP-адрес</MudTh>
+                        <MudTh>Интерфейс</MudTh>
+                        <MudTh>MAC-адрес</MudTh>
+                        <MudTh>Состояние</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="IP-адрес" Class="utools-mono">@context.IpAddress</MudTd>
+                        <MudTd DataLabel="Интерфейс" Class="utools-mono">@context.InterfaceName</MudTd>
+                        <MudTd DataLabel="MAC-адрес" Class="utools-mono">@UiText.OrDash(context.MacAddress)</MudTd>
+                        <MudTd DataLabel="Состояние" Class="utools-mono">@context.State</MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Записи соседей отсутствуют.</MudText>
+                    </NoRecordsContent>
+                    <PagerContent>
+                        <MudTablePager RowsPerPageString="Строк на странице:" />
+                    </PagerContent>
+                </MudTable>
+            </MudPaper>
+        </MudStack>
+    </MudTabPanel>
+
+    @* ===================== TAB 3: HOSTNAME & DNS / HOSTS ===================== *@
+    <MudTabPanel Text="Имя хоста и DNS" Icon="@Icons.Material.Filled.Dns">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3" Spacing="2">
+            <MudText Typo="Typo.h6">Имя хоста, резолвер DNS и файл /etc/hosts</MudText>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(3))"
+                       Disabled="_dnsLoading">
+                Обновить
+            </MudButton>
+        </MudStack>
+
+        @if (_dnsLoading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+        }
+
+        @if (_dnsError is not null)
+        {
+            <ErrorAlert Title="Ошибка загрузки параметров имени хоста и DNS" Code="_dnsErrorCode" Message="@_dnsError" />
+        }
+
+        <MudStack Spacing="3">
+            @if (_hostnameDns is { } hd)
+            {
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudGrid Spacing="3">
+                        <MudItem xs="12" md="6">
+                            <MudStack Spacing="2">
+                                <MudText Typo="Typo.subtitle1"><b>Имя хоста</b></MudText>
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudTextField T="string"
+                                                  @bind-Value="_editHostname"
+                                                  Label="Статическое имя хоста (hostname)"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense"
+                                                  Disabled="mutateSystemDisabled"
+                                                  Class="utools-mono" />
+                                    <MudTooltip Text="@mutateSystemTooltip" Disabled="@(!mutateSystemDisabled)">
+                                        <span class="d-inline-block">
+                                            <MudButton Variant="Variant.Filled"
+                                                       Color="Color.Primary"
+                                                       OnClick="SaveHostnameAsync"
+                                                       Disabled="@(mutateSystemDisabled || string.IsNullOrWhiteSpace(_editHostname))">
+                                                Сохранить
+                                            </MudButton>
+                                        </span>
+                                    </MudTooltip>
+                                </MudStack>
+                                @if (!string.IsNullOrWhiteSpace(hd.TransientHostname) && hd.TransientHostname != hd.StaticHostname)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        Временное имя (transient): <span class="utools-mono">@hd.TransientHostname</span>
+                                    </MudText>
+                                }
+                            </MudStack>
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudStack Spacing="1">
+                                <MudText Typo="Typo.subtitle1"><b>Системный DNS-резолвер</b></MudText>
+                                <MudText Typo="Typo.body2">
+                                    Источник: <b class="utools-mono">@hd.DnsResolverSource</b>
+                                    @(hd.IsResolvConfSymlink ? " (resolv.conf symlink)" : string.Empty)
+                                </MudText>
+                                <MudText Typo="Typo.body2">
+                                    DNS-серверы:
+                                    <span class="utools-mono">
+                                        @(hd.EffectiveDnsServers.Count == 0 ? "—" : string.Join(", ", hd.EffectiveDnsServers))
+                                    </span>
+                                </MudText>
+                                <MudText Typo="Typo.body2">
+                                    Домены поиска:
+                                    <span class="utools-mono">
+                                        @(hd.SearchDomains.Count == 0 ? "—" : string.Join(", ", hd.SearchDomains))
+                                    </span>
+                                </MudText>
+                            </MudStack>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            }
+
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
+                    <MudText Typo="Typo.subtitle1"><b>Файл /etc/hosts</b></MudText>
+                    <MudSpacer />
+                    <MudTooltip Text="@mutateSystemTooltip" Disabled="@(!mutateSystemDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="@(() => OpenHostRecordDialogAsync(null))"
+                                       Disabled="mutateSystemDisabled">
+                                Добавить запись…
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+                </MudStack>
+
+                <MudTable T="HostEntryRecord" Items="_hostsEntries ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Вкл.</MudTh>
+                        <MudTh>IP-адрес</MudTh>
+                        <MudTh>Имена хостов</MudTh>
+                        <MudTh>Комментарий</MudTh>
+                        <MudTh>Строка</MudTh>
+                        <MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Вкл.">
+                            <MudTooltip Text="@(context.IsMandatoryLoopback ? "Обязательная loopback-запись защищена" : mutateSystemTooltip)"
+                                        Disabled="@(!mutateSystemDisabled && !context.IsMandatoryLoopback)">
+                                <MudSwitch T="bool"
+                                           Value="context.IsEnabled"
+                                           ValueChanged="@(val => ToggleHostEntryEnabledAsync(context, val))"
+                                           Color="Color.Primary"
+                                           Disabled="@(mutateSystemDisabled || context.IsMandatoryLoopback)" />
+                            </MudTooltip>
+                        </MudTd>
+                        <MudTd DataLabel="IP-адрес" Class="utools-mono">
+                            <b>@context.IpAddress</b>
+                            @if (context.IsMandatoryLoopback)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Class="ml-1">системная</MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Имена хостов" Class="utools-mono utools-break">
+                            @string.Join(", ", context.Hostnames)
+                        </MudTd>
+                        <MudTd DataLabel="Комментарий">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">@UiText.OrDash(context.Comment)</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Строка" Class="utools-mono">@context.LineNumber</MudTd>
+                        <MudTd>
+                            <MudStack Row="true" Spacing="1">
+                                <MudTooltip Text="@mutateSystemTooltip" Disabled="@(!mutateSystemDisabled)">
+                                    <span class="d-inline-block">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                                       Color="Color.Primary"
+                                                       Size="Size.Small"
+                                                       aria-label="Редактировать запись"
+                                                       OnClick="@(() => OpenHostRecordDialogAsync(context))"
+                                                       Disabled="mutateSystemDisabled" />
+                                    </span>
+                                </MudTooltip>
+                                @if (!context.IsMandatoryLoopback)
+                                {
+                                    <MudTooltip Text="@mutateSystemTooltip" Disabled="@(!mutateSystemDisabled)">
+                                        <span class="d-inline-block">
+                                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                                           Color="Color.Error"
+                                                           Size="Size.Small"
+                                                           aria-label="Удалить запись"
+                                                           OnClick="@(() => DeleteHostEntryAsync(context))"
+                                                           Disabled="mutateSystemDisabled" />
+                                        </span>
+                                    </MudTooltip>
+                                }
+                            </MudStack>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Записи /etc/hosts не найдены.</MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        </MudStack>
+    </MudTabPanel>
+
+    @* ===================== TAB 4: DIAGNOSTICS ===================== *@
+    <MudTabPanel Text="Диагностика" Icon="@Icons.Material.Filled.NetworkCheck">
+        <MudGrid Spacing="3">
+            @* Ping & Traceroute *@
+            <MudItem xs="12" lg="6">
+                <MudPaper Outlined="true" Class="pa-4" Style="height: 100%;">
+                    <MudStack Spacing="2">
+                        <MudText Typo="Typo.h6">Ping / Traceroute</MudText>
+                        <MudTextField T="string"
+                                      @bind-Value="_diagTarget"
+                                      Label="Хост или IP-адрес"
+                                      Placeholder="1.1.1.1 или example.com"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Disabled="_streamRunning"
+                                      Class="utools-mono" />
+
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6" sm="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="_pingCount"
+                                                 Label="Ping: пакеты"
+                                                 Min="1"
+                                                 Max="20"
+                                                 Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense"
+                                                 Disabled="_streamRunning" />
+                            </MudItem>
+                            <MudItem xs="6" sm="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="_tracerouteMaxHops"
+                                                 Label="Макс. переходов"
+                                                 Min="1"
+                                                 Max="64"
+                                                 Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense"
+                                                 Disabled="_streamRunning" />
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudSelect T="string"
+                                           @bind-Value="_diagIpFamily"
+                                           Label="Протокол"
+                                           Variant="Variant.Outlined"
+                                           Margin="Margin.Dense"
+                                           Disabled="_streamRunning">
+                                    <MudSelectItem T="string" Value="@("auto")">Авто</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("ipv4")">IPv4</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("ipv6")">IPv6</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                        </MudGrid>
+
+                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.PlayArrow"
+                                       OnClick="RunPingAsync"
+                                       Disabled="@(_streamRunning || string.IsNullOrWhiteSpace(_diagTarget))">
+                                Запустить Ping
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Route"
+                                       OnClick="RunTracerouteAsync"
+                                       Disabled="@(_streamRunning || string.IsNullOrWhiteSpace(_diagTarget))">
+                                Запустить Traceroute
+                            </MudButton>
+                            @if (_streamRunning)
+                            {
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Warning"
+                                           StartIcon="@Icons.Material.Filled.Stop"
+                                           OnClick="CancelStreamingDiag">
+                                    Остановить
+                                </MudButton>
+                            }
+                            <MudSpacer />
+                            @if (_streamSummary is { } sum)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="@(sum.Succeeded ? Color.Success : Color.Error)">
+                                    @UiText.DiagnosticToolName(sum.ToolUsed): exit @sum.ExitCode (@sum.ElapsedMs.ToString("0") мс)
+                                </MudChip>
+                            }
+                        </MudStack>
+
+                        @if (_streamError is not null)
+                        {
+                            <ErrorAlert Title="Ошибка выполнения диагностики" Code="_streamErrorCode" Message="@_streamError" />
+                        }
+
+                        <div class="utools-job-log">@(string.IsNullOrEmpty(_streamOutput) ? "Вывод появится здесь после запуска…" : _streamOutput)</div>
+                    </MudStack>
+                </MudPaper>
+            </MudItem>
+
+            @* DNS Lookup & TCP Port Check *@
+            <MudItem xs="12" lg="6">
+                <MudStack Spacing="3">
+                    <MudPaper Outlined="true" Class="pa-4">
+                        <MudStack Spacing="2">
+                            <MudText Typo="Typo.h6">DNS-запрос</MudText>
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" sm="5">
+                                    <MudTextField T="string"
+                                                  @bind-Value="_dnsQuery"
+                                                  Label="Домен или IP"
+                                                  Placeholder="example.com"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense"
+                                                  Disabled="_dnsLookupBusy"
+                                                  Class="utools-mono" />
+                                </MudItem>
+                                <MudItem xs="6" sm="3">
+                                    <MudSelect T="string"
+                                               @bind-Value="_dnsRecordType"
+                                               Label="Тип"
+                                               Variant="Variant.Outlined"
+                                               Margin="Margin.Dense"
+                                               Disabled="_dnsLookupBusy">
+                                        @foreach (string t in DnsRecordTypes)
+                                        {
+                                            <MudSelectItem T="string" Value="@t">@t</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                </MudItem>
+                                <MudItem xs="6" sm="4">
+                                    <MudTextField T="string"
+                                                  @bind-Value="_dnsServer"
+                                                  Label="DNS-сервер (опц.)"
+                                                  Placeholder="1.1.1.1"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense"
+                                                  Disabled="_dnsLookupBusy"
+                                                  Class="utools-mono" />
+                                </MudItem>
+                            </MudGrid>
+
+                            <div>
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Search"
+                                           OnClick="RunDnsLookupAsync"
+                                           Disabled="@(_dnsLookupBusy || string.IsNullOrWhiteSpace(_dnsQuery))">
+                                    @(_dnsLookupBusy ? "Выполнение…" : "Выполнить DNS-запрос")
+                                </MudButton>
+                            </div>
+
+                            @if (_dnsLookupError is not null)
+                            {
+                                <ErrorAlert Title="Ошибка DNS-запроса" Code="_dnsLookupErrorCode" Message="@_dnsLookupError" />
+                            }
+
+                            @if (_dnsLookupResult is { } dnsRes)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Утилита: @dnsRes.ToolUsed • Сервер: @(dnsRes.DnsServerUsed ?? "системный") • @dnsRes.ElapsedMs.ToString("0.0") мс
+                                </MudText>
+                                <MudTable T="DnsRecordEntry" Items="dnsRes.Records" Dense="true" Hover="true">
+                                    <HeaderContent>
+                                        <MudTh>Имя</MudTh>
+                                        <MudTh>Тип</MudTh>
+                                        <MudTh>TTL</MudTh>
+                                        <MudTh>Значение</MudTh>
+                                    </HeaderContent>
+                                    <RowTemplate>
+                                        <MudTd Class="utools-mono utools-break">@context.Name</MudTd>
+                                        <MudTd Class="utools-mono">@context.RecordType</MudTd>
+                                        <MudTd class="utools-mono">@(context.TtlSeconds?.ToString() ?? "—")</MudTd>
+                                        <MudTd Class="utools-mono utools-break">@context.Value</MudTd>
+                                    </RowTemplate>
+                                    <NoRecordsContent>
+                                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Записи не найдены.</MudText>
+                                    </NoRecordsContent>
+                                </MudTable>
+                            }
+                        </MudStack>
+                    </MudPaper>
+
+                    <MudPaper Outlined="true" Class="pa-4">
+                        <MudStack Spacing="2">
+                            <MudText Typo="Typo.h6">Проверка TCP-порта</MudText>
+                            <MudGrid Spacing="2">
+                                <MudItem xs="12" sm="6">
+                                    <MudTextField T="string"
+                                                  @bind-Value="_tcpHost"
+                                                  Label="Хост или IP"
+                                                  Placeholder="127.0.0.1"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense"
+                                                  Disabled="_tcpCheckBusy"
+                                                  Class="utools-mono" />
+                                </MudItem>
+                                <MudItem xs="6" sm="3">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_tcpPort"
+                                                     Label="Порт"
+                                                     Min="1"
+                                                     Max="65535"
+                                                     Variant="Variant.Outlined"
+                                                     Margin="Margin.Dense"
+                                                     Disabled="_tcpCheckBusy" />
+                                </MudItem>
+                                <MudItem xs="6" sm="3">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_tcpTimeoutMs"
+                                                     Label="Таймаут (мс)"
+                                                     Min="200"
+                                                     Max="15000"
+                                                     Variant="Variant.Outlined"
+                                                     Margin="Margin.Dense"
+                                                     Disabled="_tcpCheckBusy" />
+                                </MudItem>
+                            </MudGrid>
+
+                            <div>
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Cable"
+                                           OnClick="RunTcpCheckAsync"
+                                           Disabled="@(_tcpCheckBusy || string.IsNullOrWhiteSpace(_tcpHost))">
+                                    @(_tcpCheckBusy ? "Проверка…" : "Проверить порт")
+                                </MudButton>
+                            </div>
+
+                            @if (_tcpCheckError is not null)
+                            {
+                                <ErrorAlert Title="Ошибка проверки TCP-порта" Code="_tcpCheckErrorCode" Message="@_tcpCheckError" />
+                            }
+
+                            @if (_tcpCheckResult is { } tcpRes)
+                            {
+                                <MudAlert Severity="@(tcpRes.Reachable ? Severity.Success : Severity.Warning)" Dense="true" Variant="Variant.Outlined">
+                                    <div>
+                                        <b>@(tcpRes.Reachable ? "Порт доступен" : "Порт недоступен")</b>:
+                                        <span class="utools-mono">@tcpRes.Host:@tcpRes.Port</span>
+                                        @if (!string.IsNullOrWhiteSpace(tcpRes.ResolvedAddress))
+                                        {
+                                            <span> (<span class="utools-mono">@tcpRes.ResolvedAddress</span>)</span>
+                                        }
+                                        • Задержка: @tcpRes.LatencyMs.ToString("0.0") мс
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(tcpRes.ErrorMessage))
+                                    {
+                                        <div class="utools-mono utools-break mt-1">@tcpRes.ErrorMessage</div>
+                                    }
+                                </MudAlert>
+                            }
+                        </MudStack>
+                    </MudPaper>
+                </MudStack>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private static readonly string[] DnsRecordTypes =
+        ["A", "AAAA", "MX", "TXT", "NS", "CNAME", "SOA", "PTR", "SRV", "CAA", "ANY"];
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private CancellationTokenSource? _backendCts;
+    private CancellationTokenSource? _adaptersCts;
+    private CancellationTokenSource? _topologyCts;
+    private CancellationTokenSource? _routesCts;
+    private CancellationTokenSource? _dnsCts;
+    private CancellationTokenSource? _streamCts;
+
+    private long _backendReqId;
+    private long _adaptersReqId;
+    private long _topologyReqId;
+    private long _routesReqId;
+    private long _dnsReqId;
+
+    private int _activeTabIndex;
+    private bool _actionBusy;
+
+    private NetworkBackendStatusInfo? _backendStatus;
+    private bool _backendLoading;
+
+    // Tab 0: Adapters
+    private IReadOnlyList<NetworkInterfaceInfo>? _interfaces;
+    private bool _adaptersLoading;
+    private string? _adaptersError;
+    private ModuleErrorCode? _adaptersErrorCode;
+    private string? _adaptersSearch;
+    private bool _showAllInterfaces;
+
+    // Tab 1: Bridges, VLANs, Bonds
+    private IReadOnlyList<NetworkBridgeInfo>? _bridges;
+    private IReadOnlyList<NetworkVlanInfo>? _vlans;
+    private IReadOnlyList<NetworkBondInfo>? _bonds;
+    private bool _topologyLoading;
+    private string? _topologyError;
+    private ModuleErrorCode? _topologyErrorCode;
+
+    // Tab 2: Routes & Neighbors
+    private IReadOnlyList<NetworkRouteInfo>? _routes;
+    private IReadOnlyList<NetworkNeighborInfo>? _neighbors;
+    private bool _routesLoading;
+    private string? _routesError;
+    private ModuleErrorCode? _routesErrorCode;
+    private string _routeFamilyFilter = "all";
+    private string? _neighborsSearch;
+
+    // Tab 3: Hostname & DNS / Hosts
+    private NetworkHostnameDnsInfo? _hostnameDns;
+    private IReadOnlyList<HostEntryRecord>? _hostsEntries;
+    private string _editHostname = string.Empty;
+    private bool _dnsLoading;
+    private string? _dnsError;
+    private ModuleErrorCode? _dnsErrorCode;
+
+    // Tab 4: Diagnostics
+    private string _diagTarget = "127.0.0.1";
+    private int _pingCount = 4;
+    private int _tracerouteMaxHops = 30;
+    private string _diagIpFamily = "auto";
+    private bool _streamRunning;
+    private string _streamOutput = string.Empty;
+    private DiagnosticCommandSummary? _streamSummary;
+    private string? _streamError;
+    private ModuleErrorCode? _streamErrorCode;
+
+    private string _dnsQuery = "localhost";
+    private string _dnsRecordType = "A";
+    private string? _dnsServer;
+    private bool _dnsLookupBusy;
+    private DnsLookupResult? _dnsLookupResult;
+    private string? _dnsLookupError;
+    private ModuleErrorCode? _dnsLookupErrorCode;
+
+    private string _tcpHost = "127.0.0.1";
+    private int _tcpPort = 22;
+    private int _tcpTimeoutMs = 3000;
+    private bool _tcpCheckBusy;
+    private TcpCheckResult? _tcpCheckResult;
+    private string? _tcpCheckError;
+    private ModuleErrorCode? _tcpCheckErrorCode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ChangeCoordinator.StateChanged += OnCoordinatorStateChanged;
+        await Task.WhenAll(LoadBackendStatusAsync(), LoadActiveTabAsync(forceReload: true));
+    }
+
+    private void OnCoordinatorStateChanged(PendingNetworkChangeInfo info)
+    {
+        if (_disposeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (info.Status is PendingChangeStatus.Confirmed or PendingChangeStatus.RolledBack or PendingChangeStatus.RollbackFailed)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                if (_disposeCts.IsCancellationRequested) return;
+                InvalidateNetworkCaches();
+                await LoadActiveTabAsync(forceReload: true);
+                StateHasChanged();
+            });
+        }
+        else
+        {
+            _ = InvokeAsync(() =>
+            {
+                if (!_disposeCts.IsCancellationRequested) StateHasChanged();
+            });
+        }
+    }
+
+    private void InvalidateNetworkCaches()
+    {
+        _interfaces = null;
+        _bridges = null;
+        _vlans = null;
+        _bonds = null;
+        _routes = null;
+        _neighbors = null;
+    }
+
+    private Task RefreshTabAsync(int tabIndex)
+    {
+        _activeTabIndex = tabIndex;
+        return Task.WhenAll(LoadBackendStatusAsync(), LoadActiveTabAsync(forceReload: true));
+    }
+
+    private Task OnTabIndexChangedAsync(int index)
+    {
+        _activeTabIndex = index;
+        return LoadActiveTabAsync(forceReload: false);
+    }
+
+    private Task LoadActiveTabAsync(bool forceReload = false)
+    {
+        return _activeTabIndex switch
+        {
+            0 => (forceReload || _interfaces is null) ? LoadAdaptersAsync() : Task.CompletedTask,
+            1 => (forceReload || _bridges is null || _vlans is null || _bonds is null) ? LoadTopologyAsync() : Task.CompletedTask,
+            2 => (forceReload || _routes is null || _neighbors is null) ? LoadRoutesAndNeighborsAsync() : Task.CompletedTask,
+            3 => (forceReload || _hostnameDns is null || _hostsEntries is null) ? LoadHostnameAndHostsAsync() : Task.CompletedTask,
+            _ => Task.CompletedTask
+        };
+    }
+
+    private CancellationToken ResetCts(ref CancellationTokenSource? ctsField)
+    {
+        ctsField?.Cancel();
+        ctsField?.Dispose();
+        ctsField = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        return ctsField.Token;
+    }
+
+    private async Task LoadBackendStatusAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested) return;
+
+        long reqId = ++_backendReqId;
+        CancellationToken ct = ResetCts(ref _backendCts);
+        _backendLoading = true;
+        try
+        {
+            ModuleResult<NetworkBackendStatusInfo> res = await NetworkService.GetBackendStatusAsync(session, ct);
+            if (reqId != _backendReqId || ct.IsCancellationRequested) return;
+            if (res.Succeeded && res.Value is not null)
+            {
+                _backendStatus = res.Value;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested) { }
+        catch (ObjectDisposedException) { }
+        finally
+        {
+            if (reqId == _backendReqId)
+            {
+                _backendLoading = false;
+                if (!_disposeCts.IsCancellationRequested) _ = InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    // ---------- Tab 0: Adapters ----------
+
+    private async Task LoadAdaptersAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested) return;
+
+        long reqId = ++_adaptersReqId;
+        CancellationToken ct = ResetCts(ref _adaptersCts);
+        _adaptersLoading = true;
+        _adaptersError = null;
+        _adaptersErrorCode = null;
+        try
+        {
+            ModuleResult<IReadOnlyList<NetworkInterfaceInfo>> res = await NetworkService.GetInterfacesAsync(session, ct);
+            if (reqId != _adaptersReqId || ct.IsCancellationRequested) return;
+
+            if (res.Succeeded && res.Value is not null)
+            {
+                _interfaces = res.Value;
+            }
+            else
+            {
+                _interfaces = [];
+                _adaptersError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _adaptersErrorCode = res.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            if (reqId == _adaptersReqId)
+            {
+                _interfaces = [];
+                _adaptersError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (reqId == _adaptersReqId)
+            {
+                _adaptersLoading = false;
+                if (!_disposeCts.IsCancellationRequested) _ = InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private List<NetworkInterfaceInfo> GetFilteredInterfaces()
+    {
+        if (_interfaces is null) return [];
+
+        IEnumerable<NetworkInterfaceInfo> query = _interfaces;
+        if (!_showAllInterfaces)
+        {
+            query = query.Where(i => !i.IsLoopback && i.Kind != NetworkInterfaceKind.Virtual);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_adaptersSearch))
+        {
+            string q = _adaptersSearch.Trim();
+            query = query.Where(i =>
+                i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                (i.MacAddress?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                i.Addresses.Any(a => a.Cidr.Contains(q, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return query.ToList();
+    }
+
+    private static bool CanMigrateToBridge(NetworkInterfaceInfo iface) =>
+        iface.CanManage &&
+        !iface.IsLoopback &&
+        string.IsNullOrWhiteSpace(iface.MasterInterface) &&
+        iface.Kind is NetworkInterfaceKind.Ethernet or NetworkInterfaceKind.Bond or NetworkInterfaceKind.Vlan;
+
+    private async Task OpenAdapterEditDialogAsync(NetworkInterfaceInfo iface)
+    {
+        var parameters = new DialogParameters<AdapterEditDialog>
+        {
+            { x => x.Interface, iface }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<AdapterEditDialog>($"Настройка адаптера {iface.Name}", parameters, options);
+        DialogResult? res = await dialog.Result;
+        if (res is { Canceled: false, Data: true })
+        {
+            Snackbar.Add($"Настройки адаптера {iface.Name} применены. Подтвердите их в баннере.", Severity.Warning);
+            await LoadAdaptersAsync();
+        }
+    }
+
+    private async Task ToggleInterfaceAdminStateAsync(NetworkInterfaceInfo iface)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        bool targetUp = !iface.IsAdminUp;
+        _actionBusy = true;
+        try
+        {
+            string opTitle = targetUp ? $"Включение интерфейса {iface.Name}" : $"Отключение интерфейса {iface.Name}";
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
+                opTitle,
+                iface.Name,
+                (s, ct) => NetworkService.SetInterfaceAdminStateAsync(iface.Name, targetUp, s, ct),
+                session,
+                ct: _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить состояние интерфейса.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"{opTitle}: ожидается подтверждение.", Severity.Warning);
+            await LoadAdaptersAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    // ---------- Tab 1: Bridges, VLANs, Bonds ----------
+
+    private async Task LoadTopologyAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested) return;
+
+        long reqId = ++_topologyReqId;
+        CancellationToken ct = ResetCts(ref _topologyCts);
+        _topologyLoading = true;
+        _topologyError = null;
+        _topologyErrorCode = null;
+        try
+        {
+            Task<ModuleResult<IReadOnlyList<NetworkBridgeInfo>>> bridgesTask = NetworkService.GetBridgesAsync(session, ct);
+            Task<ModuleResult<IReadOnlyList<NetworkVlanInfo>>> vlansTask = NetworkService.GetVlansAsync(session, ct);
+            Task<ModuleResult<IReadOnlyList<NetworkBondInfo>>> bondsTask = NetworkService.GetBondsAsync(session, ct);
+            Task<ModuleResult<IReadOnlyList<NetworkInterfaceInfo>>> ifacesTask = _interfaces is null
+                ? NetworkService.GetInterfacesAsync(session, ct)
+                : Task.FromResult(ModuleResult<IReadOnlyList<NetworkInterfaceInfo>>.Ok(_interfaces));
+
+            await Task.WhenAll(bridgesTask, vlansTask, bondsTask, ifacesTask);
+            if (reqId != _topologyReqId || ct.IsCancellationRequested) return;
+
+            ModuleResult<IReadOnlyList<NetworkBridgeInfo>> bRes = bridgesTask.Result;
+            ModuleResult<IReadOnlyList<NetworkVlanInfo>> vRes = vlansTask.Result;
+            ModuleResult<IReadOnlyList<NetworkBondInfo>> boRes = bondsTask.Result;
+            ModuleResult<IReadOnlyList<NetworkInterfaceInfo>> iRes = ifacesTask.Result;
+
+            if (iRes.Succeeded && iRes.Value is not null) _interfaces = iRes.Value;
+            _bridges = bRes.Succeeded && bRes.Value is not null ? bRes.Value : [];
+            _vlans = vRes.Succeeded && vRes.Value is not null ? vRes.Value : [];
+            _bonds = boRes.Succeeded && boRes.Value is not null ? boRes.Value : [];
+
+            if (!bRes.Succeeded)
+            {
+                _topologyError = bRes.ErrorMessage;
+                _topologyErrorCode = bRes.ErrorCode;
+            }
+            else if (!vRes.Succeeded)
+            {
+                _topologyError = vRes.ErrorMessage;
+                _topologyErrorCode = vRes.ErrorCode;
+            }
+            else if (!boRes.Succeeded)
+            {
+                _topologyError = boRes.ErrorMessage;
+                _topologyErrorCode = boRes.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            if (reqId == _topologyReqId) _topologyError = ex.Message;
+        }
+        finally
+        {
+            if (reqId == _topologyReqId)
+            {
+                _topologyLoading = false;
+                if (!_disposeCts.IsCancellationRequested) _ = InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private IReadOnlyList<NetworkInterfaceInfo> GetCandidateSlaveInterfaces() =>
+        (_interfaces ?? [])
+            .Where(i => i.CanManage && !i.IsLoopback && string.IsNullOrWhiteSpace(i.MasterInterface) && i.Kind != NetworkInterfaceKind.Bridge)
+            .ToArray();
+
+    private IReadOnlyList<NetworkInterfaceInfo> GetVlanParentCandidates() =>
+        (_interfaces ?? [])
+            .Where(i => i.CanManage && !i.IsLoopback && i.Kind is NetworkInterfaceKind.Ethernet or NetworkInterfaceKind.Bond or NetworkInterfaceKind.Bridge)
+            .ToArray();
+
+    private async Task EnsureInterfacesLoadedAsync()
+    {
+        if (_interfaces is null)
+        {
+            await LoadAdaptersAsync();
+        }
+    }
+
+    private async Task OpenCreateBridgeDialogAsync()
+    {
+        await EnsureInterfacesLoadedAsync();
+        var parameters = new DialogParameters<BridgeEditDialog>
+        {
+            { x => x.CandidateInterfaces, GetCandidateSlaveInterfaces() }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<BridgeEditDialog>("Создать сетевой мост", parameters, options);
+        if (await dialog.Result is { Canceled: false, Data: true })
+        {
+            Snackbar.Add("Мост создан. Подтвердите изменения в баннере.", Severity.Warning);
+            await RefreshTabAsync(1);
+        }
+    }
+
+    private async Task OpenMigrateToBridgeDialogAsync(string? sourceInterface)
+    {
+        await EnsureInterfacesLoadedAsync();
+        IReadOnlyList<NetworkInterfaceInfo> candidates = (_interfaces ?? []).Where(CanMigrateToBridge).ToArray();
+        var parameters = new DialogParameters<MigrateToBridgeDialog>
+        {
+            { x => x.CandidateInterfaces, candidates },
+            { x => x.PreselectedSourceInterface, sourceInterface }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<MigrateToBridgeDialog>("Миграция адаптера в мост", parameters, options);
+        if (await dialog.Result is { Canceled: false, Data: true })
+        {
+            Snackbar.Add("Миграция в мост применена. Подтвердите изменения в баннере.", Severity.Warning);
+            InvalidateNetworkCaches();
+            await LoadActiveTabAsync(forceReload: true);
+        }
+    }
+
+    private async Task OpenCreateVlanDialogAsync()
+    {
+        await EnsureInterfacesLoadedAsync();
+        var parameters = new DialogParameters<VlanEditDialog>
+        {
+            { x => x.ParentInterfaces, GetVlanParentCandidates() }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<VlanEditDialog>("Создать VLAN (802.1Q)", parameters, options);
+        if (await dialog.Result is { Canceled: false, Data: true })
+        {
+            Snackbar.Add("VLAN создан. Подтвердите изменения в баннере.", Severity.Warning);
+            await RefreshTabAsync(1);
+        }
+    }
+
+    private async Task OpenCreateBondDialogAsync()
+    {
+        await EnsureInterfacesLoadedAsync();
+        var parameters = new DialogParameters<BondEditDialog>
+        {
+            { x => x.CandidateInterfaces, GetCandidateSlaveInterfaces() }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<BondEditDialog>("Создать Bond-интерфейс", parameters, options);
+        if (await dialog.Result is { Canceled: false, Data: true })
+        {
+            Snackbar.Add("Bond создан. Подтвердите изменения в баннере.", Severity.Warning);
+            await RefreshTabAsync(1);
+        }
+    }
+
+    private async Task DeleteBridgeAsync(string bridgeName)
+    {
+        if (!await ConfirmDangerAsync("Удаление моста", $"Удалить сетевой мост «{bridgeName}»?")) return;
+        await RunProtectedDeleteAsync($"Удаление моста {bridgeName}", bridgeName, (s, ct) => NetworkService.DeleteBridgeAsync(bridgeName, s, ct));
+    }
+
+    private async Task DeleteVlanAsync(string vlanName)
+    {
+        if (!await ConfirmDangerAsync("Удаление VLAN", $"Удалить VLAN-интерфейс «{vlanName}»?")) return;
+        await RunProtectedDeleteAsync($"Удаление VLAN {vlanName}", vlanName, (s, ct) => NetworkService.DeleteVlanAsync(vlanName, s, ct));
+    }
+
+    private async Task DeleteBondAsync(string bondName)
+    {
+        if (!await ConfirmDangerAsync("Удаление Bond", $"Удалить Bond-интерфейс «{bondName}»?")) return;
+        await RunProtectedDeleteAsync($"Удаление Bond {bondName}", bondName, (s, ct) => NetworkService.DeleteBondAsync(bondName, s, ct));
+    }
+
+    private async Task RunProtectedDeleteAsync(
+        string title,
+        string targetInterface,
+        Func<UserExecutionSession, CancellationToken, Task<ModuleResult>> mutation)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
+                title,
+                targetInterface,
+                mutation,
+                session,
+                ct: _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Операция удаления завершилась ошибкой.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"{title}: ожидается подтверждение.", Severity.Warning);
+            InvalidateNetworkCaches();
+            await LoadActiveTabAsync(forceReload: true);
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    // ---------- Tab 2: Routes & Neighbors ----------
+
+    private async Task LoadRoutesAndNeighborsAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested) return;
+
+        long reqId = ++_routesReqId;
+        CancellationToken ct = ResetCts(ref _routesCts);
+        _routesLoading = true;
+        _routesError = null;
+        _routesErrorCode = null;
+        try
+        {
+            Task<ModuleResult<IReadOnlyList<NetworkRouteInfo>>> routesTask = NetworkService.GetRoutesAsync(session, ct);
+            Task<ModuleResult<IReadOnlyList<NetworkNeighborInfo>>> neighTask = NetworkService.GetNeighborsAsync(session, ct);
+            await Task.WhenAll(routesTask, neighTask);
+            if (reqId != _routesReqId || ct.IsCancellationRequested) return;
+
+            ModuleResult<IReadOnlyList<NetworkRouteInfo>> rRes = routesTask.Result;
+            ModuleResult<IReadOnlyList<NetworkNeighborInfo>> nRes = neighTask.Result;
+
+            _routes = rRes.Succeeded && rRes.Value is not null ? rRes.Value : [];
+            _neighbors = nRes.Succeeded && nRes.Value is not null ? nRes.Value : [];
+
+            if (!rRes.Succeeded)
+            {
+                _routesError = rRes.ErrorMessage;
+                _routesErrorCode = rRes.ErrorCode;
+            }
+            else if (!nRes.Succeeded)
+            {
+                _routesError = nRes.ErrorMessage;
+                _routesErrorCode = nRes.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            if (reqId == _routesReqId) _routesError = ex.Message;
+        }
+        finally
+        {
+            if (reqId == _routesReqId)
+            {
+                _routesLoading = false;
+                if (!_disposeCts.IsCancellationRequested) _ = InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private List<NetworkRouteInfo> GetFilteredRoutes()
+    {
+        if (_routes is null) return [];
+        return _routeFamilyFilter switch
+        {
+            "ipv4" => _routes.Where(r => !r.IsIpv6).ToList(),
+            "ipv6" => _routes.Where(r => r.IsIpv6).ToList(),
+            _ => _routes.ToList()
+        };
+    }
+
+    private List<NetworkNeighborInfo> GetFilteredNeighbors()
+    {
+        if (_neighbors is null) return [];
+        if (string.IsNullOrWhiteSpace(_neighborsSearch)) return _neighbors.ToList();
+        string q = _neighborsSearch.Trim();
+        return _neighbors
+            .Where(n => n.IpAddress.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                        n.InterfaceName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                        (n.MacAddress?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false))
+            .ToList();
+    }
+
+    private async Task OpenAddStaticRouteDialogAsync()
+    {
+        await EnsureInterfacesLoadedAsync();
+        IReadOnlyList<NetworkInterfaceInfo> manageable = (_interfaces ?? []).Where(i => i.CanManage).ToArray();
+        var parameters = new DialogParameters<AddStaticRouteDialog>
+        {
+            { x => x.Interfaces, manageable }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<AddStaticRouteDialog>("Добавить статический маршрут", parameters, options);
+        if (await dialog.Result is { Canceled: false, Data: true })
+        {
+            Snackbar.Add("Маршрут добавлен. Подтвердите изменения в баннере.", Severity.Warning);
+            await LoadRoutesAndNeighborsAsync();
+        }
+    }
+
+    private async Task DeleteStaticRouteAsync(NetworkRouteInfo route)
+    {
+        if (string.IsNullOrWhiteSpace(route.InterfaceName)) return;
+        if (!await ConfirmDangerAsync("Удаление маршрута", $"Удалить постоянный маршрут {route.Destination} через {route.Gateway ?? "—"} ({route.InterfaceName})?"))
+        {
+            return;
+        }
+
+        var req = new NetworkRouteDeleteRequest(route.InterfaceName, route.Destination, route.Gateway, route.Metric);
+        await RunProtectedDeleteAsync(
+            $"Удаление маршрута {route.Destination}",
+            route.InterfaceName,
+            (s, ct) => NetworkService.RemoveStaticRouteAsync(req, s, ct));
+    }
+
+    private async Task FlushNeighborsAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await NetworkService.FlushNeighborsAsync(null, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось очистить кэш соседей.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Кэш соседей ARP/NDP очищен", Severity.Success);
+            await LoadRoutesAndNeighborsAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    // ---------- Tab 3: Hostname & DNS / Hosts ----------
+
+    private async Task LoadHostnameAndHostsAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _disposeCts.IsCancellationRequested) return;
+
+        long reqId = ++_dnsReqId;
+        CancellationToken ct = ResetCts(ref _dnsCts);
+        _dnsLoading = true;
+        _dnsError = null;
+        _dnsErrorCode = null;
+        try
+        {
+            Task<ModuleResult<NetworkHostnameDnsInfo>> hostTask = NetworkService.GetHostnameAndDnsAsync(session, ct);
+            Task<ModuleResult<IReadOnlyList<HostEntryRecord>>> hostsTask = NetworkService.GetHostsEntriesAsync(session, ct);
+            await Task.WhenAll(hostTask, hostsTask);
+            if (reqId != _dnsReqId || ct.IsCancellationRequested) return;
+
+            ModuleResult<NetworkHostnameDnsInfo> hRes = hostTask.Result;
+            ModuleResult<IReadOnlyList<HostEntryRecord>> entriesRes = hostsTask.Result;
+
+            if (hRes.Succeeded && hRes.Value is not null)
+            {
+                _hostnameDns = hRes.Value;
+                _editHostname = hRes.Value.StaticHostname;
+            }
+            else
+            {
+                _dnsError = hRes.ErrorMessage;
+                _dnsErrorCode = hRes.ErrorCode;
+            }
+
+            if (entriesRes.Succeeded && entriesRes.Value is not null)
+            {
+                _hostsEntries = entriesRes.Value;
+            }
+            else if (_dnsError is null)
+            {
+                _dnsError = entriesRes.ErrorMessage;
+                _dnsErrorCode = entriesRes.ErrorCode;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested || _disposeCts.IsCancellationRequested) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            if (reqId == _dnsReqId) _dnsError = ex.Message;
+        }
+        finally
+        {
+            if (reqId == _dnsReqId)
+            {
+                _dnsLoading = false;
+                if (!_disposeCts.IsCancellationRequested) _ = InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private async Task SaveHostnameAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await NetworkService.SetHostnameAsync(_editHostname.Trim(), session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить имя хоста.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Имя хоста обновлено", Severity.Success);
+            await LoadHostnameAndHostsAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task OpenHostRecordDialogAsync(HostEntryRecord? existing)
+    {
+        var parameters = new DialogParameters<HostRecordDialog>
+        {
+            { x => x.ExistingEntry, existing }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        string title = existing is null ? "Добавить запись /etc/hosts" : $"Изменить запись (строка {existing.LineNumber})";
+        IDialogReference dialog = await DialogService.ShowAsync<HostRecordDialog>(title, parameters, options);
+        if (await dialog.Result is { Canceled: false, Data: true })
+        {
+            Snackbar.Add("Файл /etc/hosts обновлён", Severity.Success);
+            await LoadHostnameAndHostsAsync();
+        }
+    }
+
+    private async Task ToggleHostEntryEnabledAsync(HostEntryRecord entry, bool enabled)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult<IReadOnlyList<HostEntryRecord>> res = await NetworkService
+                .SetHostEntryEnabledAsync(entry.LineNumber, enabled, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось обновить запись /etc/hosts.", Severity.Error);
+                return;
+            }
+
+            if (res.Value is not null) _hostsEntries = res.Value;
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task DeleteHostEntryAsync(HostEntryRecord entry)
+    {
+        if (!await ConfirmDangerAsync("Удаление записи /etc/hosts", $"Удалить запись {entry.IpAddress} ({string.Join(", ", entry.Hostnames)})?"))
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult<IReadOnlyList<HostEntryRecord>> res = await NetworkService
+                .RemoveHostEntryAsync(entry.LineNumber, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось удалить запись /etc/hosts.", Severity.Error);
+                return;
+            }
+
+            if (res.Value is not null) _hostsEntries = res.Value;
+            Snackbar.Add("Запись /etc/hosts удалена", Severity.Success);
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    // ---------- Tab 4: Diagnostics ----------
+
+    private async Task RunPingAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        bool? forceIpv6 = _diagIpFamily switch
+        {
+            "ipv6" => true,
+            "ipv4" => false,
+            _ => null
+        };
+
+        await RunStreamingDiagnosticAsync((onChunk, ct) =>
+            DiagnosticService.PingAsync(
+                new PingRequest(_diagTarget.Trim(), _pingCount, TimeoutSeconds: 2, ForceIpv6: forceIpv6),
+                session,
+                onChunk,
+                ct));
+    }
+
+    private async Task RunTracerouteAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        bool? forceIpv6 = _diagIpFamily switch
+        {
+            "ipv6" => true,
+            "ipv4" => false,
+            _ => null
+        };
+
+        await RunStreamingDiagnosticAsync((onChunk, ct) =>
+            DiagnosticService.TracerouteAsync(
+                new TracerouteRequest(_diagTarget.Trim(), _tracerouteMaxHops, WaitSeconds: 2, ResolveHostnames: false, ForceIpv6: forceIpv6),
+                session,
+                onChunk,
+                ct));
+    }
+
+    private async Task RunStreamingDiagnosticAsync(
+        Func<Action<DiagnosticStreamChunk>, CancellationToken, Task<ModuleResult<DiagnosticCommandSummary>>> execute)
+    {
+        CancellationToken ct = ResetCts(ref _streamCts);
+        _streamRunning = true;
+        _streamOutput = string.Empty;
+        _streamSummary = null;
+        _streamError = null;
+        _streamErrorCode = null;
+        var buffer = new System.Text.StringBuilder();
+        var bufferLock = new object();
+
+        try
+        {
+            ModuleResult<DiagnosticCommandSummary> res = await execute(chunk =>
+            {
+                lock (bufferLock)
+                {
+                    buffer.Append(chunk.Text);
+                    _streamOutput = buffer.ToString();
+                }
+
+                _ = InvokeAsync(() =>
+                {
+                    if (!_disposeCts.IsCancellationRequested) StateHasChanged();
+                });
+            }, ct);
+
+            if (!res.Succeeded)
+            {
+                _streamError = res.ErrorMessage ?? "Ошибка запуска диагностики.";
+                _streamErrorCode = res.ErrorCode;
+            }
+            else
+            {
+                _streamSummary = res.Value;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _streamOutput += "\n[Остановлено пользователем]";
+        }
+        catch (Exception ex)
+        {
+            _streamError = ex.Message;
+        }
+        finally
+        {
+            _streamRunning = false;
+            if (!_disposeCts.IsCancellationRequested) _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void CancelStreamingDiag()
+    {
+        _streamCts?.Cancel();
+    }
+
+    private async Task RunDnsLookupAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _dnsLookupBusy = true;
+        _dnsLookupError = null;
+        _dnsLookupErrorCode = null;
+        _dnsLookupResult = null;
+        try
+        {
+            string? server = string.IsNullOrWhiteSpace(_dnsServer) ? null : _dnsServer.Trim();
+            ModuleResult<DnsLookupResult> res = await DiagnosticService.DnsLookupAsync(
+                new DnsLookupRequest(_dnsQuery.Trim(), _dnsRecordType, server),
+                session,
+                _disposeCts.Token);
+
+            if (!res.Succeeded || res.Value is null)
+            {
+                _dnsLookupError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _dnsLookupErrorCode = res.ErrorCode;
+                return;
+            }
+
+            _dnsLookupResult = res.Value;
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            _dnsLookupError = ex.Message;
+        }
+        finally
+        {
+            _dnsLookupBusy = false;
+        }
+    }
+
+    private async Task RunTcpCheckAsync()
+    {
+        _tcpCheckBusy = true;
+        _tcpCheckError = null;
+        _tcpCheckErrorCode = null;
+        _tcpCheckResult = null;
+        try
+        {
+            ModuleResult<TcpCheckResult> res = await DiagnosticService.CheckTcpPortAsync(
+                new TcpCheckRequest(_tcpHost.Trim(), _tcpPort, _tcpTimeoutMs),
+                _disposeCts.Token);
+
+            if (!res.Succeeded || res.Value is null)
+            {
+                _tcpCheckError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _tcpCheckErrorCode = res.ErrorCode;
+                return;
+            }
+
+            _tcpCheckResult = res.Value;
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            _tcpCheckError = ex.Message;
+        }
+        finally
+        {
+            _tcpCheckBusy = false;
+        }
+    }
+
+    // ---------- Shared Helpers ----------
+
+    private async Task<bool> ConfirmDangerAsync(string title, string message)
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, message },
+            { x => x.ButtonText, "Удалить" },
+            { x => x.Color, Color.Error }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>(title, parameters, options);
+        return await dialog.Result is { Canceled: false };
+    }
+
+    public void Dispose()
+    {
+        ChangeCoordinator.StateChanged -= OnCoordinatorStateChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+        DisposeCts(ref _backendCts);
+        DisposeCts(ref _adaptersCts);
+        DisposeCts(ref _topologyCts);
+        DisposeCts(ref _routesCts);
+        DisposeCts(ref _dnsCts);
+        DisposeCts(ref _streamCts);
+    }
+
+    private static void DisposeCts(ref CancellationTokenSource? ctsField)
+    {
+        ctsField?.Cancel();
+        ctsField?.Dispose();
+        ctsField = null;
+    }
+}

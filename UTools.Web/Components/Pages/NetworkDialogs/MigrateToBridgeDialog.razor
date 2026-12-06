@@ -1,0 +1,202 @@
+@implements IDisposable
+@inject INetworkManagementService NetworkService
+@inject INetworkChangeCoordinator ChangeCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                Атомарная миграция перенесёт IPv4/IPv6-адреса, шлюз, DNS и маршруты исходного интерфейса на новый мост
+                и подключит исходный порт внутрь моста. Операция защищена 60-секундным автооткатом.
+            </MudAlert>
+
+            <MudSelect T="string"
+                       @bind-Value="_sourceInterface"
+                       Label="Исходный интерфейс (L3 -> Bridge)"
+                       Required="true"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (NetworkInterfaceInfo iface in CandidateInterfaces)
+                {
+                    <MudSelectItem T="string" Value="@iface.Name">
+                        @iface.Name (@string.Join(", ", iface.Addresses.Select(a => a.Cidr)))
+                    </MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudTextField T="string"
+                          @bind-Value="_bridgeName"
+                          Label="Имя нового моста"
+                          Placeholder="br0"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudSelect T="string"
+                       Label="Дополнительные порты моста (необязательно)"
+                       MultiSelection="true"
+                       @bind-SelectedValues="_additionalMembers"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (NetworkInterfaceInfo iface in CandidateInterfaces.Where(i => !string.Equals(i.Name, _sourceInterface, StringComparison.Ordinal)))
+                {
+                    <MudSelectItem T="string" Value="@iface.Name">@iface.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudSwitch T="bool"
+                               @bind-Value="_enableStp"
+                               Label="Включить STP"
+                               Color="Color.Primary"
+                               Disabled="_busy" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudNumericField T="int?"
+                                     @bind-Value="_forwardDelaySeconds"
+                                     Label="Forward Delay (сек)"
+                                     Min="2"
+                                     Max="30"
+                                     Clearable="true"
+                                     Variant="Variant.Outlined"
+                                     Margin="Margin.Dense"
+                                     Disabled="@(_busy || !_enableStp)" />
+                </MudItem>
+            </MudGrid>
+
+            <MudSwitch T="bool"
+                       @bind-Value="_preserveMac"
+                       Label="Сохранить MAC-адрес исходного интерфейса на мосту (рекомендуется для DHCP)"
+                       Color="Color.Primary"
+                       Disabled="_busy" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось выполнить миграцию в мост" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_sourceInterface) || string.IsNullOrWhiteSpace(_bridgeName))">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Миграция…</span>
+            }
+            else
+            {
+                <span>Мигрировать в мост</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _sourceInterface = string.Empty;
+    private string _bridgeName = "br0";
+    private IReadOnlyCollection<string> _additionalMembers = Array.Empty<string>();
+    private bool _enableStp;
+    private int? _forwardDelaySeconds;
+    private bool _preserveMac = true;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public IReadOnlyList<NetworkInterfaceInfo> CandidateInterfaces { get; set; } = [];
+
+    [Parameter]
+    public string? PreselectedSourceInterface { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (!string.IsNullOrWhiteSpace(PreselectedSourceInterface))
+        {
+            _sourceInterface = PreselectedSourceInterface;
+        }
+        else if (CandidateInterfaces.Count > 0)
+        {
+            _sourceInterface = CandidateInterfaces[0].Name;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            string src = _sourceInterface.Trim();
+            string bridge = _bridgeName.Trim();
+            string[] extra = _additionalMembers
+                .Where(m => !string.Equals(m, src, StringComparison.Ordinal))
+                .ToArray();
+
+            var req = new NetworkMigrateToBridgeRequest(
+                SourceInterface: src,
+                BridgeName: bridge,
+                EnableStp: _enableStp,
+                ForwardDelaySeconds: _enableStp ? _forwardDelaySeconds : null,
+                AdditionalMemberInterfaces: extra,
+                PreserveMacAddress: _preserveMac);
+
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
+                $"Миграция {src} в мост {bridge}",
+                bridge,
+                (s, ct) => NetworkService.MigrateAdapterToBridgeAsync(req, s, ct),
+                session,
+                ct: _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

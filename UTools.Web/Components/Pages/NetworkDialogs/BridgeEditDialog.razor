@@ -1,0 +1,223 @@
+@implements IDisposable
+@inject INetworkManagementService NetworkService
+@inject INetworkChangeCoordinator ChangeCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudTextField T="string"
+                          @bind-Value="_bridgeName"
+                          Label="Имя моста (Bridge)"
+                          Placeholder="br0"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          AutoFocus="true"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudSelect T="string"
+                       Label="Порты-участники (необязательно)"
+                       MultiSelection="true"
+                       @bind-SelectedValues="_selectedMembers"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (NetworkInterfaceInfo iface in CandidateInterfaces)
+                {
+                    <MudSelectItem T="string" Value="@iface.Name">
+                        @iface.Name (@UiText.InterfaceKindName(iface.Kind))
+                    </MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudSwitch T="bool"
+                               @bind-Value="_enableStp"
+                               Label="Включить STP (Spanning Tree)"
+                               Color="Color.Primary"
+                               Disabled="_busy" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudNumericField T="int?"
+                                     @bind-Value="_forwardDelaySeconds"
+                                     Label="Forward Delay (сек)"
+                                     Min="2"
+                                     Max="30"
+                                     Clearable="true"
+                                     Variant="Variant.Outlined"
+                                     Margin="Margin.Dense"
+                                     Disabled="@(_busy || !_enableStp)" />
+                </MudItem>
+            </MudGrid>
+
+            <MudSelect T="Ipv4Method"
+                       @bind-Value="_ipv4Method"
+                       Label="Настройка IPv4"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (Ipv4Method m in UiText.Ipv4MethodOrder)
+                {
+                    <MudSelectItem T="Ipv4Method" Value="m">@UiText.Ipv4MethodName(m)</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_ipv4Method == Ipv4Method.Manual)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_ipv4AddressesText"
+                              Label="IPv4-адреса с префиксом (через запятую)"
+                              Placeholder="192.168.10.1/24"
+                              Required="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+
+                <MudTextField T="string"
+                              @bind-Value="_ipv4Gateway"
+                              Label="Шлюз IPv4 (необязательно)"
+                              Placeholder="192.168.10.254"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            <MudTextField T="string"
+                          @bind-Value="_dnsServersText"
+                          Label="DNS-серверы (необязательно)"
+                          Placeholder="1.1.1.1, 8.8.8.8"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudNumericField T="int?"
+                             @bind-Value="_mtu"
+                             Label="MTU (необязательно)"
+                             Min="68"
+                             Max="65535"
+                             Clearable="true"
+                             Variant="Variant.Outlined"
+                             Margin="Margin.Dense"
+                             Disabled="_busy" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось создать мост" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_bridgeName))">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Создание…</span>
+            }
+            else
+            {
+                <span>Создать мост</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _bridgeName = "br0";
+    private IReadOnlyCollection<string> _selectedMembers = Array.Empty<string>();
+    private bool _enableStp;
+    private int? _forwardDelaySeconds;
+    private Ipv4Method _ipv4Method = Ipv4Method.Auto;
+    private string _ipv4AddressesText = string.Empty;
+    private string? _ipv4Gateway;
+    private string _dnsServersText = string.Empty;
+    private int? _mtu;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public IReadOnlyList<NetworkInterfaceInfo> CandidateInterfaces { get; set; } = [];
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            string name = _bridgeName.Trim();
+            var req = new NetworkBridgeCreateRequest(
+                BridgeName: name,
+                MemberInterfaces: _selectedMembers.ToArray(),
+                EnableStp: _enableStp,
+                ForwardDelaySeconds: _enableStp ? _forwardDelaySeconds : null,
+                Ipv4Method: _ipv4Method,
+                StaticIpv4Addresses: _ipv4Method == Ipv4Method.Manual ? SplitTokens(_ipv4AddressesText) : null,
+                Ipv4Gateway: _ipv4Method == Ipv4Method.Manual && !string.IsNullOrWhiteSpace(_ipv4Gateway) ? _ipv4Gateway.Trim() : null,
+                DnsServers: SplitTokens(_dnsServersText),
+                Mtu: _mtu);
+
+            ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
+                $"Создание моста {name}",
+                name,
+                (s, ct) => NetworkService.CreateBridgeAsync(req, s, ct),
+                session,
+                ct: _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string[] SplitTokens(string? raw) =>
+        string.IsNullOrWhiteSpace(raw)
+            ? []
+            : raw.Split([',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

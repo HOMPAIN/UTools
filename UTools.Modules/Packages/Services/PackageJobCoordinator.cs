@@ -256,10 +256,9 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
             switch (request.Kind)
             {
                 case PackageJobKind.UpdateLists:
-                    finalResult = await ExecuteStreamingCommandAsync(
+                    finalResult = await ExecuteStreamingAptGetWithStatusFdAsync(
                         job,
-                        "apt-get",
-                        ["-q", "-y", "-o", "APT::Status-Fd=1", "update"],
+                        ["-q", "-y", "-o", "APT::Status-Fd=3", "update"],
                         CommandPrivilegeMode.RequireSudo,
                         NonInteractiveAptEnvironment,
                         clonedSession,
@@ -291,9 +290,8 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
                     break;
 
                 case PackageJobKind.InstallDebFile:
-                    finalResult = await ExecuteStreamingCommandAsync(
+                    finalResult = await ExecuteStreamingAptGetWithStatusFdAsync(
                         job,
-                        "apt-get",
                         BuildStandardAptGetArgs(["install", "--"], [request.LocalDebFilePath!]),
                         CommandPrivilegeMode.RequireSudo,
                         NonInteractiveAptEnvironment,
@@ -302,9 +300,8 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
                     break;
 
                 case PackageJobKind.RemovePackages:
-                    finalResult = await ExecuteStreamingCommandAsync(
+                    finalResult = await ExecuteStreamingAptGetWithStatusFdAsync(
                         job,
-                        "apt-get",
                         BuildStandardAptGetArgs([request.Purge ? "purge" : "remove", "--"], validatedPackages),
                         CommandPrivilegeMode.RequireSudo,
                         NonInteractiveAptEnvironment,
@@ -314,9 +311,8 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
 
                 case PackageJobKind.Autoremove:
                     string[] autoremoveCmd = request.Purge ? ["autoremove", "--purge"] : ["autoremove"];
-                    finalResult = await ExecuteStreamingCommandAsync(
+                    finalResult = await ExecuteStreamingAptGetWithStatusFdAsync(
                         job,
-                        "apt-get",
                         BuildStandardAptGetArgs(autoremoveCmd),
                         CommandPrivilegeMode.RequireSudo,
                         NonInteractiveAptEnvironment,
@@ -470,10 +466,9 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
         }
 
         AppendSystemLog(job, "Шаг 2/2: выполнение apt-get -f install...");
-        return await ExecuteStreamingCommandAsync(
+        return await ExecuteStreamingAptGetWithStatusFdAsync(
             job,
-            "apt-get",
-            ["-q", "-o", "Dpkg::Use-Pty=0", "-y", "-f", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=1", "install"],
+            ["-q", "-o", "Dpkg::Use-Pty=0", "-y", "-f", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "-o", "APT::Status-Fd=3", "install"],
             CommandPrivilegeMode.RequireSudo,
             NonInteractiveAptEnvironment,
             clonedSession,
@@ -486,9 +481,8 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
         UserExecutionSession clonedSession,
         CancellationToken ct)
     {
-        CommandResult result = await ExecuteStreamingCommandAsync(
+        CommandResult result = await ExecuteStreamingAptGetWithStatusFdAsync(
             job,
-            "apt-get",
             commandArgs,
             CommandPrivilegeMode.RequireSudo,
             NonInteractiveAptEnvironment,
@@ -503,10 +497,9 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
 
         AppendSystemLog(job, "Локальные списки пакетов устарели (404 Not Found на зеркале). Обновляю индексы (apt-get update) и повторяю операцию...");
 
-        CommandResult updateResult = await ExecuteStreamingCommandAsync(
+        CommandResult updateResult = await ExecuteStreamingAptGetWithStatusFdAsync(
             job,
-            "apt-get",
-            ["-q", "-y", "-o", "APT::Status-Fd=1", "update"],
+            ["-q", "-y", "-o", "APT::Status-Fd=3", "update"],
             CommandPrivilegeMode.RequireSudo,
             NonInteractiveAptEnvironment,
             clonedSession,
@@ -519,9 +512,8 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
         }
 
         AppendSystemLog(job, "Индексы пакетов обновлены. Повторяю операцию...");
-        return await ExecuteStreamingCommandAsync(
+        return await ExecuteStreamingAptGetWithStatusFdAsync(
             job,
-            "apt-get",
             commandArgs,
             CommandPrivilegeMode.RequireSudo,
             NonInteractiveAptEnvironment,
@@ -561,6 +553,36 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
                text.Contains("maybe run apt update", StringComparison.OrdinalIgnoreCase) ||
                text.Contains("404  Not Found", StringComparison.OrdinalIgnoreCase) ||
                text.Contains("404 Not Found", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Task<CommandResult> ExecuteStreamingAptGetWithStatusFdAsync(
+        ActiveJobState job,
+        IReadOnlyList<string> aptGetArguments,
+        CommandPrivilegeMode privilegeMode,
+        IReadOnlyDictionary<string, string>? environment,
+        UserExecutionSession session,
+        CancellationToken ct)
+    {
+        // APT marks APT::Status-Fd as FD_CLOEXEC / closes it when spawning dpkg.
+        // Using Status-Fd=1 with Dpkg::Use-Pty=0 leaves dpkg and maintainer scripts with a closed stdout (EBADF).
+        // Duplicate stdout onto fd 3 inside the elevated process (after sudo closes fds >= 3) and pass APT::Status-Fd=3.
+        var shArgs = new List<string>(aptGetArguments.Count + 4)
+        {
+            "-c",
+            "exec \"$@\" 3>&1",
+            "_",
+            "apt-get"
+        };
+        shArgs.AddRange(aptGetArguments);
+
+        return ExecuteStreamingCommandAsync(
+            job,
+            "/bin/sh",
+            shArgs,
+            privilegeMode,
+            environment,
+            session,
+            ct);
     }
 
     private Task<CommandResult> ExecuteStreamingCommandAsync(
@@ -1180,7 +1202,7 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
             "-o",
             "Dpkg::Options::=--force-confold",
             "-o",
-            "APT::Status-Fd=1"
+            "APT::Status-Fd=3"
         };
         args.AddRange(commandTokens);
         args.AddRange(trailingArgs);

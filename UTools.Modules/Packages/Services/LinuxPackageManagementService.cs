@@ -37,7 +37,11 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
         var rebootFlagTask = GetPathExistsSafeAsync("/var/run/reboot-required", session, ct);
         var rebootPkgsTask = ReadTextFileSafeAsync("/var/run/reboot-required.pkgs", session, ct);
         var psTask = RunReadCommandAsync("ps", ["-eo", "pid=,comm=,args="], session, ct);
-        var auditTask = RunReadCommandAsync("dpkg", ["--audit"], session, ct);
+        var auditTask = RunReadCommandAsync(
+            "dpkg-query",
+            ["-W", "-f=${Package}\\t${db:Status-Abbrev}\\t${Status}\\n"],
+            session,
+            ct);
         var timestampTask = ReadLastUpdateListTimestampAsync(session, ct);
         var upgradableTask = GetUpgradablePackagesAsync(UpgradableFilter.All, session, ct);
         var heldTask = RunReadCommandAsync("apt-mark", ["showhold"], session, ct);
@@ -63,11 +67,43 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
             : null;
 
         CommandResult auditResult = await auditTask.ConfigureAwait(false);
-        string auditText = $"{auditResult.StdOut}\n{auditResult.StdErr}".Trim();
-        bool needsRepair = !auditResult.IsSuccess || !string.IsNullOrWhiteSpace(auditText);
-        string? brokenReason = needsRepair && !string.IsNullOrWhiteSpace(auditText)
-            ? auditText
-            : (needsRepair ? "dpkg --audit сообщил о незавершённом состоянии пакетов." : null);
+        bool needsRepair = false;
+        string? brokenReason = null;
+
+        if (!auditResult.IsSuccess)
+        {
+            needsRepair = true;
+            brokenReason = !string.IsNullOrWhiteSpace(auditResult.StdErr)
+                ? auditResult.StdErr.Trim()
+                : "dpkg-query сообщил об ошибке чтения базы пакетов.";
+        }
+        else
+        {
+            var brokenPackages = new List<string>();
+            foreach (string rawLine in auditResult.StdOut.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] parts = rawLine.Split('\t', 3);
+                if (parts.Length < 2)
+                {
+                    continue;
+                }
+
+                string pkgName = parts[0].Trim();
+                string abbrev = parts[1];
+                string statusText = parts.Length >= 3 ? parts[2].Trim() : string.Empty;
+
+                if (AptParsers.ParseDpkgStatusAbbrev(abbrev, out _) == PackageInstallState.HalfConfigured)
+                {
+                    brokenPackages.Add(string.IsNullOrWhiteSpace(statusText) ? pkgName : $"{pkgName} ({statusText})");
+                }
+            }
+
+            if (brokenPackages.Count > 0)
+            {
+                needsRepair = true;
+                brokenReason = $"Незавершённая установка/настройка пакетов ({brokenPackages.Count}): {string.Join(", ", brokenPackages.Take(12))}{(brokenPackages.Count > 12 ? ", …" : string.Empty)}";
+            }
+        }
 
         DateTimeOffset? lastUpdateListAt = await timestampTask.ConfigureAwait(false);
 

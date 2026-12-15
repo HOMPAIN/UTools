@@ -1,3 +1,7 @@
+html {
+    scrollbar-gutter: stable;
+}
+
 h1:focus {
     outline: none;
 }
@@ -86,32 +90,84 @@ h1:focus {
 
 /* ---------- Disk Management ---------- */
 
-.utools-disks-sidebar {
-    background-color: var(--mud-palette-background-gray);
-    background-image: linear-gradient(180deg, rgba(25, 118, 210, 0.08) 0%, rgba(25, 118, 210, 0.03) 100%);
+.utools-disks-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+    width: 100%;
+}
+
+@media (min-width: 960px) {
+    .utools-disks-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    }
+}
+
+.utools-disk-list {
+    display: flex;
+    flex-direction: column;
     border: 1px solid var(--mud-palette-lines-default);
-    border-radius: 10px;
-    padding: 0.85rem;
-    height: 100%;
+    border-radius: var(--mud-default-borderradius, 4px);
+    overflow: hidden;
+    background-color: var(--mud-palette-background-gray);
 }
 
 .utools-disk-card {
-    border: 1px solid var(--mud-palette-lines-default);
-    border-radius: 8px;
-    padding: 0.75rem;
+    padding: 0.75rem 0.85rem;
     cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
-    background-color: var(--mud-palette-surface);
+    transition: background-color 0.15s ease, box-shadow 0.15s ease;
+    background-color: var(--mud-palette-background-gray);
+    border-bottom: 1px solid var(--mud-palette-lines-default);
 }
 
-.utools-disk-card:hover {
-    background-color: var(--mud-palette-action-default-hover);
+.utools-disk-card-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.utools-disk-card-title {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.utools-disk-card-size {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.utools-disk-card-path {
+    display: block;
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.utools-disk-card:first-child {
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+}
+
+.utools-disk-card:last-child {
+    border-bottom: none;
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
+}
+
+.utools-disk-card:not(.utools-disk-card-selected):hover {
+    background-image: linear-gradient(var(--mud-palette-action-default-hover), var(--mud-palette-action-default-hover));
 }
 
 .utools-disk-card-selected {
-    border-color: var(--mud-palette-primary);
-    box-shadow: inset 0 0 0 1px var(--mud-palette-primary);
-    background-color: rgba(89, 74, 226, 0.08);
+    background-color: var(--mud-palette-surface);
+    background-image: linear-gradient(rgba(89, 74, 226, 0.08), rgba(89, 74, 226, 0.08));
+    box-shadow: inset 3px 0 0 0 var(--mud-palette-primary), inset 0 0 0 1px var(--mud-palette-primary);
 }
 
 .utools-partbar {

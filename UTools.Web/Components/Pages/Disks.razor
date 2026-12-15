@@ -91,71 +91,70 @@
         }
         else
         {
-            <MudGrid Spacing="3">
+            <div class="utools-disks-layout">
                 @* Left column: disk cards *@
-                <MudItem xs="12" md="4">
-                    <div class="utools-disks-sidebar">
-                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="px-1 mb-2 d-block">
-                            <b>ФИЗИЧЕСКИЕ НАКОПИТЕЛИ (@_disks.Count)</b>
-                        </MudText>
-                        <MudStack Spacing="2">
-                            @foreach (DiskSummaryDto disk in _disks)
-                            {
-                                bool isSelected = string.Equals(disk.DevicePath, selectedDisk?.DevicePath, StringComparison.Ordinal);
-                                string cardClass = isSelected ? "utools-disk-card utools-disk-card-selected" : "utools-disk-card";
+                <div class="utools-disk-list">
+                    @foreach (DiskSummaryDto disk in _disks)
+                    {
+                        bool isSelected = string.Equals(disk.DevicePath, selectedDisk?.DevicePath, StringComparison.Ordinal);
+                        string cardClass = isSelected ? "utools-disk-card utools-disk-card-selected" : "utools-disk-card";
 
-                                <div class="@cardClass" @onclick="@(() => SelectDisk(disk))">
-                                    <MudStack Spacing="1">
-                                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                            <MudIcon Icon="@UiText.DiskMediaKindIcon(disk.MediaKind)"
-                                                     Color="@(isSelected ? Color.Primary : Color.Default)" />
-                                            <div style="min-width: 0; flex: 1;">
-                                                <MudText Typo="Typo.subtitle2" Style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                                                    <b>@disk.DisplayName</b>
-                                                </MudText>
-                                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
-                                                    @disk.DevicePath
-                                                </MudText>
-                                            </div>
-                                            <MudText Typo="Typo.body2"><b>@UiText.FormatBytes(disk.SizeBytes)</b></MudText>
-                                        </MudStack>
-
-                                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
-                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
-                                                @UiText.DiskBusKindName(disk.BusKind)
-                                            </MudChip>
-                                            <MudChip T="string"
-                                                     Size="Size.Small"
-                                                     Variant="Variant.Outlined"
-                                                     Color="@UiText.DiskTemperatureColor(disk.TemperatureCelsius)">
-                                                @(disk.TemperatureCelsius is { } temp ? $"{temp} °C" : "Н/Д")
-                                            </MudChip>
-                                            <MudTooltip Text="@(disk.HealthReason ?? UiText.DiskHealthStateName(disk.HealthState))" Arrow="true">
-                                                <MudChip T="string"
-                                                         Size="Size.Small"
-                                                         Color="@UiText.DiskHealthStateColor(disk.HealthState)"
-                                                         Icon="@UiText.DiskHealthStateIcon(disk.HealthState)">
-                                                    @UiText.DiskHealthStateName(disk.HealthState)
-                                                </MudChip>
-                                            </MudTooltip>
-                                            @if (disk.IsSystemProtected)
-                                            {
-                                                <MudTooltip Text="@(disk.ProtectionReason ?? "Системный диск защищён")" Arrow="true">
-                                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">
-                                                        Защищён
-                                                    </MudChip>
-                                                </MudTooltip>
-                                            }
-                                        </MudStack>
-                                    </MudStack>
+                        <div class="@cardClass" @onclick="@(() => SelectDisk(disk))">
+                            <MudStack Spacing="1">
+                                <div>
+                                    <div class="utools-disk-card-header">
+                                        <MudIcon Icon="@UiText.DiskMediaKindIcon(disk.MediaKind)"
+                                                 Color="@(isSelected ? Color.Primary : Color.Default)"
+                                                 Class="flex-shrink-0" />
+                                        <MudText Typo="Typo.subtitle2" Class="utools-disk-card-title">
+                                            <b>@disk.DisplayName</b>
+                                        </MudText>
+                                        <MudText Typo="Typo.body2" Class="utools-disk-card-size">
+                                            <b>@UiText.FormatBytes(disk.SizeBytes)</b>
+                                        </MudText>
+                                    </div>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-disk-card-path">
+                                        @disk.DevicePath
+                                    </MudText>
                                 </div>
-                            }
-                        </MudStack>
-                    </div>
-                </MudItem>
+
+                                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                        @UiText.DiskBusKindName(disk.BusKind)
+                                    </MudChip>
+                                    @if (disk.TemperatureCelsius is { } temp)
+                                    {
+                                        <MudChip T="string"
+                                                 Size="Size.Small"
+                                                 Variant="Variant.Outlined"
+                                                 Color="@UiText.DiskTemperatureColor(temp)">
+                                            @($"{temp} °C")
+                                        </MudChip>
+                                    }
+                                    <MudTooltip Text="@(disk.HealthReason ?? UiText.DiskHealthStateName(disk.HealthState))" Arrow="true">
+                                        <MudChip T="string"
+                                                 Size="Size.Small"
+                                                 Color="@UiText.DiskHealthStateColor(disk.HealthState)"
+                                                 Icon="@UiText.DiskHealthStateIcon(disk.HealthState)">
+                                            @UiText.DiskHealthStateName(disk.HealthState)
+                                        </MudChip>
+                                    </MudTooltip>
+                                    @if (disk.IsSystemProtected)
+                                    {
+                                        <MudTooltip Text="@(disk.ProtectionReason ?? "Системный диск защищён")" Arrow="true">
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">
+                                                Защищён
+                                            </MudChip>
+                                        </MudTooltip>
+                                    }
+                                </MudStack>
+                            </MudStack>
+                        </div>
+                    }
+                </div>
 
                 @* Right panel: selected disk details + partition bar + segment actions *@
-                <MudItem xs="12" md="8">
+                <div>
                     @if (selectedDisk is null)
                     {
                         <MudPaper Outlined="true" Class="pa-4">
@@ -576,8 +575,8 @@
                             }
                         </MudStack>
                     }
-                </MudItem>
-            </MudGrid>
+                </div>
+            </div>
         }
     </MudTabPanel>
 

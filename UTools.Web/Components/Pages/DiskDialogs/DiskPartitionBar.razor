@@ -1,0 +1,145 @@
+@using System.Globalization
+
+<div class="utools-partbar">
+    @if (Disk.Segments.Count == 0)
+    {
+        <div class="utools-partbar-seg utools-partbar-unalloc" style="width: 100%; flex: 1 1 100%;">
+            <MudText Typo="Typo.caption">Разметка отсутствует</MudText>
+            <MudText Typo="Typo.caption">@UiText.FormatBytes(Disk.SizeBytes)</MudText>
+        </div>
+    }
+    else
+    {
+        @foreach (DiskLayoutSegmentDto seg in Disk.Segments)
+        {
+            bool isSelected = string.Equals(SelectedSegmentId, seg.SegmentId, StringComparison.Ordinal);
+            string widthPct = Math.Max(2.0, seg.DisplayWidthPercent).ToString("0.###", CultureInfo.InvariantCulture);
+
+            if (seg.Kind == DiskSegmentKind.Partition && seg.Partition is { } part)
+            {
+                string fsClass = GetFilesystemTintClass(part);
+                string selectedClass = isSelected ? "utools-partbar-seg-selected" : string.Empty;
+                string title = !string.IsNullOrWhiteSpace(part.Label) ? part.Label : part.Name;
+                string fsBadge = !string.IsNullOrWhiteSpace(part.Filesystem)
+                    ? part.Filesystem
+                    : (part.Role == DiskPartitionRole.ExtendedContainer ? "Extended" : "без ФС");
+
+                <div class="@($"utools-partbar-seg {fsClass} {selectedClass}")"
+                     style="@($"flex: 0 1 {widthPct}%; width: {widthPct}%;")"
+                     title="@($"{part.DevicePath} — {UiText.FormatBytes(part.SizeBytes)} ({fsBadge})")"
+                     @onclick="@(() => OnSelectSegment.InvokeAsync(seg))">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Style="min-width: 0;">
+                        @if (part.IsSystemProtected)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Color="Color.Warning" />
+                        }
+                        @if (part.IsMounted)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Folder" Size="Size.Small" Color="Color.Success" />
+                        }
+                        <MudText Typo="Typo.caption" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                            <b>@title</b>
+                        </MudText>
+                    </MudStack>
+
+                    <div>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Spacing="1">
+                            <MudText Typo="Typo.caption" Style="white-space: nowrap;">@UiText.FormatBytes(part.SizeBytes)</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                @fsBadge
+                            </MudText>
+                        </MudStack>
+                        @if (part.FsUsePercent is { } usePct)
+                        {
+                            int clamped = Math.Clamp(usePct, 0, 100);
+                            string fillColor = clamped >= 90
+                                ? "var(--mud-palette-error)"
+                                : clamped >= 75
+                                    ? "var(--mud-palette-warning)"
+                                    : "var(--mud-palette-primary)";
+                            <div class="utools-mini-usage" title="@($"Занято {clamped}%")">
+                                <div class="utools-mini-usage-fill" style="@($"width: {clamped}%; background-color: {fillColor};")"></div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+            else
+            {
+                string selectedClass = isSelected ? "utools-partbar-seg-selected" : string.Empty;
+                <div class="@($"utools-partbar-seg utools-partbar-unalloc {selectedClass}")"
+                     style="@($"flex: 0 1 {widthPct}%; width: {widthPct}%;")"
+                     title="@($"Свободное место — {UiText.FormatBytes(seg.SizeBytes)}")"
+                     @onclick="@(() => OnSelectSegment.InvokeAsync(seg))">
+                    <MudText Typo="Typo.caption" Style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        <b>+ Свободно</b>
+                    </MudText>
+                    <MudText Typo="Typo.caption" Style="white-space: nowrap;">
+                        @UiText.FormatBytes(seg.SizeBytes)
+                    </MudText>
+                </div>
+            }
+        }
+    }
+</div>
+
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="mt-2">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+        <span class="utools-fs-ext" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(33,150,243,0.5);"></span>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">ext2/3/4</MudText>
+    </MudStack>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+        <span class="utools-fs-fat" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(255,152,0,0.5);"></span>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">FAT32 / exFAT</MudText>
+    </MudStack>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+        <span class="utools-fs-ntfs" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(156,39,176,0.5);"></span>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">NTFS</MudText>
+    </MudStack>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+        <span class="utools-fs-btrfs" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,150,136,0.5);"></span>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Btrfs / XFS / F2FS</MudText>
+    </MudStack>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+        <span class="utools-fs-special" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(244,67,54,0.45);"></span>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Системный / RAID / LVM / LUKS</MudText>
+    </MudStack>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+        <span class="utools-fs-raw" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(158,158,158,0.5);"></span>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Без ФС</MudText>
+    </MudStack>
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+        <span class="utools-partbar-unalloc" style="display:inline-block;width:12px;height:12px;border-radius:3px;border-width:1px;"></span>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">Свободно</MudText>
+    </MudStack>
+</MudStack>
+
+@code {
+    [Parameter, EditorRequired]
+    public DiskSummaryDto Disk { get; set; } = null!;
+
+    [Parameter]
+    public string? SelectedSegmentId { get; set; }
+
+    [Parameter]
+    public EventCallback<DiskLayoutSegmentDto> OnSelectSegment { get; set; }
+
+    private static string GetFilesystemTintClass(DiskPartitionDto part)
+    {
+        if (part.IsSystemProtected ||
+            part.Role is DiskPartitionRole.SystemProtected or DiskPartitionRole.Swap or DiskPartitionRole.RaidMember or DiskPartitionRole.LvmMember or DiskPartitionRole.LuksEncrypted)
+        {
+            return "utools-fs-special";
+        }
+
+        string fs = (part.Filesystem ?? string.Empty).Trim().ToLowerInvariant();
+        return fs switch
+        {
+            "ext2" or "ext3" or "ext4" => "utools-fs-ext",
+            "vfat" or "fat" or "fat32" or "msdos" or "exfat" => "utools-fs-fat",
+            "ntfs" or "ntfs3" or "fuseblk" => "utools-fs-ntfs",
+            "btrfs" or "xfs" or "f2fs" => "utools-fs-btrfs",
+            _ => "utools-fs-raw"
+        };
+    }
+}

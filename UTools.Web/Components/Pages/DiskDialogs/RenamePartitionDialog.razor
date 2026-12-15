@@ -1,0 +1,137 @@
+@implements IDisposable
+@inject IDiskManagementService DiskService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                Раздел: <b class="utools-mono">@Partition.DevicePath</b>
+                @if (!string.IsNullOrWhiteSpace(Partition.Filesystem))
+                {
+                    <span> • Файловая система: <b>@Partition.Filesystem</b></span>
+                }
+            </MudText>
+
+            <MudTextField T="string"
+                          @bind-Value="_label"
+                          Label="@LabelCaption"
+                          Counter="@(_maxLength > 0 ? _maxLength : (int?)null)"
+                          MaxLength="@(_maxLength > 0 ? _maxLength : 64)"
+                          Clearable="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось изменить метку тома" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Сохранение…</span>
+            }
+            else
+            {
+                <span>Сохранить метку</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _label = string.Empty;
+    private int _maxLength;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public DiskPartitionDto Partition { get; set; } = null!;
+
+    [Parameter]
+    public DiskToolCapabilitiesDto? Capabilities { get; set; }
+
+    private string LabelCaption => _maxLength > 0
+        ? $"Новая метка тома (макс. {_maxLength} симв.)"
+        : "Новая метка тома";
+
+    protected override void OnInitialized()
+    {
+        _label = Partition.Label ?? string.Empty;
+        DiskFilesystemSupportDto? fsInfo = Capabilities?.Filesystems.FirstOrDefault(
+            f => f.Filesystem.Equals(Partition.Filesystem, StringComparison.OrdinalIgnoreCase));
+        _maxLength = fsInfo?.MaxLabelLength ?? 32;
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        string trimmed = _label.Trim();
+        if (_maxLength > 0 && trimmed.Length > _maxLength)
+        {
+            _error = $"Длина метки не должна превышать {_maxLength} символов.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            ModuleResult res = await DiskService.SetPartitionLabelAsync(
+                new DiskSetLabelRequest(Partition.DevicePath, trimmed),
+                session,
+                _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

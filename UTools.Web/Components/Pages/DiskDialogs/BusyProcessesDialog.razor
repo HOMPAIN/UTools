@@ -1,0 +1,192 @@
+@implements IDisposable
+@inject IDiskManagementService DiskService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                <MudText Typo="Typo.body2">
+                    Ресурс: <b class="utools-mono">@TargetOrDevicePath</b>
+                </MudText>
+                <MudButton Variant="Variant.Outlined"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           OnClick="LoadAsync"
+                           Disabled="_loading || _unmounting">
+                    Обновить
+                </MudButton>
+            </MudStack>
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Ошибка проверки процессов" Code="_errorCode" Message="@_error" />
+            }
+
+            <MudTable T="DiskBusyProcessDto"
+                      Items="_processes"
+                      Loading="_loading"
+                      Dense="true"
+                      Hover="true"
+                      Outlined="true">
+                <HeaderContent>
+                    <MudTh>PID</MudTh>
+                    <MudTh>Пользователь</MudTh>
+                    <MudTh>Процесс</MudTh>
+                    <MudTh>Доступ</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="PID" Class="utools-mono">@context.Pid</MudTd>
+                    <MudTd DataLabel="Пользователь">@context.User</MudTd>
+                    <MudTd DataLabel="Процесс" Class="utools-mono"><b>@context.ProcessName</b></MudTd>
+                    <MudTd DataLabel="Доступ">@context.AccessKind</MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        Активных процессов, удерживающих устройство, не найдено.
+                    </MudText>
+                </NoRecordsContent>
+            </MudTable>
+
+            @if (AllowUnmountActions)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Ленивое размонтирование (<span class="utools-mono">umount -l</span>) сразу отключает точку монтирования из дерева каталогов и освобождает устройство после закрытия файлов процессами.
+                </MudText>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close" Variant="Variant.Text" Disabled="_unmounting">Закрыть</MudButton>
+        @if (AllowUnmountActions && CanSudo)
+        {
+            <MudButton OnClick="@(() => TryUnmountAsync(lazy: false))"
+                       Color="Color.Primary"
+                       Variant="Variant.Outlined"
+                       Disabled="_unmounting || _loading">
+                Повторить размонтирование
+            </MudButton>
+            <MudButton OnClick="@(() => TryUnmountAsync(lazy: true))"
+                       Color="Color.Warning"
+                       Variant="Variant.Filled"
+                       Disabled="_unmounting || _loading">
+                Ленивое размонтирование
+            </MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private List<DiskBusyProcessDto> _processes = [];
+    private bool _loading;
+    private bool _unmounting;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string TargetOrDevicePath { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool AllowUnmountActions { get; set; } = true;
+
+    private bool CanSudo => UiText.CanSudo(SessionState.Capabilities);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _loading = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            ModuleResult<IReadOnlyList<DiskBusyProcessDto>> res =
+                await DiskService.GetBusyProcessesAsync(TargetOrDevicePath, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Не удалось получить список процессов.";
+                _errorCode = res.ErrorCode;
+                _processes = [];
+                return;
+            }
+
+            _processes = res.Value?.ToList() ?? [];
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task TryUnmountAsync(bool lazy)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _unmounting = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            ModuleResult res = await DiskService.UnmountAsync(
+                new DiskUnmountRequest(TargetOrDevicePath, Lazy: lazy),
+                session,
+                _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Не удалось размонтировать.";
+                _errorCode = res.ErrorCode;
+                await LoadAsync();
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _unmounting = false;
+        }
+    }
+
+    private void Close() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

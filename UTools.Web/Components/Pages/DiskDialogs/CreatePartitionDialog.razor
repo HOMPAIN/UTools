@@ -1,0 +1,231 @@
+@implements IDisposable
+@inject IDiskManagementService DiskService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                Диск: <b class="utools-mono">@Disk.DevicePath</b> • Доступно в области: <b>@UiText.FormatBytes(UnallocatedSizeBytes)</b>
+            </MudText>
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_useFullSpace"
+                         Color="Color.Primary"
+                         Disabled="_busy"
+                         Label="@($"Занять всё свободное место ({UiText.FormatBytes(UnallocatedSizeBytes)})")" />
+
+            @if (!_useFullSpace)
+            {
+                <MudStack Spacing="1">
+                    <MudSlider T="long"
+                               Value="_sizeMiB"
+                               ValueChanged="OnSliderChanged"
+                               Min="@_minMiB"
+                               Max="@_maxMiB"
+                               Step="1"
+                               Color="Color.Primary"
+                               Disabled="@(_busy || _maxMiB <= _minMiB)">
+                        Размер раздела: <b>@UiText.FormatBytes(_sizeMiB * 1024L * 1024L)</b> (@_sizeMiB МиБ)
+                    </MudSlider>
+
+                    <MudNumericField T="long"
+                                     Value="_sizeMiB"
+                                     ValueChanged="OnNumericChanged"
+                                     Label="Размер в МиБ"
+                                     Min="@_minMiB"
+                                     Max="@_maxMiB"
+                                     Variant="Variant.Outlined"
+                                     Margin="Margin.Dense"
+                                     Disabled="_busy" />
+                </MudStack>
+            }
+
+            <MudSelect T="string"
+                       @bind-Value="_selectedFilesystem"
+                       Label="Файловая система"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                @foreach (DiskFilesystemSupportDto fs in _formatableFilesystems)
+                {
+                    <MudSelectItem T="string" Value="@fs.Filesystem">
+                        @fs.DisplayName — @fs.Description
+                    </MudSelectItem>
+                }
+                <MudSelectItem T="string" Value="@NoFormatKey">
+                    Без форматирования (оставить пустой раздел)
+                </MudSelectItem>
+            </MudSelect>
+
+            @if (SelectedFsInfo is { } fsInfo)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@fsInfo.Description</MudText>
+
+                <MudTextField T="string"
+                              @bind-Value="_label"
+                              Label="@($"Метка тома (необязательно, макс. {fsInfo.MaxLabelLength} симв.)")"
+                              Counter="@fsInfo.MaxLabelLength"
+                              MaxLength="@fsInfo.MaxLabelLength"
+                              Clearable="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy" />
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось создать раздел" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Создание…</span>
+            }
+            else
+            {
+                <span>Создать раздел</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const string NoFormatKey = "__none__";
+    private const long BytesPerMiB = 1024L * 1024L;
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private List<DiskFilesystemSupportDto> _formatableFilesystems = [];
+    private string _selectedFilesystem = NoFormatKey;
+    private string? _label;
+    private bool _useFullSpace = true;
+    private long _minMiB = 4;
+    private long _maxMiB = 4;
+    private long _sizeMiB = 4;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public DiskSummaryDto Disk { get; set; } = null!;
+
+    [Parameter]
+    public long UnallocatedStartBytes { get; set; }
+
+    [Parameter]
+    public long UnallocatedSizeBytes { get; set; }
+
+    [Parameter]
+    public DiskToolCapabilitiesDto? Capabilities { get; set; }
+
+    private DiskFilesystemSupportDto? SelectedFsInfo =>
+        _selectedFilesystem == NoFormatKey
+            ? null
+            : _formatableFilesystems.FirstOrDefault(f => f.Filesystem.Equals(_selectedFilesystem, StringComparison.OrdinalIgnoreCase));
+
+    protected override void OnInitialized()
+    {
+        _maxMiB = Math.Max(1L, UnallocatedSizeBytes / BytesPerMiB);
+        _minMiB = Math.Min(4L, _maxMiB);
+        _sizeMiB = _maxMiB;
+
+        _formatableFilesystems = Capabilities?.Filesystems.Where(f => f.CanFormat).ToList() ?? [];
+        if (_formatableFilesystems.Any(f => f.Filesystem.Equals("ext4", StringComparison.OrdinalIgnoreCase)))
+        {
+            _selectedFilesystem = "ext4";
+        }
+        else if (_formatableFilesystems.Count > 0)
+        {
+            _selectedFilesystem = _formatableFilesystems[0].Filesystem;
+        }
+        else
+        {
+            _selectedFilesystem = NoFormatKey;
+        }
+    }
+
+    private void OnSliderChanged(long value) => _sizeMiB = Math.Clamp(value, _minMiB, _maxMiB);
+
+    private void OnNumericChanged(long value) => _sizeMiB = Math.Clamp(value, _minMiB, _maxMiB);
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+
+        string? fs = _selectedFilesystem == NoFormatKey ? null : _selectedFilesystem;
+        string? label = string.IsNullOrWhiteSpace(_label) ? null : _label.Trim();
+
+        if (fs is not null && SelectedFsInfo is { } fsInfo && label is not null && label.Length > fsInfo.MaxLabelLength)
+        {
+            _error = $"Метка для {fsInfo.DisplayName} не должна превышать {fsInfo.MaxLabelLength} символов.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        long requestedBytes = _useFullSpace
+            ? UnallocatedSizeBytes
+            : Math.Clamp(_sizeMiB * BytesPerMiB, Math.Min(4L * BytesPerMiB, UnallocatedSizeBytes), UnallocatedSizeBytes);
+
+        _busy = true;
+        try
+        {
+            ModuleResult<DiskPartitionDto> res = await DiskService.CreatePartitionAsync(
+                new DiskCreatePartitionRequest(
+                    DiskDevicePath: Disk.DevicePath,
+                    UnallocatedStartBytes: UnallocatedStartBytes,
+                    SizeBytes: requestedBytes,
+                    FormatFilesystem: fs,
+                    Label: label),
+                session,
+                _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

@@ -1,0 +1,190 @@
+@using System.Text
+@implements IDisposable
+@inject IDiskManagementService DiskService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                Устройство: <b class="utools-mono">@DevicePath</b>
+                @if (!string.IsNullOrWhiteSpace(Filesystem))
+                {
+                    <span> • ФС: <b>@Filesystem</b></span>
+                }
+            </MudText>
+
+            <MudTextField T="string"
+                          @bind-Value="_mountPoint"
+                          Label="Точка монтирования"
+                          Placeholder="/mnt/data"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_allowRegularUserWrite"
+                         Color="Color.Primary"
+                         Disabled="@(_busy || _readOnly)"
+                         Label="Разрешить запись всем пользователям" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_readOnly"
+                         Color="Color.Warning"
+                         Disabled="_busy"
+                         Label="Только для чтения" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_persistInFstab"
+                         Color="Color.Info"
+                         Disabled="_busy"
+                         Label="Подключать автоматически при загрузке (/etc/fstab, безопасно с nofail)" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось смонтировать раздел" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Монтирование…</span>
+            }
+            else
+            {
+                <span>Смонтировать</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _mountPoint = string.Empty;
+    private bool _allowRegularUserWrite = true;
+    private bool _readOnly;
+    private bool _persistInFstab;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string DevicePath { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? SuggestedLabel { get; set; }
+
+    [Parameter]
+    public string DefaultName { get; set; } = "disk";
+
+    [Parameter]
+    public string? Filesystem { get; set; }
+
+    [Parameter]
+    public bool ExistingFstab { get; set; }
+
+    protected override void OnInitialized()
+    {
+        string rawName = !string.IsNullOrWhiteSpace(SuggestedLabel) ? SuggestedLabel : DefaultName;
+        string clean = SanitizeMountSegment(rawName, "disk");
+        _mountPoint = $"/mnt/{clean}";
+        _persistInFstab = ExistingFstab;
+    }
+
+    private static string SanitizeMountSegment(string? value, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return fallback;
+        }
+
+        var sb = new StringBuilder(value.Length);
+        foreach (char c in value)
+        {
+            if (char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
+            {
+                sb.Append(c);
+            }
+            else if (c == ' ')
+            {
+                sb.Append('-');
+            }
+        }
+
+        string cleaned = sb.ToString().Trim('.', '-', '_');
+        return string.IsNullOrEmpty(cleaned) ? fallback : cleaned;
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_mountPoint))
+        {
+            _error = "Укажите точку монтирования.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            var req = new DiskMountRequest(
+                DevicePath: DevicePath,
+                MountPoint: _mountPoint.Trim(),
+                ReadOnly: _readOnly,
+                AllowRegularUserWrite: !_readOnly && _allowRegularUserWrite,
+                NoAtime: true,
+                PersistInFstab: _persistInFstab);
+
+            ModuleResult res = await DiskService.MountPartitionAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

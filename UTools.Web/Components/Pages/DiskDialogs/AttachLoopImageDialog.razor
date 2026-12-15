@@ -1,0 +1,138 @@
+@implements IDisposable
+@inject IDiskManagementService DiskService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Подключает файл образа диска (<span class="utools-mono">.iso</span>, <span class="utools-mono">.img</span>) как виртуальное loop-устройство.
+            </MudText>
+
+            <MudTextField T="string"
+                          @bind-Value="_imageFilePath"
+                          Label="Путь к файлу образа на сервере"
+                          Placeholder="/home/user/ubuntu.iso"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudSwitch T="bool"
+                       @bind-Value="_mountAutomatically"
+                       Color="Color.Primary"
+                       Disabled="_busy"
+                       Label="Смонтировать файловую систему автоматически" />
+
+            @if (_mountAutomatically)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_preferredMountPoint"
+                              Label="Точка монтирования (необязательно)"
+                              Placeholder="/mnt/iso-image (оставьте пустым для автовыбора)"
+                              Clearable="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось подключить образ" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Подключение…</span>
+            }
+            else
+            {
+                <span>Подключить образ</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _imageFilePath = string.Empty;
+    private bool _mountAutomatically = true;
+    private string? _preferredMountPoint;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_imageFilePath))
+        {
+            _error = "Укажите абсолютный путь к файлу образа (.iso или .img).";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            string? mountPoint = _mountAutomatically && !string.IsNullOrWhiteSpace(_preferredMountPoint)
+                ? _preferredMountPoint.Trim()
+                : null;
+
+            ModuleResult<string> res = await DiskService.AttachLoopImageAsync(
+                new DiskLoopAttachRequest(_imageFilePath.Trim(), _mountAutomatically, mountPoint),
+                session,
+                _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(res.Value ?? "OK"));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

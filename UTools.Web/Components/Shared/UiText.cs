@@ -2,6 +2,7 @@ using System.Globalization;
 using MudBlazor;
 using UTools.CommandRunner.Session;
 using UTools.Modules.Common;
+using UTools.Modules.Disks;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Users;
@@ -339,7 +340,13 @@ public static class UiText
         }
 
         double gb = mb / 1024d;
-        return $"{gb.ToString("0.##", CultureInfo.InvariantCulture)} ГБ";
+        if (gb < 1024)
+        {
+            return $"{gb.ToString("0.##", CultureInfo.InvariantCulture)} ГБ";
+        }
+
+        double tb = gb / 1024d;
+        return $"{tb.ToString("0.##", CultureInfo.InvariantCulture)} ТБ";
     }
 
     public static string FormatSizeKb(long kb)
@@ -509,4 +516,188 @@ public static class UiText
 
         return $"{speedMbps.Value} Мбит/с";
     }
+
+    // ---------- Disk Management ----------
+
+    public static string DiskBusKindName(DiskBusKind kind) => kind switch
+    {
+        DiskBusKind.Nvme => "NVMe",
+        DiskBusKind.Sata => "SATA",
+        DiskBusKind.Usb => "USB",
+        DiskBusKind.Mmc => "MMC / SD",
+        DiskBusKind.Raid => "RAID",
+        DiskBusKind.Loop => "Loop (образ)",
+        DiskBusKind.Virtual => "Виртуальный",
+        _ => "Неизвестно"
+    };
+
+    public static string DiskMediaKindName(DiskMediaKind kind) => kind switch
+    {
+        DiskMediaKind.Nvme => "NVMe SSD",
+        DiskMediaKind.Ssd => "SSD",
+        DiskMediaKind.Hdd => "HDD",
+        DiskMediaKind.Emmc => "eMMC",
+        DiskMediaKind.SdCard => "SD-карта",
+        DiskMediaKind.UsbFlash => "USB-накопитель",
+        DiskMediaKind.RaidArray => "RAID-массив",
+        DiskMediaKind.LoopImage => "Образ диска (Loop)",
+        _ => "Накопитель"
+    };
+
+    public static string DiskMediaKindIcon(DiskMediaKind kind) => kind switch
+    {
+        DiskMediaKind.Nvme or DiskMediaKind.Ssd => Icons.Material.Filled.Memory,
+        DiskMediaKind.Hdd => Icons.Material.Filled.Storage,
+        DiskMediaKind.Emmc or DiskMediaKind.SdCard => Icons.Material.Filled.SdStorage,
+        DiskMediaKind.UsbFlash => Icons.Material.Filled.Usb,
+        DiskMediaKind.RaidArray => Icons.Material.Filled.ViewModule,
+        DiskMediaKind.LoopImage => Icons.Material.Filled.Album,
+        _ => Icons.Material.Filled.Dns
+    };
+
+    public static string PartitionTableKindName(PartitionTableKind kind) => kind switch
+    {
+        PartitionTableKind.Gpt => "GPT",
+        PartitionTableKind.Mbr => "MBR (DOS)",
+        PartitionTableKind.None => "Нет таблицы разделов",
+        PartitionTableKind.Other => "Другая",
+        _ => kind.ToString()
+    };
+
+    public static string DiskPartitionRoleName(DiskPartitionRole role) => role switch
+    {
+        DiskPartitionRole.Normal => "Обычный раздел",
+        DiskPartitionRole.SystemProtected => "Системный (защищён)",
+        DiskPartitionRole.Swap => "Раздел подкачки (Swap)",
+        DiskPartitionRole.RaidMember => "Участник RAID",
+        DiskPartitionRole.LvmMember => "Том LVM",
+        DiskPartitionRole.LuksEncrypted => "Шифрованный том (LUKS)",
+        DiskPartitionRole.ExtendedContainer => "Расширенный контейнер",
+        _ => role.ToString()
+    };
+
+    public static Color DiskPartitionRoleColor(DiskPartitionRole role) => role switch
+    {
+        DiskPartitionRole.SystemProtected => Color.Warning,
+        DiskPartitionRole.RaidMember => Color.Info,
+        DiskPartitionRole.LvmMember => Color.Secondary,
+        DiskPartitionRole.LuksEncrypted => Color.Tertiary,
+        DiskPartitionRole.Swap => Color.Default,
+        DiskPartitionRole.ExtendedContainer => Color.Default,
+        _ => Color.Primary
+    };
+
+    public static string DiskHealthStateName(DiskHealthState state) => state switch
+    {
+        DiskHealthState.Healthy => "Исправен",
+        DiskHealthState.Warning => "Предупреждение",
+        DiskHealthState.Critical => "Критично",
+        DiskHealthState.NotSupported => "Не поддерживается",
+        _ => "Неизвестно"
+    };
+
+    public static Color DiskHealthStateColor(DiskHealthState state) => state switch
+    {
+        DiskHealthState.Healthy => Color.Success,
+        DiskHealthState.Warning => Color.Warning,
+        DiskHealthState.Critical => Color.Error,
+        DiskHealthState.NotSupported => Color.Default,
+        _ => Color.Info
+    };
+
+    public static string DiskHealthStateIcon(DiskHealthState state) => state switch
+    {
+        DiskHealthState.Healthy => Icons.Material.Filled.CheckCircle,
+        DiskHealthState.Warning => Icons.Material.Filled.Warning,
+        DiskHealthState.Critical => Icons.Material.Filled.Error,
+        DiskHealthState.NotSupported => Icons.Material.Filled.HelpOutline,
+        _ => Icons.Material.Filled.Info
+    };
+
+    public static Color DiskTemperatureColor(int? tempC) => tempC switch
+    {
+        null => Color.Default,
+        >= 60 => Color.Error,
+        >= 48 => Color.Warning,
+        _ => Color.Success
+    };
+
+    public static string RaidArrayStateName(RaidArrayState state) => state switch
+    {
+        RaidArrayState.Clean => "Исправен (Clean)",
+        RaidArrayState.Active => "Активен (Active)",
+        RaidArrayState.Degraded => "Деградирован",
+        RaidArrayState.Recovering => "Восстановление",
+        RaidArrayState.Resyncing => "Синхронизация",
+        RaidArrayState.Reshaping => "Перестройка",
+        RaidArrayState.Inactive => "Неактивен",
+        RaidArrayState.Faulty => "Сбой",
+        _ => state.ToString()
+    };
+
+    public static Color RaidArrayStateColor(RaidArrayState state) => state switch
+    {
+        RaidArrayState.Clean or RaidArrayState.Active => Color.Success,
+        RaidArrayState.Recovering or RaidArrayState.Resyncing or RaidArrayState.Reshaping => Color.Info,
+        RaidArrayState.Degraded => Color.Warning,
+        RaidArrayState.Faulty => Color.Error,
+        _ => Color.Default
+    };
+
+    public static string RaidMemberRoleName(RaidMemberRole role) => role switch
+    {
+        RaidMemberRole.InSync => "В синхронизации",
+        RaidMemberRole.Spare => "Горячий резерв (Spare)",
+        RaidMemberRole.Faulty => "Сбойный (Faulty)",
+        RaidMemberRole.Rebuilding => "Восстанавливается",
+        RaidMemberRole.WriteMostly => "Write-Mostly",
+        _ => role.ToString()
+    };
+
+    public static Color RaidMemberRoleColor(RaidMemberRole role) => role switch
+    {
+        RaidMemberRole.InSync => Color.Success,
+        RaidMemberRole.Spare => Color.Info,
+        RaidMemberRole.Rebuilding => Color.Primary,
+        RaidMemberRole.Faulty => Color.Error,
+        _ => Color.Default
+    };
+
+    public static string DiskJobStateName(DiskJobState state) => state switch
+    {
+        DiskJobState.Pending => "В очереди",
+        DiskJobState.Running => "Выполняется",
+        DiskJobState.Succeeded => "Завершено",
+        DiskJobState.Failed => "Ошибка",
+        DiskJobState.Cancelled => "Отменено",
+        _ => state.ToString()
+    };
+
+    public static Color DiskJobStateColor(DiskJobState state) => state switch
+    {
+        DiskJobState.Pending => Color.Info,
+        DiskJobState.Running => Color.Primary,
+        DiskJobState.Succeeded => Color.Success,
+        DiskJobState.Failed => Color.Error,
+        DiskJobState.Cancelled => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string DiskSpeedTierName(DiskSpeedTier tier) => tier switch
+    {
+        DiskSpeedTier.Usb2OrBasicSd => "USB 2.0 / базовая SD-карта (< 45 МБ/с)",
+        DiskSpeedTier.Usb3OrHdd => "USB 3.0 / HDD / быстрый eMMC (45–250 МБ/с)",
+        DiskSpeedTier.SataSsd => "SATA SSD (250–600 МБ/с)",
+        DiskSpeedTier.NvmeSsd => "NVMe SSD (> 600 МБ/с)",
+        _ => "Не определено"
+    };
+
+    public static Color DiskSpeedTierColor(DiskSpeedTier tier) => tier switch
+    {
+        DiskSpeedTier.NvmeSsd => Color.Success,
+        DiskSpeedTier.SataSsd => Color.Info,
+        DiskSpeedTier.Usb3OrHdd => Color.Primary,
+        DiskSpeedTier.Usb2OrBasicSd => Color.Warning,
+        _ => Color.Default
+    };
 }

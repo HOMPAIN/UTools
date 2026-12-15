@@ -1,0 +1,166 @@
+@implements IDisposable
+@inject IDiskManagementService DiskService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                Раздел: <b class="utools-mono">@Partition.DevicePath</b>
+            </MudText>
+
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="4">
+                    <div>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Текущий размер</MudText>
+                        <MudText Typo="Typo.body1"><b>@UiText.FormatBytes(Partition.SizeBytes)</b></MudText>
+                    </div>
+                    <div>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Свободно после раздела</MudText>
+                        <MudText Typo="Typo.body1"><b>+@UiText.FormatBytes(Partition.MaxGrowableAdditionalBytes)</b></MudText>
+                    </div>
+                    <div>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Итоговый размер</MudText>
+                        <MudText Typo="Typo.body1" Color="Color.Primary"><b>@UiText.FormatBytes(TargetTotalBytes)</b></MudText>
+                    </div>
+                </MudStack>
+            </MudPaper>
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_useAllSpace"
+                         Color="Color.Primary"
+                         Disabled="_busy"
+                         Label="Занять всё свободное место до следующего раздела" />
+
+            @if (!_useAllSpace)
+            {
+                <MudSlider T="long"
+                           Value="_additionalMiB"
+                           ValueChanged="OnSliderChanged"
+                           Min="@_minMiB"
+                           Max="@_maxMiB"
+                           Step="1"
+                           Color="Color.Primary"
+                           Disabled="@(_busy || _maxMiB <= _minMiB)">
+                    Добавить: <b>@UiText.FormatBytes(_additionalMiB * BytesPerMiB)</b> (@_additionalMiB МиБ)
+                </MudSlider>
+
+                <MudNumericField T="long"
+                                 Value="_additionalMiB"
+                                 ValueChanged="OnNumericChanged"
+                                 Label="Добавить (МиБ)"
+                                 Min="@_minMiB"
+                                 Max="@_maxMiB"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense"
+                                 Disabled="_busy" />
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось расширить раздел" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Расширение…</span>
+            }
+            else
+            {
+                <span>Расширить раздел</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const long BytesPerMiB = 1024L * 1024L;
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _useAllSpace = true;
+    private long _minMiB = 4;
+    private long _maxMiB = 4;
+    private long _additionalMiB = 4;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public DiskPartitionDto Partition { get; set; } = null!;
+
+    private long TargetTotalBytes => _useAllSpace
+        ? Partition.SizeBytes + Partition.MaxGrowableAdditionalBytes
+        : Partition.SizeBytes + (_additionalMiB * BytesPerMiB);
+
+    protected override void OnInitialized()
+    {
+        _maxMiB = Math.Max(1L, Partition.MaxGrowableAdditionalBytes / BytesPerMiB);
+        _minMiB = Math.Min(4L, _maxMiB);
+        _additionalMiB = _maxMiB;
+    }
+
+    private void OnSliderChanged(long value) => _additionalMiB = Math.Clamp(value, _minMiB, _maxMiB);
+
+    private void OnNumericChanged(long value) => _additionalMiB = Math.Clamp(value, _minMiB, _maxMiB);
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            long? additionalBytes = _useAllSpace ? null : _additionalMiB * BytesPerMiB;
+            ModuleResult<DiskPartitionDto> res = await DiskService.GrowPartitionAsync(
+                new DiskGrowPartitionRequest(Partition.DevicePath, additionalBytes),
+                session,
+                _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

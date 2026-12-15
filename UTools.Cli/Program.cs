@@ -8,6 +8,7 @@ using UTools.CommandRunner.Files;
 using UTools.CommandRunner.Models;
 using UTools.CommandRunner.Session;
 using UTools.Modules.Common;
+using UTools.Modules.Disks;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Users;
@@ -22,6 +23,8 @@ using IPackageJobCoordinator packageJobCoordinator = new PackageJobCoordinator(c
 INetworkManagementService networkService = new LinuxNetworkManagementService(commandRunner, fileAccessor);
 INetworkDiagnosticService networkDiagnosticService = new LinuxNetworkDiagnosticService(commandRunner);
 using INetworkChangeCoordinator networkChangeCoordinator = new NetworkChangeCoordinator(commandRunner, fileAccessor);
+IDiskManagementService diskService = new LinuxDiskManagementService(commandRunner, fileAccessor);
+using IDiskJobCoordinator diskJobCoordinator = new DiskJobCoordinator(commandRunner);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -48,6 +51,8 @@ try
         "self-test-packages" => await HandleSelfTestPackagesAsync(subArgs, authService, packageService, packageJobCoordinator).ConfigureAwait(false),
         "network" => await HandleNetworkCommandAsync(subArgs, networkService, networkDiagnosticService, authService).ConfigureAwait(false),
         "self-test-network" => await HandleSelfTestNetworkAsync(subArgs, authService, networkService, networkDiagnosticService, networkChangeCoordinator).ConfigureAwait(false),
+        "disks" => await HandleDisksCommandAsync(subArgs, diskService, authService).ConfigureAwait(false),
+        "self-test-disks" => await HandleSelfTestDisksAsync(subArgs, commandRunner, authService, diskService, diskJobCoordinator).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -1731,6 +1736,447 @@ static async Task<int> HandleSelfTestNetworkAsync(
     }
 }
 
+static async Task<int> HandleDisksCommandAsync(
+    string[] subArgs,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    bool json = subArgs.Contains("--json");
+    if (subArgs.Length == 0 || subArgs[0] is "-h" or "--help")
+    {
+        PrintUsage();
+        return subArgs.Length == 0 ? 2 : 0;
+    }
+
+    string action = subArgs[0];
+    string[] actionArgs = subArgs[1..];
+
+    return action switch
+    {
+        "capabilities" => await HandleDisksCapabilitiesAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        "list" => await HandleDisksListAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        "details" => await HandleDisksDetailsAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        "mounts" => await HandleDisksMountsAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        "raid" => await HandleDisksRaidAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        "health" => await HandleDisksHealthAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        "busy" => await HandleDisksBusyAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        _ => WriteUsageError($"Unknown disks subcommand '{action}'.", json)
+    };
+}
+
+static async Task<int> HandleDisksCapabilitiesAsync(
+    string[] args,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "disks capabilities", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<DiskToolCapabilitiesDto> res = await diskService.GetCapabilitiesAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to probe disk tool capabilities.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            DiskToolCapabilitiesDto c = res.Value;
+            Console.WriteLine($"Parted={c.HasParted} | Sfdisk={c.HasSfdisk} | Smartctl={c.HasSmartctl} | Mdadm={c.HasMdadm} | Losetup={c.HasLosetup} | Fuser={c.HasFuser} | Lsof={c.HasLsof} | Udisksctl={c.HasUdisksctl}");
+            foreach (DiskFilesystemSupportDto fs in c.Filesystems)
+            {
+                Console.WriteLine($"  {fs.Filesystem} | Format={fs.CanFormat} | Label={fs.CanLabel} | Check={fs.CanCheck} | GrowOnline={fs.CanGrowOnline} | GrowOffline={fs.CanGrowOffline}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleDisksListAsync(
+    string[] args,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    bool refresh = false;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        if (args[i] == "--refresh")
+        {
+            refresh = true;
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for disks list.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<DiskSummaryDto>> res = await diskService.GetDisksAsync(session, refresh).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to list disks.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (DiskSummaryDto d in res.Value)
+            {
+                Console.WriteLine($"{d.DevicePath} | {d.DisplayName} | Bus={d.BusKind} | Media={d.MediaKind} | Size={d.SizeBytes} | Table={d.PartitionTable} | Health={d.HealthState} | Protected={d.IsSystemProtected} | Partitions={d.Partitions.Count}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleDisksDetailsAsync(
+    string[] args,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    string? device = null;
+    bool refresh = false;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        switch (args[i])
+        {
+            case "--device":
+                if (!TryReadOptionValue(args, ref i, out device))
+                    return WriteUsageError("Missing value for --device.", json);
+                break;
+            case "--refresh":
+                refresh = true;
+                break;
+            default:
+                return WriteUsageError($"Unknown option '{args[i]}' for disks details.", json);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(device))
+    {
+        return WriteUsageError("--device <path> is required for disks details.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        ModuleResult<DiskSummaryDto> res = await diskService.GetDiskDetailsAsync(device, session, refresh).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? $"Failed to inspect disk '{device}'.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            DiskSummaryDto d = res.Value;
+            Console.WriteLine($"{d.DevicePath} | {d.DisplayName} | Bus={d.BusKind} | Media={d.MediaKind} | Size={d.SizeBytes} | Sector={d.LogicalSectorSize}/{d.PhysicalSectorSize} | Table={d.PartitionTable} | Health={d.HealthState} | Protected={d.IsSystemProtected}");
+            foreach (DiskPartitionDto p in d.Partitions)
+            {
+                Console.WriteLine($"  Part: {p.DevicePath} | Fs={p.Filesystem ?? "-"} | Label={p.Label ?? "-"} | Size={p.SizeBytes} | Mount={p.PrimaryMountPoint ?? "-"} | Role={p.Role} | Protected={p.IsSystemProtected} | CanGrow={p.CanGrow}");
+            }
+            foreach (DiskLayoutSegmentDto s in d.Segments)
+            {
+                Console.WriteLine($"  Seg: {s.Kind} | Start={s.StartBytes} | Size={s.SizeBytes} | Width={s.DisplayWidthPercent:F1}% | Part={s.Partition?.DevicePath ?? "-"}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleDisksMountsAsync(
+    string[] args,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "disks mounts", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<DiskMountsOverviewDto> res = await diskService.GetMountsOverviewAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to read mounts overview.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            foreach (DiskMountEntryDto e in res.Value.Entries)
+            {
+                Console.WriteLine($"{e.SourceDevice} -> {e.MountPoint ?? "-"} | Fs={e.Filesystem ?? "-"} | Mounted={e.IsMounted} | Fstab={e.HasFstabEntry} | Protected={e.IsSystemProtected}");
+            }
+            Console.WriteLine($"FstabRecords={res.Value.FstabRecords.Count}");
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleDisksRaidAsync(
+    string[] args,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    bool json = false;
+    (UserExecutionSession? session, int? earlyExit) = await ParseSessionOnlyArgsAsync(args, "disks raid", authService, j => json = j).ConfigureAwait(false);
+    if (session is null) return earlyExit ?? 1;
+
+    using (session)
+    {
+        ModuleResult<DiskRaidOverviewDto> res = await diskService.GetRaidOverviewAsync(session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to read RAID overview.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            DiskRaidOverviewDto r = res.Value;
+            Console.WriteLine($"MdadmInstalled={r.IsMdadmInstalled} | Arrays={r.Arrays.Count} | Candidates={r.CandidateDevices.Count}");
+            foreach (RaidArrayDto a in r.Arrays)
+            {
+                Console.WriteLine($"  {a.DevicePath} | {a.Level} | State={a.State} | Disks={a.ActiveDisksCount}/{a.RaidDisksCount} | Degraded={a.DegradedCount} | Mount={a.MountPoint ?? "-"}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleDisksHealthAsync(
+    string[] args,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    string? device = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        if (args[i] == "--device")
+        {
+            if (!TryReadOptionValue(args, ref i, out device))
+                return WriteUsageError("Missing value for --device.", json);
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for disks health.", json);
+    }
+
+    if (string.IsNullOrWhiteSpace(device))
+    {
+        return WriteUsageError("--device <path> is required for disks health.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        ModuleResult<DiskHealthDetailsDto> res = await diskService.GetDiskHealthAsync(device, session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? $"Failed to inspect health for '{device}'.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else
+        {
+            DiskHealthDetailsDto h = res.Value;
+            Console.WriteLine($"{h.DevicePath} ({h.MediaKind}) | Overall={h.OverallHealth} | SmartSupported={h.SmartSupported} | SmartEnabled={h.SmartEnabled} | Temp={h.TemperatureCelsius?.ToString(CultureInfo.InvariantCulture) ?? "-"}C | Attrs={h.Attributes.Count} | {h.SummaryText}");
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleDisksBusyAsync(
+    string[] args,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    string? path = null;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        if (args[i] == "--path")
+        {
+            if (!TryReadOptionValue(args, ref i, out path))
+                return WriteUsageError("Missing value for --path.", json);
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{args[i]}' for disks busy.", json);
+    }
+
+    if (string.IsNullOrWhiteSpace(path))
+    {
+        return WriteUsageError("--path <mountOrDevice> is required for disks busy.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        ModuleResult<IReadOnlyList<DiskBusyProcessDto>> res = await diskService.GetBusyProcessesAsync(path, session).ConfigureAwait(false);
+        if (!res.Succeeded || res.Value is null)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? $"Failed to inspect busy processes for '{path}'.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(res.Value);
+        }
+        else if (res.Value.Count == 0)
+        {
+            Console.WriteLine($"No busy processes holding '{path}'.");
+        }
+        else
+        {
+            foreach (DiskBusyProcessDto p in res.Value)
+            {
+                Console.WriteLine($"PID={p.Pid} | User={p.User} | Access={p.AccessKind} | Process={p.ProcessName}");
+            }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleSelfTestDisksAsync(
+    string[] subArgs,
+    ILinuxCommandRunner commandRunner,
+    ILinuxAuthService authService,
+    IDiskManagementService diskService,
+    IDiskJobCoordinator diskJobCoordinator)
+{
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < subArgs.Length; i++)
+    {
+        if (TryConsumeSessionOption(subArgs, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        return WriteUsageError($"Unknown option '{subArgs[i]}' for self-test-disks.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        var selfTest = new SelfTestDisksRunner(commandRunner, diskService, diskJobCoordinator);
+        SelfTestOutput output = await selfTest.RunAsync(session).ConfigureAwait(false);
+
+        if (json)
+        {
+            CliJson.Write(output);
+        }
+        else
+        {
+            foreach (SelfTestCaseOutput c in output.Cases)
+            {
+                string status = c.Passed ? "PASS" : "FAIL";
+                Console.WriteLine($"[{status}] #{c.Id} {c.Name} ({c.DurationMs:F1}ms): {c.Details}");
+            }
+
+            Console.WriteLine($"Summary: {output.PassedCases}/{output.TotalCases} passed, {output.FailedCases} failed.");
+        }
+
+        return output.AllPassed ? 0 : 1;
+    }
+}
+
 static async Task<int> HandlePackagesCommandAsync(
     string[] subArgs,
     IPackageManagementService packageService,
@@ -2762,5 +3208,13 @@ static void PrintUsage()
           network dns --query <name> [--type <type>] [--server <ip>] [--json]
           network tcp --host <host> --port <N> [--timeout-ms <ms>] [--json]
           self-test-network [--user <name> --pass-env <VAR>] [--json]
+          disks capabilities [--user <name> --pass-env <VAR>] [--json]
+          disks list [--refresh] [--user <name> --pass-env <VAR>] [--json]
+          disks details --device <path> [--refresh] [--user <name> --pass-env <VAR>] [--json]
+          disks mounts [--user <name> --pass-env <VAR>] [--json]
+          disks raid [--user <name> --pass-env <VAR>] [--json]
+          disks health --device <path> [--user <name> --pass-env <VAR>] [--json]
+          disks busy --path <mountOrDevice> [--user <name> --pass-env <VAR>] [--json]
+          self-test-disks [--user <name> --pass-env <VAR>] [--json]
         """);
 }

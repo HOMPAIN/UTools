@@ -1,0 +1,203 @@
+@implements IDisposable
+@inject IDiskJobCoordinator JobCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                Раздел: <b class="utools-mono">@Partition.DevicePath</b> (@UiText.FormatBytes(Partition.SizeBytes))
+                @if (!string.IsNullOrWhiteSpace(Partition.Filesystem))
+                {
+                    <span> • Текущая ФС: <b>@Partition.Filesystem</b></span>
+                }
+            </MudText>
+
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                Форматирование полностью уничтожит все файлы и данные на разделе <b class="utools-mono">@Partition.DevicePath</b>.
+            </MudAlert>
+
+            @if (HasSpecialSignature)
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
+                    Обнаружена сигнатура <b>@UiText.DiskPartitionRoleName(Partition.Role)</b>!
+                    Перезапись приведёт к разрушению структуры RAID/LVM/LUKS на этом разделе.
+                </MudAlert>
+            }
+
+            @if (_formatableFilesystems.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                    В системе не найдены утилиты <span class="utools-mono">mkfs.*</span> для форматирования.
+                </MudAlert>
+            }
+            else
+            {
+                <MudSelect T="string"
+                           @bind-Value="_selectedFilesystem"
+                           Label="Новая файловая система"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Disabled="_busy">
+                    @foreach (DiskFilesystemSupportDto fs in _formatableFilesystems)
+                    {
+                        <MudSelectItem T="string" Value="@fs.Filesystem">
+                            @fs.DisplayName — @fs.Description
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+
+                @if (SelectedFsInfo is { } fsInfo)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">@fsInfo.Description</MudText>
+
+                    <MudTextField T="string"
+                                  @bind-Value="_label"
+                                  Label="@($"Метка тома (необязательно, макс. {fsInfo.MaxLabelLength} симв.)")"
+                                  Counter="@fsInfo.MaxLabelLength"
+                                  MaxLength="@fsInfo.MaxLabelLength"
+                                  Clearable="true"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Disabled="_busy" />
+                }
+            }
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_confirmed"
+                         Color="Color.Error"
+                         Disabled="_busy"
+                         Label="@(HasSpecialSignature ? "Я понимаю риск разрушения RAID/LVM/LUKS и хочу принудительно отформатировать раздел" : "Я понимаю, что все данные на разделе будут удалены")" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось запустить форматирование" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Error"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || !_confirmed || _formatableFilesystems.Count == 0)">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Запуск…</span>
+            }
+            else
+            {
+                <span>Форматировать</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private List<DiskFilesystemSupportDto> _formatableFilesystems = [];
+    private string _selectedFilesystem = "ext4";
+    private string? _label;
+    private bool _confirmed;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public DiskPartitionDto Partition { get; set; } = null!;
+
+    [Parameter]
+    public DiskToolCapabilitiesDto? Capabilities { get; set; }
+
+    private bool HasSpecialSignature =>
+        Partition.Role is DiskPartitionRole.RaidMember or DiskPartitionRole.LvmMember or DiskPartitionRole.LuksEncrypted;
+
+    private DiskFilesystemSupportDto? SelectedFsInfo =>
+        _formatableFilesystems.FirstOrDefault(f => f.Filesystem.Equals(_selectedFilesystem, StringComparison.OrdinalIgnoreCase));
+
+    protected override void OnInitialized()
+    {
+        _label = Partition.Label;
+        _formatableFilesystems = Capabilities?.Filesystems.Where(f => f.CanFormat).ToList() ?? [];
+
+        if (!string.IsNullOrWhiteSpace(Partition.Filesystem) &&
+            _formatableFilesystems.Any(f => f.Filesystem.Equals(Partition.Filesystem, StringComparison.OrdinalIgnoreCase)))
+        {
+            _selectedFilesystem = Partition.Filesystem!;
+        }
+        else if (_formatableFilesystems.Any(f => f.Filesystem.Equals("ext4", StringComparison.OrdinalIgnoreCase)))
+        {
+            _selectedFilesystem = "ext4";
+        }
+        else if (_formatableFilesystems.Count > 0)
+        {
+            _selectedFilesystem = _formatableFilesystems[0].Filesystem;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+
+        string? trimmedLabel = string.IsNullOrWhiteSpace(_label) ? null : _label.Trim();
+        if (SelectedFsInfo is { } fsInfo && trimmedLabel is not null && trimmedLabel.Length > fsInfo.MaxLabelLength)
+        {
+            _error = $"Метка для {fsInfo.DisplayName} не должна превышать {fsInfo.MaxLabelLength} символов.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var req = new DiskJobRequest(
+                Kind: DiskJobKind.FormatPartition,
+                DevicePath: Partition.DevicePath,
+                Filesystem: _selectedFilesystem,
+                Label: trimmedLabel,
+                ForceOverwriteSpecialSignature: HasSpecialSignature);
+
+            ModuleResult<DiskJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

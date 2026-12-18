@@ -42,6 +42,7 @@ else
                 <MudNavLink Href="/users" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.People" Class="@UsersNavClass">Пользователи</MudNavLink>
                 <MudNavLink Href="/packages" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Inventory2">Пакеты</MudNavLink>
                 <MudNavLink Href="/network" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Lan">Сеть</MudNavLink>
+                <MudNavLink Href="/firewall" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Security">Фаервол</MudNavLink>
                 <MudNavLink Href="/disks" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Storage">Диски</MudNavLink>
             </MudNavMenu>
         </MudDrawer>
@@ -49,6 +50,7 @@ else
         <MudMainContent>
             <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-4">
                 <NetworkRollbackBanner />
+                <FirewallRollbackBanner />
                 @Body
             </MudContainer>
         </MudMainContent>

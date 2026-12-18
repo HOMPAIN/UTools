@@ -1,0 +1,425 @@
+@using System.Globalization
+@using UTools.Modules.Network
+@implements IDisposable
+@inject IFirewallManagementService FirewallService
+@inject IFirewallChangeCoordinator ChangeCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudStack Row="true" Spacing="1">
+                <MudButton Variant="@(!_isAppMode ? Variant.Filled : Variant.Outlined)"
+                           Color="Color.Primary"
+                           Size="Size.Small"
+                           OnClick="@(() => SetTargetMode(false))"
+                           Disabled="_busy">
+                    Порт или диапазон
+                </MudButton>
+                <MudButton Variant="@(_isAppMode ? Variant.Filled : Variant.Outlined)"
+                           Color="Color.Primary"
+                           Size="Size.Small"
+                           OnClick="@(() => SetTargetMode(true))"
+                           Disabled="@(_busy || AppProfiles.Count == 0)">
+                    Готовый профиль приложения (@AppProfiles.Count)
+                </MudButton>
+            </MudStack>
+
+            @if (!_isAppMode)
+            {
+                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Частые:</MudText>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("80", FirewallProtocol.Tcp, "Веб-сервер HTTP"))">HTTP (80)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("443", FirewallProtocol.Tcp, "Веб-сервер HTTPS"))">HTTPS (443)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("22", FirewallProtocol.Tcp, "SSH доступ"))">SSH (22)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("53", FirewallProtocol.Any, "DNS"))">DNS (53)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("445", FirewallProtocol.Tcp, "Общие папки SMB"))">SMB (445)</MudChip>
+                </MudStack>
+
+                <MudTextField T="string"
+                              Value="_portSpec"
+                              ValueChanged="OnPortSpecChanged"
+                              Immediate="true"
+                              Label="Порт, список или диапазон"
+                              Placeholder="Например: 80 или 80,443 или 8000:8010"
+                              HelperText="Оставьте пустым, если хотите задать правило для всего IP-адреса или интерфейса"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+            else
+            {
+                <MudSelect T="string"
+                           @bind-Value="_selectedApp"
+                           Label="Профиль приложения"
+                           Required="true"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Disabled="_busy">
+                    @foreach (FirewallAppProfileInfo app in AppProfiles)
+                    {
+                        <MudSelectItem T="string" Value="@app.Name">@app.Name (@app.RawPorts)</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+
+            <MudSelect T="FirewallRuleAction"
+                       Value="_action"
+                       ValueChanged="OnActionChanged"
+                       Label="Действие"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Allow">Разрешить подключение (Allow)</MudSelectItem>
+                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Limit">Разрешить с защитой от перебора (Limit)</MudSelectItem>
+                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Deny">Заблокировать молча (Deny)</MudSelectItem>
+                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Reject">Отклонить с ответом (Reject)</MudSelectItem>
+            </MudSelect>
+
+            <MudSelect T="SourceScopeMode"
+                       Value="_sourceMode"
+                       ValueChanged="OnSourceModeChanged"
+                       Label="Для кого действует правило"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.Anywhere">Для всех (любой IP-адрес)</MudSelectItem>
+                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.LocalSubnet">Только для локальной сети</MudSelectItem>
+                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.CustomIp">Указать конкретный IP или подсеть (CIDR)</MudSelectItem>
+            </MudSelect>
+
+            @if (_sourceMode != SourceScopeMode.Anywhere)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_sourceAddress"
+                              Label="IP-адрес или подсеть источника (CIDR)"
+                              Placeholder="192.168.1.0/24 или 10.0.0.5"
+                              Required="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            <MudTextField T="string"
+                          @bind-Value="_comment"
+                          Label="Описание правила (необязательно)"
+                          Placeholder="Например: Офисный VPN или Веб-панель"
+                          MaxLength="96"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy" />
+
+            <MudExpansionPanels Elevation="0" Outlined="true">
+                <MudExpansionPanel Text="Дополнительные параметры (протокол, направление, интерфейс, порядок)">
+                    <MudStack Spacing="2" Class="pt-1">
+                        @if (!_isAppMode)
+                        {
+                            <MudSelect T="FirewallProtocol"
+                                       @bind-Value="_protocol"
+                                       Label="Протокол"
+                                       Variant="Variant.Outlined"
+                                       Margin="Margin.Dense"
+                                       Disabled="_busy">
+                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Any">Любой (TCP и UDP)</MudSelectItem>
+                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Tcp">Только TCP</MudSelectItem>
+                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Udp">Только UDP</MudSelectItem>
+                            </MudSelect>
+                        }
+
+                        <MudSelect T="FirewallAddressFamily"
+                                   Value="_addressFamily"
+                                   ValueChanged="OnAddressFamilyChanged"
+                                   Label="Версия IP-протокола"
+                                   HelperText="@(!IsIpv6Enabled ? "IPv6 отключён в настройках UFW (вкладка «Настройки»)" : null)"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="_busy">
+                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Any">IPv4 и IPv6 (по умолчанию)</MudSelectItem>
+                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Ipv4Only">Только IPv4</MudSelectItem>
+                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Ipv6Only" Disabled="@(!IsIpv6Enabled)">Только IPv6</MudSelectItem>
+                        </MudSelect>
+
+                        <MudSelect T="FirewallDirection"
+                                   @bind-Value="_direction"
+                                   Label="Направление трафика"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="_busy">
+                            <MudSelectItem T="FirewallDirection" Value="FirewallDirection.Incoming">Входящие (на этот сервер)</MudSelectItem>
+                            <MudSelectItem T="FirewallDirection" Value="FirewallDirection.Outgoing">Исходящие (с этого сервера)</MudSelectItem>
+                        </MudSelect>
+
+                        <MudSelect T="string"
+                                   @bind-Value="_interfaceName"
+                                   Label="Сетевой адаптер"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="_busy">
+                            <MudSelectItem T="string" Value="@string.Empty">Любой сетевой адаптер</MudSelectItem>
+                            @foreach (NetworkInterfaceInfo iface in Interfaces)
+                            {
+                                <MudSelectItem T="string" Value="@iface.Name">@iface.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+
+                        <MudSwitch T="bool"
+                                   @bind-Value="_useCustomPosition"
+                                   Label="Указать точную позицию в списке (приоритет)"
+                                   Color="Color.Primary"
+                                   Disabled="_busy" />
+
+                        @if (_useCustomPosition)
+                        {
+                            <MudNumericField T="int"
+                                             @bind-Value="_insertPosition"
+                                             Label="Позиция № (1 — самый высокий приоритет)"
+                                             Min="1"
+                                             Max="@Math.Max(1, ExistingRuleCount + 1)"
+                                             Variant="Variant.Outlined"
+                                             Margin="Margin.Dense"
+                                             Disabled="_busy" />
+                        }
+                    </MudStack>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось добавить правило" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Добавление…</span>
+            }
+            else
+            {
+                <span>Добавить правило</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private enum SourceScopeMode
+    {
+        Anywhere,
+        LocalSubnet,
+        CustomIp
+    }
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _isAppMode;
+    private string _portSpec = string.Empty;
+    private string _selectedApp = string.Empty;
+    private FirewallRuleAction _action = FirewallRuleAction.Allow;
+    private SourceScopeMode _sourceMode = SourceScopeMode.Anywhere;
+    private string _sourceAddress = string.Empty;
+    private string _comment = string.Empty;
+    private FirewallProtocol _protocol = FirewallProtocol.Tcp;
+    private FirewallDirection _direction = FirewallDirection.Incoming;
+    private FirewallAddressFamily _addressFamily = FirewallAddressFamily.Any;
+    private string _interfaceName = string.Empty;
+    private bool _useCustomPosition;
+    private int _insertPosition = 1;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public IReadOnlyList<FirewallAppProfileInfo> AppProfiles { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<NetworkInterfaceInfo> Interfaces { get; set; } = [];
+
+    [Parameter]
+    public string SuggestedLocalSubnet { get; set; } = "192.168.0.0/24";
+
+    [Parameter]
+    public int ExistingRuleCount { get; set; }
+
+    [Parameter]
+    public bool IsFirewallActive { get; set; }
+
+    [Parameter]
+    public bool IsIpv6Enabled { get; set; } = true;
+
+    protected override void OnInitialized()
+    {
+        if (AppProfiles.Count > 0)
+        {
+            _selectedApp = AppProfiles[0].Name;
+        }
+    }
+
+    private void SetTargetMode(bool isApp)
+    {
+        _isAppMode = isApp;
+        if (isApp)
+        {
+            _protocol = FirewallProtocol.Any;
+        }
+        else if (_protocol == FirewallProtocol.Any && string.IsNullOrWhiteSpace(_portSpec))
+        {
+            _protocol = FirewallProtocol.Tcp;
+        }
+    }
+
+    private void ApplyPreset(string port, FirewallProtocol protocol, string defaultComment)
+    {
+        _isAppMode = false;
+        _portSpec = port;
+        _protocol = protocol;
+        if (string.IsNullOrWhiteSpace(_comment))
+        {
+            _comment = defaultComment;
+        }
+    }
+
+    private void OnPortSpecChanged(string value)
+    {
+        _portSpec = value;
+        if ((value.Contains(',') || value.Contains(':')) && _protocol == FirewallProtocol.Any)
+        {
+            _protocol = FirewallProtocol.Tcp;
+        }
+    }
+
+    private void OnActionChanged(FirewallRuleAction action)
+    {
+        _action = action;
+        if (action is FirewallRuleAction.Deny or FirewallRuleAction.Reject)
+        {
+            _useCustomPosition = true;
+            _insertPosition = 1;
+        }
+    }
+
+    private void OnSourceModeChanged(SourceScopeMode mode)
+    {
+        _sourceMode = mode;
+        if (mode == SourceScopeMode.LocalSubnet)
+        {
+            _sourceAddress = SuggestedLocalSubnet;
+            if (_addressFamily == FirewallAddressFamily.Ipv6Only)
+            {
+                _addressFamily = FirewallAddressFamily.Ipv4Only;
+            }
+        }
+        else if (mode == SourceScopeMode.CustomIp && _sourceAddress == SuggestedLocalSubnet)
+        {
+            _sourceAddress = string.Empty;
+        }
+    }
+
+    private void OnAddressFamilyChanged(FirewallAddressFamily family)
+    {
+        _addressFamily = family;
+        if (family == FirewallAddressFamily.Ipv6Only && _sourceMode == SourceScopeMode.LocalSubnet)
+        {
+            _sourceMode = SourceScopeMode.Anywhere;
+            _sourceAddress = string.Empty;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            var req = new FirewallRuleCreateRequest(
+                Action: _action,
+                Direction: _direction,
+                PortOrApp: _isAppMode ? _selectedApp : (string.IsNullOrWhiteSpace(_portSpec) ? null : _portSpec.Trim()),
+                IsAppProfile: _isAppMode,
+                Protocol: _isAppMode ? FirewallProtocol.Any : _protocol,
+                SourceAddress: _sourceMode == SourceScopeMode.Anywhere ? null : _sourceAddress.Trim(),
+                InterfaceName: string.IsNullOrWhiteSpace(_interfaceName) ? null : _interfaceName.Trim(),
+                Comment: string.IsNullOrWhiteSpace(_comment) ? null : _comment.Trim(),
+                InsertPosition: _useCustomPosition ? _insertPosition : null,
+                AddressFamily: _addressFamily);
+
+            bool requiresProtectedApply = IsFirewallActive &&
+                                          _action is FirewallRuleAction.Deny or FirewallRuleAction.Reject;
+
+            if (requiresProtectedApply)
+            {
+                string targetLabel = req.PortOrApp ?? req.SourceAddress ?? req.InterfaceName ?? "правило";
+                ModuleResult<PendingFirewallChangeInfo> protRes = await ChangeCoordinator.ApplyProtectedAsync(
+                    $"Блокирующее правило UFW ({targetLabel})",
+                    (s, ct) => FirewallService.AddRuleAsync(req, s, ct),
+                    session,
+                    ct: _disposeCts.Token);
+
+                if (!protRes.Succeeded)
+                {
+                    _error = protRes.ErrorMessage ?? "Не удалось добавить правило.";
+                    _errorCode = protRes.ErrorCode;
+                    return;
+                }
+
+                MudDialog.Close(DialogResult.Ok<object?>(true));
+            }
+            else
+            {
+                ModuleResult res = await FirewallService.AddRuleAsync(req, session, _disposeCts.Token);
+                if (!res.Succeeded)
+                {
+                    _error = res.ErrorMessage ?? "Не удалось добавить правило.";
+                    _errorCode = res.ErrorCode;
+                    return;
+                }
+
+                ModuleResult<FirewallWorkspaceSnapshot> snapRes =
+                    await FirewallService.GetWorkspaceSnapshotAsync(session, _disposeCts.Token);
+
+                object payload = snapRes.Succeeded && snapRes.Value is not null
+                    ? snapRes.Value
+                    : true;
+                MudDialog.Close(DialogResult.Ok(payload));
+            }
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

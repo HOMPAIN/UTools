@@ -3,6 +3,7 @@ using MudBlazor;
 using UTools.CommandRunner.Session;
 using UTools.Modules.Common;
 using UTools.Modules.Disks;
+using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Users;
@@ -699,5 +700,156 @@ public static class UiText
         DiskSpeedTier.Usb3OrHdd => Color.Primary,
         DiskSpeedTier.Usb2OrBasicSd => Color.Warning,
         _ => Color.Default
+    };
+
+    // ---------- Firewall (UFW) ----------
+
+    public static string FirewallActiveStateName(FirewallActiveState state) => state switch
+    {
+        FirewallActiveState.Active => "Фаервол включён",
+        FirewallActiveState.Inactive => "Фаервол выключен",
+        FirewallActiveState.NotInstalled => "Пакет UFW не установлен",
+        _ => "Состояние неизвестно"
+    };
+
+    public static Color FirewallActiveStateColor(FirewallActiveState state) => state switch
+    {
+        FirewallActiveState.Active => Color.Success,
+        FirewallActiveState.Inactive => Color.Warning,
+        FirewallActiveState.NotInstalled => Color.Error,
+        _ => Color.Default
+    };
+
+    public static string FirewallRuleActionName(FirewallRuleAction action) => action switch
+    {
+        FirewallRuleAction.Allow => "Разрешено",
+        FirewallRuleAction.Deny => "Заблокировано",
+        FirewallRuleAction.Reject => "Отклонено",
+        FirewallRuleAction.Limit => "Защита от перебора",
+        _ => action.ToString()
+    };
+
+    public static Color FirewallRuleActionColor(FirewallRuleAction action) => action switch
+    {
+        FirewallRuleAction.Allow => Color.Success,
+        FirewallRuleAction.Limit => Color.Info,
+        FirewallRuleAction.Deny => Color.Error,
+        FirewallRuleAction.Reject => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string FirewallDirectionName(FirewallDirection dir) => dir switch
+    {
+        FirewallDirection.Incoming => "Входящий",
+        FirewallDirection.Outgoing => "Исходящий",
+        FirewallDirection.Routed => "Маршрутизация",
+        _ => dir.ToString()
+    };
+
+    public static string FirewallDefaultPolicyName(FirewallDefaultPolicy policy) => policy switch
+    {
+        FirewallDefaultPolicy.Deny => "Блокируются",
+        FirewallDefaultPolicy.Reject => "Отклоняются",
+        FirewallDefaultPolicy.Allow => "Разрешены",
+        FirewallDefaultPolicy.Disabled => "Отключено",
+        _ => policy.ToString()
+    };
+
+    public static string FirewallLoggingLevelName(FirewallLoggingLevel level) => level switch
+    {
+        FirewallLoggingLevel.Off => "Выключен",
+        FirewallLoggingLevel.Low => "Обычный (Low)",
+        FirewallLoggingLevel.Medium => "Средний (Medium)",
+        FirewallLoggingLevel.High => "Подробный (High)",
+        FirewallLoggingLevel.Full => "Полный (Full)",
+        _ => level.ToString()
+    };
+
+    public static string PortFirewallStateName(PortFirewallState state) => state switch
+    {
+        PortFirewallState.LocalOnly => "Только внутри сервера",
+        PortFirewallState.Allowed => "Открыт для сети",
+        PortFirewallState.RateLimited => "Открыт с защитой LIMIT",
+        PortFirewallState.Blocked => "Закрыт фаерволом",
+        PortFirewallState.FirewallInactive => "Фаервол выключен (порт открыт)",
+        PortFirewallState.UnknownNoSudo => "Нужны права sudo для проверки",
+        _ => state.ToString()
+    };
+
+    public static Color PortFirewallStateColor(PortFirewallState state) => state switch
+    {
+        PortFirewallState.LocalOnly => Color.Default,
+        PortFirewallState.Allowed => Color.Success,
+        PortFirewallState.RateLimited => Color.Info,
+        PortFirewallState.Blocked => Color.Error,
+        PortFirewallState.FirewallInactive => Color.Warning,
+        PortFirewallState.UnknownNoSudo => Color.Default,
+        _ => Color.Default
+    };
+
+    public static string FirewallAppStateName(FirewallAppRuleState state) => state switch
+    {
+        FirewallAppRuleState.NotConfigured => "Не настроено",
+        FirewallAppRuleState.Allowed => "Разрешено",
+        FirewallAppRuleState.RateLimited => "Ограничено (LIMIT)",
+        FirewallAppRuleState.Blocked => "Заблокировано",
+        FirewallAppRuleState.Mixed => "Смешанные правила",
+        _ => state.ToString()
+    };
+
+    public static Color FirewallAppStateColor(FirewallAppRuleState state) => state switch
+    {
+        FirewallAppRuleState.Allowed => Color.Success,
+        FirewallAppRuleState.RateLimited => Color.Info,
+        FirewallAppRuleState.Blocked => Color.Error,
+        FirewallAppRuleState.Mixed => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string FirewallLogKindName(FirewallLogEventKind kind) => kind switch
+    {
+        FirewallLogEventKind.Block => "Заблокировано",
+        FirewallLogEventKind.LimitBlock => "Лимит (блок)",
+        FirewallLogEventKind.Allow => "Пропущено",
+        FirewallLogEventKind.Audit => "Аудит",
+        _ => "Событие"
+    };
+
+    public static Color FirewallLogKindColor(FirewallLogEventKind kind) => kind switch
+    {
+        FirewallLogEventKind.Block or FirewallLogEventKind.LimitBlock => Color.Error,
+        FirewallLogEventKind.Allow => Color.Success,
+        FirewallLogEventKind.Audit => Color.Info,
+        _ => Color.Default
+    };
+
+    public static string FirewallPendingStatusName(FirewallPendingChangeStatus status) => status switch
+    {
+        FirewallPendingChangeStatus.Idle => "Готово",
+        FirewallPendingChangeStatus.PendingConfirmation => "Ожидает подтверждения",
+        FirewallPendingChangeStatus.Confirming => "Подтверждение...",
+        FirewallPendingChangeStatus.Confirmed => "Подтверждено",
+        FirewallPendingChangeStatus.RollingBack => "Откат правил...",
+        FirewallPendingChangeStatus.RolledBack => "Выполнен откат",
+        FirewallPendingChangeStatus.RollbackFailed => "Ошибка отката",
+        _ => status.ToString()
+    };
+
+    public static Color FirewallPendingStatusColor(FirewallPendingChangeStatus status) => status switch
+    {
+        FirewallPendingChangeStatus.PendingConfirmation => Color.Warning,
+        FirewallPendingChangeStatus.Confirming or FirewallPendingChangeStatus.RollingBack => Color.Info,
+        FirewallPendingChangeStatus.Confirmed => Color.Success,
+        FirewallPendingChangeStatus.RolledBack => Color.Default,
+        FirewallPendingChangeStatus.RollbackFailed => Color.Error,
+        _ => Color.Default
+    };
+
+    public static string FirewallAddressFamilyName(FirewallAddressFamily family) => family switch
+    {
+        FirewallAddressFamily.Any => "IPv4 и IPv6 (обе версии)",
+        FirewallAddressFamily.Ipv4Only => "Только IPv4",
+        FirewallAddressFamily.Ipv6Only => "Только IPv6",
+        _ => family.ToString()
     };
 }

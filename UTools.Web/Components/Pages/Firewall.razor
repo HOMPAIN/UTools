@@ -1,0 +1,1604 @@
+@page "/firewall"
+@using System.Globalization
+@using System.Net
+@using System.Net.Sockets
+@using UTools.Modules.Network
+@using UTools.Web.Components.Pages.FirewallDialogs
+@implements IDisposable
+@inject IFirewallManagementService FirewallService
+@inject IFirewallChangeCoordinator ChangeCoordinator
+@inject INetworkManagementService NetworkService
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<PageTitle>Фаервол — UTools</PageTitle>
+
+@{
+    bool isAuthenticated = SessionState.IsAuthenticated;
+    bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+    bool isInstalled = _status?.IsInstalled ?? false;
+    bool isActive = _status?.State == FirewallActiveState.Active;
+    bool hasPending = ChangeCoordinator.HasPendingChange;
+    bool mutateDisabled = !isAuthenticated || !canSudo || !isInstalled || hasPending || _actionBusy || _snapshotLoading;
+
+    string mutateTooltip = !isAuthenticated
+        ? "Выполните вход в систему"
+        : !canSudo
+            ? "Требуются права sudo"
+            : !isInstalled
+                ? "Пакет ufw не установлен"
+                : hasPending
+                    ? "Сначала подтвердите или откатите текущее изменение"
+                    : (_actionBusy || _snapshotLoading)
+                        ? "Обновление списка правил..."
+                        : string.Empty;
+}
+
+@* ===================== COMPACT HEADER ===================== *@
+<MudPaper Outlined="true" Class="pa-3 mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+        <MudIcon Icon="@Icons.Material.Filled.Security" Color="Color.Primary" />
+        <MudText Typo="Typo.subtitle1"><b>Межсетевой экран (UFW)</b></MudText>
+
+        @if (_status is { } st)
+        {
+            <MudChip T="string" Size="Size.Small" Color="@UiText.FirewallActiveStateColor(st.State)">
+                @UiText.FirewallActiveStateName(st.State)
+            </MudChip>
+
+            @if (!string.IsNullOrWhiteSpace(st.PackageVersion))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                    @($"v{st.PackageVersion}")
+                </MudText>
+            }
+
+            @if (st.IsInstalled && st.CanInspectRules)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Входящие: <b>@UiText.FirewallDefaultPolicyName(st.DefaultIncoming)</b> •
+                    Исходящие: <b>@UiText.FirewallDefaultPolicyName(st.DefaultOutgoing)</b> •
+                    Текущий доступ:
+                    @if (st.SessionProtection.IsSafeToEnable)
+                    {
+                        <span style="color: var(--mud-palette-success);"><b>защищён</b></span>
+                    }
+                    else
+                    {
+                        <span style="color: var(--mud-palette-warning);"><b>требуется правило</b></span>
+                    }
+                </MudText>
+            }
+        }
+
+        <MudSpacer />
+
+        @if (!canSudo)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
+                Режим только чтения (нет sudo)
+            </MudChip>
+        }
+
+        @if (_status is { IsInstalled: true } stToggle)
+        {
+            <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                <span class="d-inline-block">
+                    @if (stToggle.State == FirewallActiveState.Active)
+                    {
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Warning"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.Shield"
+                                   OnClick="DisableFirewallAsync"
+                                   Disabled="mutateDisabled">
+                            Выключить
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Success"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.VerifiedUser"
+                                   OnClick="EnableFirewallAsync"
+                                   Disabled="mutateDisabled">
+                            Включить фаервол
+                        </MudButton>
+                    }
+                </span>
+            </MudTooltip>
+        }
+
+        <MudButton Variant="Variant.Outlined"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="RefreshActiveTabAsync"
+                   Disabled="_loadingAny">
+            Обновить
+        </MudButton>
+    </MudStack>
+
+    @if (_status is { IsInstalled: false })
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <span>Пакет <b>ufw</b> ещё не установлен на этом сервере. Вкладка «Открытые порты» и профили приложений уже доступны для просмотра.</span>
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           Size="Size.Small"
+                           OnClick="@(() => Navigation.NavigateTo("/packages"))">
+                    Перейти в «Пакеты»
+                </MudButton>
+            </MudStack>
+        </MudAlert>
+    }
+    else if (!string.IsNullOrWhiteSpace(_status?.DiagnosticNote))
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+            @_status.DiagnosticNote
+        </MudAlert>
+    }
+</MudPaper>
+
+@if (_statusError is not null)
+{
+    <ErrorAlert Title="Не удалось загрузить состояние фаервола" Code="_statusErrorCode" Message="@_statusError" />
+}
+
+@* ===================== 5 TABS ===================== *@
+<MudTabs Outlined="true"
+         Rounded="true"
+         TabPanelsClass="pt-4"
+         ActivePanelIndex="_activeTabIndex"
+         ActivePanelIndexChanged="OnTabIndexChangedAsync">
+
+    @* ===================== TAB 0: RULES ===================== *@
+    <MudTabPanel Text="Правила"
+                 Icon="@Icons.Material.Filled.Rule"
+                 BadgeData="@(_rules.Count > 0 ? (object)DisplayedRulesCount : null)"
+                 BadgeColor="Color.Info">
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                <MudSwitch T="bool"
+                           @bind-Value="_mergeIpv4AndIpv6"
+                           Label="Объединять IPv4 и IPv6"
+                           Color="Color.Primary" />
+                <MudTextField T="string"
+                              @bind-Value="_rulesSearch"
+                              Placeholder="Поиск по порту, IP или описанию"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              Clearable="true"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Style="min-width: 260px;" />
+                <MudSpacer />
+                <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                    <span class="d-inline-block">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   OnClick="OpenAddRuleDialogAsync"
+                                   Disabled="mutateDisabled">
+                            Добавить правило
+                        </MudButton>
+                    </span>
+                </MudTooltip>
+            </MudStack>
+        </MudPaper>
+
+        @if (_rulesError is not null)
+        {
+            <ErrorAlert Title="Правила недоступны" Code="_statusErrorCode" Message="@_rulesError" />
+        }
+        else if (_snapshotLoading && _rules.Count == 0)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+        }
+        else
+        {
+            @if (_actionBusy || _snapshotLoading)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+            }
+            List<RuleDisplayRow> rows = BuildRuleRows();
+            if (rows.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                    @(_rules.Count == 0
+                        ? "Список правил пуст. Добавьте правила для нужных сервисов или откройте порты на вкладке «Открытые порты»."
+                        : "По вашему запросу правил не найдено.")
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Items="rows" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh Style="width: 72px;">№</MudTh>
+                        <MudTh>Действие</MudTh>
+                        <MudTh>Порт / Сервис</MudTh>
+                        <MudTh>Для кого</MudTh>
+                        <MudTh>Описание</MudTh>
+                        <MudTh Style="width: 170px;">Действия</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="№" Class="utools-mono">
+                            @context.NumberLabel
+                            @if (context.HasBothStacks)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">v4+v6</MudText>
+                            }
+                            else if (context.Primary.IsIpv6)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">IPv6</MudChip>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">IPv4</MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Действие">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap">
+                                <MudChip T="string" Size="Size.Small" Color="@UiText.FirewallRuleActionColor(context.Primary.Action)">
+                                    @UiText.FirewallRuleActionName(context.Primary.Action)
+                                </MudChip>
+                                @if (context.Primary.Direction == FirewallDirection.Outgoing)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Исходящий</MudChip>
+                                }
+                            </MudStack>
+                        </MudTd>
+                        <MudTd DataLabel="Порт / Сервис">
+                            <MudStack Spacing="0">
+                                <span class="utools-mono"><b>@FormatRuleTarget(context.Primary)</b></span>
+                                @if (!string.IsNullOrWhiteSpace(context.Primary.InterfaceName))
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        Адаптер: <span class="utools-mono">@context.Primary.InterfaceName</span>
+                                    </MudText>
+                                }
+                                @if (context.Primary.IsSessionCritical)
+                                {
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Color="Color.Success"
+                                             Variant="Variant.Outlined"
+                                             Icon="@Icons.Material.Filled.Lock">
+                                        Текущий доступ (@context.Primary.SessionCriticalLabel)
+                                    </MudChip>
+                                }
+                            </MudStack>
+                        </MudTd>
+                        <MudTd DataLabel="Для кого">
+                            <span class="utools-mono">@FormatFromDisplay(context.Primary, context.HasBothStacks)</span>
+                        </MudTd>
+                        <MudTd DataLabel="Описание">
+                            @(context.Primary.Comment ?? "—")
+                        </MudTd>
+                        <MudTd DataLabel="Действия">
+                            <MudStack Row="true" Spacing="0" AlignItems="AlignItems.Center">
+                                @if (!_mergeIpv4AndIpv6)
+                                {
+                                    <MudTooltip Text="Поднять выше (повысить приоритет)">
+                                        <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward"
+                                                       Size="Size.Small"
+                                                       OnClick="@(() => MoveRuleAsync(context.Primary.Index, moveUp: true))"
+                                                       Disabled="@(mutateDisabled || !CanMoveRule(context.Primary, moveUp: true))" />
+                                    </MudTooltip>
+                                    <MudTooltip Text="Опустить ниже">
+                                        <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward"
+                                                       Size="Size.Small"
+                                                       OnClick="@(() => MoveRuleAsync(context.Primary.Index, moveUp: false))"
+                                                       Disabled="@(mutateDisabled || !CanMoveRule(context.Primary, moveUp: false))" />
+                                    </MudTooltip>
+                                }
+                                <MudTooltip Text="@(mutateDisabled ? mutateTooltip : "Удалить правило")">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                                   Color="Color.Error"
+                                                   Size="Size.Small"
+                                                   OnClick="@(() => DeleteRuleRowAsync(context))"
+                                                   Disabled="mutateDisabled" />
+                                </MudTooltip>
+                            </MudStack>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 1: LISTENING PORTS ===================== *@
+    <MudTabPanel Text="Открытые порты"
+                 Icon="@Icons.Material.Filled.Sensors"
+                 BadgeData="@(ExternalPortsCount > 0 ? (object)ExternalPortsCount : null)"
+                 BadgeColor="Color.Default">
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                <MudSwitch T="bool"
+                           @bind-Value="_showLocalOnlyPorts"
+                           Label="Показывать локальные (localhost)"
+                           Color="Color.Primary" />
+                <MudTextField T="string"
+                              @bind-Value="_portsSearch"
+                              Placeholder="Поиск по программе или порту"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              Clearable="true"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Style="min-width: 260px;" />
+            </MudStack>
+        </MudPaper>
+
+        @if (_portsError is not null)
+        {
+            <ErrorAlert Title="Не удалось прочитать открытые порты" Code="_statusErrorCode" Message="@_portsError" />
+        }
+        else if (_snapshotLoading && _ports.Count == 0)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+        }
+        else
+        {
+            List<FirewallListeningPortInfo> filteredPorts = GetFilteredPorts();
+            if (filteredPorts.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                    Подходящих открытых портов не найдено.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Items="filteredPorts" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.Sm">
+                    <HeaderContent>
+                        <MudTh>Программа</MudTh>
+                        <MudTh>Порт</MudTh>
+                        <MudTh>Доступность</MudTh>
+                        <MudTh>Статус в фаерволе</MudTh>
+                        <MudTh Style="width: 280px;">Быстрое действие</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Программа">
+                            <MudStack Spacing="0">
+                                <span><b>@(context.ProcessName ?? "Системный процесс")</b></span>
+                                @if (context.Pid.HasValue)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                                        PID @context.Pid
+                                    </MudText>
+                                }
+                                @if (context.IsSessionCritical)
+                                {
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Color="Color.Success"
+                                             Variant="Variant.Outlined"
+                                             Icon="@Icons.Material.Filled.Lock">
+                                        @context.SessionCriticalLabel
+                                    </MudChip>
+                                }
+                            </MudStack>
+                        </MudTd>
+                        <MudTd DataLabel="Порт" Class="utools-mono">
+                            <b>@context.Port/@context.Protocol.ToString().ToLowerInvariant()</b>
+                        </MudTd>
+                        <MudTd DataLabel="Доступность">
+                            @if (context.BindScope == PortBindScope.LocalOnly)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Только внутри сервера</MudChip>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">Внешняя сеть</MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Статус в фаерволе">
+                            <MudChip T="string" Size="Size.Small" Color="@UiText.PortFirewallStateColor(context.FirewallState)">
+                                @UiText.PortFirewallStateName(context.FirewallState)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Быстрое действие">
+                            @if (context.BindScope == PortBindScope.LocalOnly)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Открывать не нужно</MudText>
+                            }
+                            else
+                            {
+                                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                                    @if (context.FirewallState is PortFirewallState.Blocked or PortFirewallState.FirewallInactive)
+                                    {
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Success"
+                                                   Size="Size.Small"
+                                                   OnClick="@(() => QuickOpenPortAsync(context, FirewallRuleAction.Allow))"
+                                                   Disabled="mutateDisabled">
+                                            Открыть
+                                        </MudButton>
+                                        @if (context.Protocol == FirewallProtocol.Tcp)
+                                        {
+                                            <MudButton Variant="Variant.Outlined"
+                                                       Color="Color.Info"
+                                                       Size="Size.Small"
+                                                       OnClick="@(() => QuickOpenPortAsync(context, FirewallRuleAction.Limit))"
+                                                       Disabled="mutateDisabled">
+                                                LIMIT
+                                            </MudButton>
+                                        }
+                                    }
+                                    else if (context.FirewallState is PortFirewallState.Allowed or PortFirewallState.RateLimited)
+                                    {
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Error"
+                                                   Size="Size.Small"
+                                                   OnClick="@(() => QuickClosePortAsync(context))"
+                                                   Disabled="mutateDisabled">
+                                            Закрыть
+                                        </MudButton>
+                                    }
+                                    else
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">—</MudText>
+                                    }
+                                </MudStack>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 2: APPLICATION PROFILES ===================== *@
+    <MudTabPanel Text="Приложения" Icon="@Icons.Material.Filled.Apps">
+        @if (_appsError is not null)
+        {
+            <ErrorAlert Title="Не удалось загрузить профили приложений" Code="_statusErrorCode" Message="@_appsError" />
+        }
+        else if (_snapshotLoading && _apps.Count == 0)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+        }
+        else if (_apps.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                В каталоге <span class="utools-mono">/etc/ufw/applications.d</span> не найдено профилей приложений.
+            </MudAlert>
+        }
+        else
+        {
+            <MudTable Items="_apps" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>Приложение</MudTh>
+                    <MudTh>Описание</MudTh>
+                    <MudTh>Порты</MudTh>
+                    <MudTh>Статус в фаерволе</MudTh>
+                    <MudTh Style="width: 280px;">Управление</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Приложение">
+                        <b>@context.Name</b>
+                    </MudTd>
+                    <MudTd DataLabel="Описание">
+                        <MudText Typo="Typo.body2">@(string.IsNullOrWhiteSpace(context.Description) ? context.Title : context.Description)</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Порты" Class="utools-mono">
+                        @context.RawPorts
+                    </MudTd>
+                    <MudTd DataLabel="Статус в фаерволе">
+                        <MudChip T="string" Size="Size.Small" Color="@UiText.FirewallAppStateColor(context.RuleState)">
+                            @UiText.FirewallAppStateName(context.RuleState)
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Управление">
+                        <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                            @if (context.RuleState != FirewallAppRuleState.Allowed)
+                            {
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Success"
+                                           Size="Size.Small"
+                                           OnClick="@(() => SetAppProfileAccessAsync(context.Name, FirewallRuleAction.Allow))"
+                                           Disabled="mutateDisabled">
+                                    Разрешить
+                                </MudButton>
+                            }
+                            @if (context.RuleState != FirewallAppRuleState.Blocked)
+                            {
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Error"
+                                           Size="Size.Small"
+                                           OnClick="@(() => SetAppProfileAccessAsync(context.Name, FirewallRuleAction.Deny))"
+                                           Disabled="mutateDisabled">
+                                    Запретить
+                                </MudButton>
+                            }
+                            @if (context.RuleState != FirewallAppRuleState.NotConfigured)
+                            {
+                                <MudButton Variant="Variant.Text"
+                                           Size="Size.Small"
+                                           OnClick="@(() => SetAppProfileAccessAsync(context.Name, null))"
+                                           Disabled="mutateDisabled">
+                                    Убрать правило
+                                </MudButton>
+                            }
+                        </MudStack>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 3: LOGS ===================== *@
+    <MudTabPanel Text="Журнал" Icon="@Icons.Material.Filled.ReceiptLong">
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
+                <MudSelect T="FirewallLoggingLevel"
+                           Value="_selectedLoggingLevel"
+                           ValueChanged="OnLoggingLevelChangedAsync"
+                           Label="Запись журнала"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Disabled="mutateDisabled"
+                           Style="min-width: 220px;">
+                    <MudSelectItem T="FirewallLoggingLevel" Value="FirewallLoggingLevel.Off">Выключен</MudSelectItem>
+                    <MudSelectItem T="FirewallLoggingLevel" Value="FirewallLoggingLevel.Low">Обычный (рекомендуется)</MudSelectItem>
+                    <MudSelectItem T="FirewallLoggingLevel" Value="FirewallLoggingLevel.Medium">Средний</MudSelectItem>
+                    <MudSelectItem T="FirewallLoggingLevel" Value="FirewallLoggingLevel.High">Подробный</MudSelectItem>
+                </MudSelect>
+
+                @if (_logsReport is { TopBlockedIps.Count: > 0 } report)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Топ заблокированных IP:</MudText>
+                    @foreach (FirewallBlockedIpSummary top in report.TopBlockedIps.Take(3))
+                    {
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Variant="Variant.Outlined"
+                                 Color="Color.Error"
+                                 Class="utools-mono"
+                                 OnClick="@(() => BlockIpAsync(top.SourceIp))">
+                            @top.SourceIp (@top.Count)
+                        </MudChip>
+                    }
+                }
+
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           OnClick="LoadLogsAsync"
+                           Disabled="_logsLoading">
+                    Обновить журнал
+                </MudButton>
+            </MudStack>
+        </MudPaper>
+
+        @if (_logsError is not null)
+        {
+            <ErrorAlert Title="Журнал недоступен" Code="_logsErrorCode" Message="@_logsError" />
+        }
+        else if (_logsLoading && _logsReport is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+        }
+        else if (_logsReport is { Entries.Count: 0 })
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                Событий фаервола в журнале пока нет (источник: <span class="utools-mono">@_logsReport.LogSource</span>).
+            </MudAlert>
+        }
+        else if (_logsReport is not null)
+        {
+            <MudTable Items="_logsReport.Entries" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>Время</MudTh>
+                    <MudTh>Событие</MudTh>
+                    <MudTh>Откуда (IP)</MudTh>
+                    <MudTh>Куда (Порт)</MudTh>
+                    <MudTh>Адаптер</MudTh>
+                    <MudTh Style="width: 170px;">Действие</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Время" Class="utools-mono">
+                        @(context.Timestamp?.LocalDateTime.ToString("dd.MM HH:mm:ss", CultureInfo.InvariantCulture) ?? context.RawTimestamp)
+                    </MudTd>
+                    <MudTd DataLabel="Событие">
+                        <MudChip T="string" Size="Size.Small" Color="@UiText.FirewallLogKindColor(context.EventKind)">
+                            @UiText.FirewallLogKindName(context.EventKind)
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Откуда (IP)" Class="utools-mono">
+                        @context.SourceIp
+                    </MudTd>
+                    <MudTd DataLabel="Куда (Порт)" Class="utools-mono">
+                        @(context.DestinationPort.HasValue ? $"{context.DestinationPort}/{context.Protocol.ToLowerInvariant()}" : context.Protocol)
+                    </MudTd>
+                    <MudTd DataLabel="Адаптер" Class="utools-mono">
+                        @(context.InInterface ?? context.OutInterface ?? "—")
+                    </MudTd>
+                    <MudTd DataLabel="Действие">
+                        @if (context.EventKind is FirewallLogEventKind.Block or FirewallLogEventKind.LimitBlock)
+                        {
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       Size="Size.Small"
+                                       OnClick="@(() => BlockIpAsync(context.SourceIp))"
+                                       Disabled="mutateDisabled">
+                                Заблокировать IP
+                            </MudButton>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 4: SETTINGS ===================== *@
+    <MudTabPanel Text="Настройки" Icon="@Icons.Material.Filled.Settings">
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudStack Spacing="2">
+                        <MudText Typo="Typo.subtitle1"><b>Правила по умолчанию</b></MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Определяют, что делать с трафиком, для которого нет отдельного правила.
+                            Рекомендуется: входящие блокировать, исходящие разрешать.
+                        </MudText>
+
+                        <MudSelect T="FirewallDefaultPolicy"
+                                   @bind-Value="_editIncomingPolicy"
+                                   Label="Входящие соединения"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="mutateDisabled">
+                            <MudSelectItem T="FirewallDefaultPolicy" Value="FirewallDefaultPolicy.Deny">Блокировать (рекомендуется)</MudSelectItem>
+                            <MudSelectItem T="FirewallDefaultPolicy" Value="FirewallDefaultPolicy.Reject">Отклонять с ответом</MudSelectItem>
+                            <MudSelectItem T="FirewallDefaultPolicy" Value="FirewallDefaultPolicy.Allow">Разрешать все</MudSelectItem>
+                        </MudSelect>
+
+                        <MudSelect T="FirewallDefaultPolicy"
+                                   @bind-Value="_editOutgoingPolicy"
+                                   Label="Исходящие соединения"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="mutateDisabled">
+                            <MudSelectItem T="FirewallDefaultPolicy" Value="FirewallDefaultPolicy.Allow">Разрешать все (рекомендуется)</MudSelectItem>
+                            <MudSelectItem T="FirewallDefaultPolicy" Value="FirewallDefaultPolicy.Deny">Блокировать</MudSelectItem>
+                            <MudSelectItem T="FirewallDefaultPolicy" Value="FirewallDefaultPolicy.Reject">Отклонять</MudSelectItem>
+                        </MudSelect>
+
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   OnClick="SaveDefaultPoliciesAsync"
+                                   Disabled="mutateDisabled">
+                            Сохранить политики
+                        </MudButton>
+                    </MudStack>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="6">
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudStack Spacing="2">
+                        <MudText Typo="Typo.subtitle1"><b>Система и IPv6</b></MudText>
+
+                        <MudSwitch T="bool"
+                                   Value="@(_status?.Ipv6Enabled ?? true)"
+                                   ValueChanged="ToggleIpv6Async"
+                                   Label="Фильтровать также IPv6-трафик"
+                                   Color="Color.Primary"
+                                   Disabled="mutateDisabled" />
+
+                        <MudSwitch T="bool"
+                                   Value="@(_status?.IsServiceEnabledOnBoot ?? false)"
+                                   ValueChanged="ToggleBootServiceAsync"
+                                   Label="Автозапуск службы UFW при старте системы"
+                                   Color="Color.Primary"
+                                   Disabled="mutateDisabled" />
+
+                        <MudDivider />
+
+                        <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                            <MudButton Variant="Variant.Outlined"
+                                       StartIcon="@Icons.Material.Filled.Refresh"
+                                       OnClick="ReloadFirewallAsync"
+                                       Disabled="mutateDisabled">
+                                Перезагрузить правила
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.RestartAlt"
+                                       OnClick="ResetFirewallAsync"
+                                       Disabled="mutateDisabled">
+                                Сбросить настройки UFW
+                            </MudButton>
+                        </MudStack>
+                    </MudStack>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private sealed record RuleDisplayRow(
+        string NumberLabel,
+        bool HasBothStacks,
+        FirewallRuleInfo Primary,
+        IReadOnlyList<int> Indices);
+
+    private readonly CancellationTokenSource _disposeCts = new();
+
+    private int _activeTabIndex;
+    private bool _actionBusy;
+    private bool _disposed;
+
+    private FirewallStatusInfo? _status;
+    private string? _statusError;
+    private ModuleErrorCode? _statusErrorCode;
+
+    private IReadOnlyList<FirewallRuleInfo> _rules = [];
+    private string? _rulesError;
+    private bool _mergeIpv4AndIpv6 = true;
+    private string _rulesSearch = string.Empty;
+
+    private IReadOnlyList<FirewallListeningPortInfo> _ports = [];
+    private string? _portsError;
+    private bool _showLocalOnlyPorts;
+    private string _portsSearch = string.Empty;
+
+    private IReadOnlyList<FirewallAppProfileInfo> _apps = [];
+    private string? _appsError;
+
+    private bool _snapshotLoading;
+
+    private FirewallLogReportInfo? _logsReport;
+    private string? _logsError;
+    private ModuleErrorCode? _logsErrorCode;
+    private bool _logsLoading;
+    private FirewallLoggingLevel _selectedLoggingLevel = FirewallLoggingLevel.Low;
+
+    private IReadOnlyList<NetworkInterfaceInfo> _interfaces = [];
+    private string _suggestedLocalSubnet = "192.168.0.0/24";
+
+    private FirewallDefaultPolicy _editIncomingPolicy = FirewallDefaultPolicy.Deny;
+    private FirewallDefaultPolicy _editOutgoingPolicy = FirewallDefaultPolicy.Allow;
+
+    private bool _loadingAny => _snapshotLoading || _logsLoading;
+
+    private int DisplayedRulesCount => BuildRuleRows().Count;
+    private int ExternalPortsCount => _ports.Count(p => p.BindScope == PortBindScope.ExternalNetwork);
+
+    protected override async Task OnInitializedAsync()
+    {
+        ChangeCoordinator.StateChanged += OnCoordinatorStateChanged;
+        await LoadWorkspaceSnapshotAsync();
+        _ = LoadNetworkContextAsync();
+    }
+
+    private void OnCoordinatorStateChanged(PendingFirewallChangeInfo info)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (info.Status is FirewallPendingChangeStatus.Confirmed
+            or FirewallPendingChangeStatus.RolledBack
+            or FirewallPendingChangeStatus.PendingConfirmation)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await LoadWorkspaceSnapshotAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async Task OnTabIndexChangedAsync(int idx)
+    {
+        _activeTabIndex = idx;
+        if (idx == 3)
+        {
+            await LoadLogsAsync();
+        }
+        else
+        {
+            await LoadWorkspaceSnapshotAsync();
+        }
+    }
+
+    private async Task RefreshActiveTabAsync() => await OnTabIndexChangedAsync(_activeTabIndex);
+
+    private void ApplySnapshot(FirewallWorkspaceSnapshot snap)
+    {
+        _status = snap.Status;
+        _statusError = null;
+        _selectedLoggingLevel = snap.Status.LoggingLevel;
+        if (snap.Status.DefaultIncoming != FirewallDefaultPolicy.Disabled)
+        {
+            _editIncomingPolicy = snap.Status.DefaultIncoming;
+        }
+
+        if (snap.Status.DefaultOutgoing != FirewallDefaultPolicy.Disabled)
+        {
+            _editOutgoingPolicy = snap.Status.DefaultOutgoing;
+        }
+
+        _rules = snap.Rules;
+        _rulesError = snap.Status is { IsInstalled: true, CanInspectRules: false } && !string.IsNullOrWhiteSpace(snap.Status.DiagnosticNote)
+            ? snap.Status.DiagnosticNote
+            : null;
+        _ports = snap.ListeningPorts;
+        _portsError = null;
+        _apps = snap.AppProfiles;
+        _appsError = null;
+    }
+
+    private async Task LoadWorkspaceSnapshotAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _snapshotLoading = true;
+        _statusError = null;
+        try
+        {
+            ModuleResult<FirewallWorkspaceSnapshot> res = await FirewallService.GetWorkspaceSnapshotAsync(session, _disposeCts.Token);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _statusError = res.ErrorMessage ?? "Ошибка загрузки состояния фаервола.";
+                _statusErrorCode = res.ErrorCode;
+                return;
+            }
+
+            ApplySnapshot(res.Value);
+        }
+        finally
+        {
+            _snapshotLoading = false;
+        }
+    }
+
+    private async Task LoadStatusAsync() => await LoadWorkspaceSnapshotAsync();
+
+    private async Task LoadStatusAndRulesAsync() => await LoadWorkspaceSnapshotAsync();
+
+    private async Task LoadPortsAsync() => await LoadWorkspaceSnapshotAsync();
+
+    private async Task LoadAppsAsync() => await LoadWorkspaceSnapshotAsync();
+
+    private async Task LoadLogsAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _logsLoading = true;
+        _logsError = null;
+        try
+        {
+            ModuleResult<FirewallLogReportInfo> res = await FirewallService.GetLogsAsync(150, session, _disposeCts.Token);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _logsError = res.ErrorMessage ?? "Ошибка загрузки журнала.";
+                _logsErrorCode = res.ErrorCode;
+                return;
+            }
+
+            _logsReport = res.Value;
+            _selectedLoggingLevel = res.Value.CurrentLevel;
+        }
+        finally
+        {
+            _logsLoading = false;
+        }
+    }
+
+    private async Task LoadNetworkContextAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        try
+        {
+            ModuleResult<IReadOnlyList<NetworkInterfaceInfo>> res = await NetworkService.GetInterfacesAsync(session, _disposeCts.Token);
+            if (res.Succeeded && res.Value is not null)
+            {
+                _interfaces = res.Value.Where(i => !i.IsLoopback).ToList();
+                IPAddress? matchedIpv4 = null;
+                foreach (NetworkAddressInfo addr in _interfaces.SelectMany(i => i.Addresses))
+                {
+                    if (!string.IsNullOrWhiteSpace(addr.Address) &&
+                        IPAddress.TryParse(addr.Address, out IPAddress? parsed) &&
+                        parsed.AddressFamily == AddressFamily.InterNetwork)
+                    {
+                        matchedIpv4 = parsed;
+                        break;
+                    }
+                }
+
+                if (matchedIpv4 is not null)
+                {
+                    byte[] b = matchedIpv4.GetAddressBytes();
+                    _suggestedLocalSubnet = $"{b[0]}.{b[1]}.{b[2]}.0/24";
+                }
+            }
+        }
+        catch
+        {
+            // Optional helper enrichment only.
+        }
+    }
+
+    // ---------- Actions ----------
+
+    private async Task EnableFirewallAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _status is null) return;
+
+        bool autoAllow = false;
+        if (!_status.SessionProtection.IsSafeToEnable)
+        {
+            string portsStr = string.Join(", ", _status.SessionProtection.MissingCriticalPorts);
+            bool? confirmed = await ConfirmActionAsync(
+                "Защита от самоблокировки",
+                $"Для портов текущего подключения ({portsStr}) ещё нет разрешающих правил. Автоматически разрешить доступ к UTools и SSH перед включением фаервола?",
+                "Разрешить и включить",
+                Color.Primary);
+            if (confirmed != true)
+            {
+                return;
+            }
+
+            autoAllow = true;
+        }
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult<PendingFirewallChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
+                "Включение фаервола UFW",
+                (s, ct) => FirewallService.SetEnabledAsync(true, autoAllow, s, ct),
+                session,
+                ct: _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось включить фаервол.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Фаервол включён — подтвердите доступ в течение 60 секунд", Severity.Warning);
+            await LoadStatusAndRulesAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task DisableFirewallAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        bool? confirmed = await ConfirmActionAsync(
+            "Выключить фаервол?",
+            "Фильтрация входящего трафика будет остановлена. Правила сохранятся и продолжат действовать при повторном включении.",
+            "Выключить",
+            Color.Warning);
+        if (confirmed != true) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.SetEnabledAsync(false, false, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось выключить фаервол.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Фаервол выключен", Severity.Info);
+            await LoadStatusAndRulesAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task OpenAddRuleDialogAsync()
+    {
+        if (_actionBusy || _snapshotLoading) return;
+
+        if (_apps.Count == 0)
+        {
+            await LoadWorkspaceSnapshotAsync();
+        }
+
+        var parameters = new DialogParameters<AddFirewallRuleDialog>
+        {
+            { x => x.AppProfiles, _apps },
+            { x => x.Interfaces, _interfaces },
+            { x => x.SuggestedLocalSubnet, _suggestedLocalSubnet },
+            { x => x.ExistingRuleCount, _rules.Count },
+            { x => x.IsFirewallActive, _status?.State == FirewallActiveState.Active },
+            { x => x.IsIpv6Enabled, _status?.Ipv6Enabled ?? true }
+        };
+
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseButton = true
+        };
+
+        IDialogReference dialog = await DialogService.ShowAsync<AddFirewallRuleDialog>("Добавить правило фаервола", parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Правило добавлено", Severity.Success);
+            if (result.Data is FirewallWorkspaceSnapshot snap)
+            {
+                ApplySnapshot(snap);
+                StateHasChanged();
+                return;
+            }
+
+            _actionBusy = true;
+            StateHasChanged();
+            try
+            {
+                await LoadWorkspaceSnapshotAsync();
+            }
+            finally
+            {
+                _actionBusy = false;
+            }
+        }
+    }
+
+    private async Task DeleteRuleRowAsync(RuleDisplayRow row)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || _actionBusy || _snapshotLoading) return;
+
+        bool isCritical = row.Primary.IsSessionCritical && _status?.State == FirewallActiveState.Active;
+        string msg = isCritical
+            ? $"ВНИМАНИЕ: правило «{FormatRuleTarget(row.Primary)}» защищает текущее подключение ({row.Primary.SessionCriticalLabel}). Оно будет удалено с 60-секундным автооткатом при потере связи."
+            : $"Удалить правило для «{FormatRuleTarget(row.Primary)}» ({UiText.FirewallRuleActionName(row.Primary.Action)})?";
+
+        bool? confirmed = await ConfirmActionAsync(
+            "Удаление правила",
+            msg,
+            "Удалить",
+            isCritical ? Color.Warning : Color.Error);
+        if (confirmed != true || _actionBusy || _snapshotLoading) return;
+
+        IReadOnlyList<FirewallRuleInfo> previousRules = _rules;
+        var deletingSet = row.Indices.ToHashSet();
+
+        _actionBusy = true;
+        _rules = _rules.Where(r => !deletingSet.Contains(r.Index)).ToList();
+        StateHasChanged();
+        try
+        {
+            if (isCritical)
+            {
+                ModuleResult<PendingFirewallChangeInfo> protRes = await ChangeCoordinator.ApplyProtectedAsync(
+                    $"Удаление правила {FormatRuleTarget(row.Primary)}",
+                    (s, ct) => FirewallService.DeleteRulesByIndicesAsync(row.Indices, allowCriticalDeletion: true, s, ct),
+                    session,
+                    ct: _disposeCts.Token);
+
+                if (!protRes.Succeeded)
+                {
+                    _rules = previousRules;
+                    Snackbar.Add(protRes.ErrorMessage ?? "Не удалось удалить правило.", Severity.Error);
+                    return;
+                }
+
+                Snackbar.Add("Правило удалено — подтвердите доступ в течение 60 секунд", Severity.Warning);
+            }
+            else
+            {
+                ModuleResult res = await FirewallService.DeleteRulesByIndicesAsync(row.Indices, allowCriticalDeletion: true, session, _disposeCts.Token);
+                if (!res.Succeeded)
+                {
+                    _rules = previousRules;
+                    Snackbar.Add(res.ErrorMessage ?? "Не удалось удалить правило.", Severity.Error);
+                    return;
+                }
+
+                Snackbar.Add("Правило удалено", Severity.Success);
+            }
+
+            await LoadWorkspaceSnapshotAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task MoveRuleAsync(int index, bool moveUp)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.MoveRuleAsync(index, moveUp, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить порядок правил.", Severity.Error);
+                return;
+            }
+
+            await LoadStatusAndRulesAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task QuickOpenPortAsync(FirewallListeningPortInfo port, FirewallRuleAction action)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            string comment = string.IsNullOrWhiteSpace(port.ProcessName)
+                ? $"Порт {port.Port}"
+                : port.ProcessName;
+
+            var req = new FirewallRuleCreateRequest(
+                Action: action,
+                Direction: FirewallDirection.Incoming,
+                PortOrApp: port.Port.ToString(CultureInfo.InvariantCulture),
+                IsAppProfile: false,
+                Protocol: port.Protocol,
+                Comment: comment);
+
+            ModuleResult res = await FirewallService.AddRuleAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось открыть порт.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"Порт {port.Port}/{port.Protocol.ToString().ToLowerInvariant()} открыт", Severity.Success);
+            await LoadWorkspaceSnapshotAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task QuickClosePortAsync(FirewallListeningPortInfo port)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || port.MatchingRuleIndices.Count == 0) return;
+
+        bool isCritical = port.IsSessionCritical && _status?.State == FirewallActiveState.Active;
+        string msg = isCritical
+            ? $"ВНИМАНИЕ: порт {port.Port} используется текущим подключением ({port.SessionCriticalLabel}). Закрытие выполнится с 60-секундным автооткатом."
+            : $"Удалить разрешающие правила для порта {port.Port}/{port.Protocol.ToString().ToLowerInvariant()} ({port.ProcessName ?? "сервис"})?";
+
+        bool? confirmed = await ConfirmActionAsync("Закрыть порт", msg, "Закрыть порт", Color.Error);
+        if (confirmed != true) return;
+
+        _actionBusy = true;
+        try
+        {
+            if (isCritical)
+            {
+                ModuleResult<PendingFirewallChangeInfo> protRes = await ChangeCoordinator.ApplyProtectedAsync(
+                    $"Закрытие порта {port.Port}",
+                    (s, ct) => FirewallService.DeleteRulesByIndicesAsync(port.MatchingRuleIndices, allowCriticalDeletion: true, s, ct),
+                    session,
+                    ct: _disposeCts.Token);
+                if (!protRes.Succeeded)
+                {
+                    Snackbar.Add(protRes.ErrorMessage ?? "Не удалось закрыть порт.", Severity.Error);
+                    return;
+                }
+            }
+            else
+            {
+                ModuleResult res = await FirewallService.DeleteRulesByIndicesAsync(port.MatchingRuleIndices, allowCriticalDeletion: true, session, _disposeCts.Token);
+                if (!res.Succeeded)
+                {
+                    Snackbar.Add(res.ErrorMessage ?? "Не удалось закрыть порт.", Severity.Error);
+                    return;
+                }
+                Snackbar.Add($"Правила для порта {port.Port} удалены", Severity.Success);
+            }
+
+            await LoadWorkspaceSnapshotAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task SetAppProfileAccessAsync(string profileName, FirewallRuleAction? action)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.SetAppProfileAccessAsync(profileName, action, null, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось обновить правило приложения.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"Профиль '{profileName}' обновлён", Severity.Success);
+            await LoadWorkspaceSnapshotAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task OnLoggingLevelChangedAsync(FirewallLoggingLevel level)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _selectedLoggingLevel = level;
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.SetLoggingLevelAsync(level, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить уровень журнала.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Уровень журналирования обновлён", Severity.Success);
+            await LoadLogsAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task BlockIpAsync(string ip)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        bool? confirmed = await ConfirmActionAsync(
+            "Заблокировать IP-адрес",
+            $"Добавить запрещающее правило на первую позицию списка для адреса {ip}?",
+            "Заблокировать",
+            Color.Error);
+        if (confirmed != true) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.BlockIpAddressAsync(ip, $"Заблокирован из журнала ({ip})", session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось заблокировать IP.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"IP-адрес {ip} заблокирован", Severity.Success);
+            await LoadStatusAndRulesAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task SaveDefaultPoliciesAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            bool protect = _status?.State == FirewallActiveState.Active &&
+                           _editIncomingPolicy is FirewallDefaultPolicy.Deny or FirewallDefaultPolicy.Reject;
+
+            if (protect)
+            {
+                ModuleResult<PendingFirewallChangeInfo> protRes = await ChangeCoordinator.ApplyProtectedAsync(
+                    "Изменение политик по умолчанию UFW",
+                    (s, ct) => FirewallService.SetDefaultPoliciesAsync(_editIncomingPolicy, _editOutgoingPolicy, null, s, ct),
+                    session,
+                    ct: _disposeCts.Token);
+                if (!protRes.Succeeded)
+                {
+                    Snackbar.Add(protRes.ErrorMessage ?? "Не удалось сохранить политики.", Severity.Error);
+                    return;
+                }
+                Snackbar.Add("Политики применены — подтвердите доступ в течение 60 секунд", Severity.Warning);
+            }
+            else
+            {
+                ModuleResult res = await FirewallService.SetDefaultPoliciesAsync(_editIncomingPolicy, _editOutgoingPolicy, null, session, _disposeCts.Token);
+                if (!res.Succeeded)
+                {
+                    Snackbar.Add(res.ErrorMessage ?? "Не удалось сохранить политики.", Severity.Error);
+                    return;
+                }
+                Snackbar.Add("Политики по умолчанию сохранены", Severity.Success);
+            }
+
+            await LoadStatusAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task ToggleIpv6Async(bool enabled)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.SetIpv6EnabledAsync(enabled, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить настройку IPv6.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(enabled ? "Фильтрация IPv6 включена" : "Фильтрация IPv6 отключена", Severity.Success);
+            await LoadStatusAndRulesAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task ToggleBootServiceAsync(bool enabled)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.SetServiceBootEnabledAsync(enabled, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить автозапуск службы.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(enabled ? "Автозапуск UFW включён" : "Автозапуск UFW отключён", Severity.Success);
+            await LoadStatusAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task ReloadFirewallAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.ReloadAsync(session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось перезагрузить UFW.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Правила UFW перезагружены", Severity.Success);
+            await LoadStatusAndRulesAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task ResetFirewallAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        bool? confirmed = await ConfirmActionAsync(
+            "Сбросить настройки UFW?",
+            "Все пользовательские правила будут удалены, а фаервол выключится. Продолжить?",
+            "Сбросить",
+            Color.Error);
+        if (confirmed != true) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await FirewallService.ResetAsync(session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось выполнить сброс UFW.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Настройки UFW сброшены", Severity.Info);
+            await LoadWorkspaceSnapshotAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    // ---------- View Formatting & Filtering ----------
+
+    private List<RuleDisplayRow> BuildRuleRows()
+    {
+        List<RuleDisplayRow> rows;
+        if (!_mergeIpv4AndIpv6)
+        {
+            rows = _rules
+                .Select(r => new RuleDisplayRow(r.Index.ToString(CultureInfo.InvariantCulture), false, r, [r.Index]))
+                .ToList();
+        }
+        else
+        {
+            rows = [];
+            var consumed = new HashSet<int>();
+            foreach (FirewallRuleInfo r in _rules)
+            {
+                if (consumed.Contains(r.Index)) continue;
+
+                FirewallRuleInfo? pair = null;
+                if (!r.IsIpv6 && r.SourceAddress is null)
+                {
+                    pair = _rules.FirstOrDefault(other =>
+                        other.IsIpv6 &&
+                        !consumed.Contains(other.Index) &&
+                        other.Action == r.Action &&
+                        other.Direction == r.Direction &&
+                        string.Equals(other.ToDisplay, r.ToDisplay, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(other.InterfaceName, r.InterfaceName, StringComparison.OrdinalIgnoreCase) &&
+                        other.SourceAddress is null &&
+                        string.Equals(other.Comment, r.Comment, StringComparison.Ordinal));
+                }
+
+                if (pair is not null)
+                {
+                    consumed.Add(r.Index);
+                    consumed.Add(pair.Index);
+                    rows.Add(new RuleDisplayRow(
+                        $"{r.Index}, {pair.Index}",
+                        true,
+                        r,
+                        [r.Index, pair.Index]));
+                }
+                else
+                {
+                    consumed.Add(r.Index);
+                    rows.Add(new RuleDisplayRow(
+                        r.Index.ToString(CultureInfo.InvariantCulture),
+                        false,
+                        r,
+                        [r.Index]));
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(_rulesSearch))
+        {
+            string q = _rulesSearch.Trim();
+            rows = rows.Where(row =>
+                row.Primary.ToDisplay.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                row.Primary.FromDisplay.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                (row.Primary.Comment?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (row.Primary.InterfaceName?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false))
+                .ToList();
+        }
+
+        return rows;
+    }
+
+    private List<FirewallListeningPortInfo> GetFilteredPorts()
+    {
+        IEnumerable<FirewallListeningPortInfo> q = _ports;
+        if (!_showLocalOnlyPorts)
+        {
+            q = q.Where(p => p.BindScope == PortBindScope.ExternalNetwork);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_portsSearch))
+        {
+            string term = _portsSearch.Trim();
+            q = q.Where(p =>
+                p.Port.ToString(CultureInfo.InvariantCulture).Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                (p.ProcessName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+
+        return q.ToList();
+    }
+
+    private bool CanMoveRule(FirewallRuleInfo rule, bool moveUp)
+    {
+        List<FirewallRuleInfo> sameFamily = _rules.Where(r => r.IsIpv6 == rule.IsIpv6).ToList();
+        int pos = sameFamily.FindIndex(r => r.Index == rule.Index);
+        if (pos < 0) return false;
+        return moveUp ? pos > 0 : pos < sameFamily.Count - 1;
+    }
+
+    private static string FormatRuleTarget(FirewallRuleInfo r)
+    {
+        if (r.IsAppProfile)
+        {
+            return $"Приложение: {r.PortOrApp}";
+        }
+
+        return r.ToDisplay.Equals("Anywhere", StringComparison.OrdinalIgnoreCase) ? "Все порты" : r.ToDisplay;
+    }
+
+    private static string FormatFromDisplay(FirewallRuleInfo r, bool hasBothStacks)
+    {
+        if (r.SourceAddress is null)
+        {
+            if (hasBothStacks) return "Все";
+            return r.IsIpv6 ? "Все (IPv6)" : "Все (IPv4)";
+        }
+
+        return r.SourceAddress;
+    }
+
+    private async Task<bool?> ConfirmActionAsync(string title, string message, string confirmText, Color confirmColor)
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, message },
+            { x => x.ButtonText, confirmText },
+            { x => x.Color, confirmColor }
+        };
+
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>(title, parameters);
+        DialogResult? res = await dialog.Result;
+        return res is { Canceled: false };
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ChangeCoordinator.StateChanged -= OnCoordinatorStateChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

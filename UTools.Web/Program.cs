@@ -4,6 +4,7 @@ using UTools.CommandRunner.Auth;
 using UTools.CommandRunner.Execution;
 using UTools.CommandRunner.Files;
 using UTools.Modules.Disks;
+using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Users;
@@ -30,6 +31,8 @@ builder.Services.AddSingleton<INetworkChangeCoordinator, NetworkChangeCoordinato
 builder.Services.AddSingleton<INetworkDiagnosticService, LinuxNetworkDiagnosticService>();
 builder.Services.AddSingleton<IDiskManagementService, LinuxDiskManagementService>();
 builder.Services.AddSingleton<IDiskJobCoordinator, DiskJobCoordinator>();
+builder.Services.AddSingleton<IFirewallManagementService, LinuxFirewallManagementService>();
+builder.Services.AddSingleton<IFirewallChangeCoordinator, FirewallChangeCoordinator>();
 
 // Scoped in Blazor Server == one instance per circuit. Disposing the circuit zeroes the in-memory password.
 builder.Services.AddScoped<WebSessionState>();

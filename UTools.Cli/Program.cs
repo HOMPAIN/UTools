@@ -9,6 +9,7 @@ using UTools.CommandRunner.Models;
 using UTools.CommandRunner.Session;
 using UTools.Modules.Common;
 using UTools.Modules.Disks;
+using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Users;
@@ -25,6 +26,8 @@ INetworkDiagnosticService networkDiagnosticService = new LinuxNetworkDiagnosticS
 using INetworkChangeCoordinator networkChangeCoordinator = new NetworkChangeCoordinator(commandRunner, fileAccessor);
 IDiskManagementService diskService = new LinuxDiskManagementService(commandRunner, fileAccessor);
 using IDiskJobCoordinator diskJobCoordinator = new DiskJobCoordinator(commandRunner);
+IFirewallManagementService firewallService = new LinuxFirewallManagementService(commandRunner, fileAccessor);
+using IFirewallChangeCoordinator firewallChangeCoordinator = new FirewallChangeCoordinator(commandRunner, fileAccessor);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -53,6 +56,8 @@ try
         "self-test-network" => await HandleSelfTestNetworkAsync(subArgs, authService, networkService, networkDiagnosticService, networkChangeCoordinator).ConfigureAwait(false),
         "disks" => await HandleDisksCommandAsync(subArgs, diskService, authService).ConfigureAwait(false),
         "self-test-disks" => await HandleSelfTestDisksAsync(subArgs, commandRunner, authService, diskService, diskJobCoordinator).ConfigureAwait(false),
+        "firewall" => await FirewallCliCommands.HandleFirewallAsync(subArgs, firewallService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
+        "self-test-firewall" => await FirewallCliCommands.HandleSelfTestFirewallAsync(subArgs, commandRunner, fileAccessor, authService, firewallService, firewallChangeCoordinator, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -3370,5 +3375,10 @@ static void PrintUsage()
           disks busy --path <mountOrDevice> [--user <name> --pass-env <VAR>] [--json]
           disks mount-network --protocol smb|nfs --server <host> --remote <path> --mount-point <path> [--username <u > --password-env <VAR> --domain <d> | --guest] [--version <v>] [--ro] [--no-user-write] [--persist] [--user <name> --pass-env <VAR>] [--json]
           self-test-disks [--user <name> --pass-env <VAR>] [--json]
+          firewall status|rules|ports|apps|logs [--limit <N>] [--user <name> --pass-env <VAR>] [--json]
+          firewall add-rule [--action allow|deny|reject|limit] [--dir in|out] [--port <spec> | --app <name>] [--proto tcp|udp] [--ipv4|--ipv6] [--from <cidr>] [--iface <name>] [--comment <text>] [--insert <N>] [--user <name> --pass-env <VAR>] [--json]
+          firewall delete-rule --index <N> [--allow-critical] [--user <name> --pass-env <VAR>] [--json]
+          firewall enable|disable|reload [--auto-allow] [--user <name> --pass-env <VAR>] [--json]
+          self-test-firewall [--user <name> --pass-env <VAR>] [--json]
         """);
 }

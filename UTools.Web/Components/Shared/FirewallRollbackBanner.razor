@@ -1,0 +1,197 @@
+@implements IDisposable
+@inject IFirewallChangeCoordinator ChangeCoordinator
+@inject WebSessionState SessionState
+@inject ISnackbar Snackbar
+
+@if (ChangeCoordinator.CurrentChange is { } info && ShouldShow(info))
+{
+    bool isPending = info.Status == FirewallPendingChangeStatus.PendingConfirmation;
+    bool isActiveTransition = info.Status is FirewallPendingChangeStatus.Confirming or FirewallPendingChangeStatus.RollingBack;
+    bool isActive = isPending || isActiveTransition;
+    bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+    double progressPct = info.TimeoutSeconds > 0
+        ? Math.Clamp(info.AutoRollbackRemainingSeconds * 100.0 / info.TimeoutSeconds, 0, 100)
+        : 0;
+
+    Severity alertSeverity = info.Status switch
+    {
+        FirewallPendingChangeStatus.Confirmed => Severity.Success,
+        FirewallPendingChangeStatus.RolledBack => Severity.Info,
+        FirewallPendingChangeStatus.RollbackFailed => Severity.Error,
+        _ => Severity.Warning
+    };
+
+    <MudPaper Outlined="true" Class="pa-3 mb-3">
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Variant="Variant.Filled"
+                         Color="@UiText.FirewallPendingStatusColor(info.Status)">
+                    @UiText.FirewallPendingStatusName(info.Status)
+                </MudChip>
+                <MudText Typo="Typo.subtitle1"><b>@info.OperationTitle</b></MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Инициатор: @info.InitiatedBy • UFW
+                </MudText>
+                <MudSpacer />
+                @if (isPending)
+                {
+                    <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+                        <MudStack Row="true" Spacing="1">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Success"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Check"
+                                       OnClick="@(() => ConfirmAsync(info.ChangeId))"
+                                       Disabled="@(!canSudo || _actionBusy)">
+                                Подтвердить
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.Undo"
+                                       OnClick="@(() => RollbackNowAsync(info.ChangeId))"
+                                       Disabled="@(!canSudo || _actionBusy)">
+                                Откатить сейчас
+                            </MudButton>
+                        </MudStack>
+                    </MudTooltip>
+                }
+                else if (!isActive)
+                {
+                    <MudButton Variant="Variant.Text"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Close"
+                               OnClick="@(() => Dismiss(info.ChangeId))">
+                        Скрыть
+                    </MudButton>
+                }
+            </MudStack>
+
+            @if (isPending)
+            {
+                <MudProgressLinear Color="Color.Warning"
+                                   Value="@progressPct"
+                                   Rounded="true"
+                                   Size="Size.Medium" />
+                <MudText Typo="Typo.body2">
+                    Автоматический откат через <b>@info.AutoRollbackRemainingSeconds</b> сек, если не нажать «Подтвердить».
+                    Если соединение с веб-панелью или SSH пропало, просто подождите окончания таймера.
+                </MudText>
+            }
+            else if (isActiveTransition)
+            {
+                <MudProgressLinear Color="Color.Primary"
+                                   Indeterminate="true"
+                                   Rounded="true"
+                                   Size="Size.Medium" />
+                <MudText Typo="Typo.body2">@(info.StatusMessage ?? "Применение…")</MudText>
+            }
+            else
+            {
+                <MudAlert Severity="@alertSeverity" Dense="true" Variant="Variant.Outlined">
+                    <div>@(info.StatusMessage ?? UiText.FirewallPendingStatusName(info.Status))</div>
+                    @if (!string.IsNullOrWhiteSpace(info.ErrorMessage))
+                    {
+                        <div class="utools-mono utools-break mt-1">@info.ErrorMessage</div>
+                    }
+                </MudAlert>
+            }
+        </MudStack>
+    </MudPaper>
+}
+
+@code {
+    private Guid? _dismissedChangeId;
+    private bool _actionBusy;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        ChangeCoordinator.StateChanged += OnStateChanged;
+    }
+
+    private bool ShouldShow(PendingFirewallChangeInfo info)
+    {
+        if (info.Status is FirewallPendingChangeStatus.PendingConfirmation
+            or FirewallPendingChangeStatus.Confirming
+            or FirewallPendingChangeStatus.RollingBack)
+        {
+            return true;
+        }
+
+        return _dismissedChangeId != info.ChangeId;
+    }
+
+    private void Dismiss(Guid changeId) => _dismissedChangeId = changeId;
+
+    private async Task ConfirmAsync(Guid changeId)
+    {
+        _actionBusy = true;
+        try
+        {
+            ModuleResult<PendingFirewallChangeInfo> res = await ChangeCoordinator.ConfirmAsync(changeId);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось подтвердить изменения фаервола.", Severity.Error);
+            }
+            else
+            {
+                Snackbar.Add("Настройки фаервола подтверждены", Severity.Success);
+            }
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private async Task RollbackNowAsync(Guid changeId)
+    {
+        _actionBusy = true;
+        try
+        {
+            ModuleResult<PendingFirewallChangeInfo> res = await ChangeCoordinator.RollbackNowAsync(changeId);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось выполнить откат фаервола.", Severity.Error);
+            }
+            else
+            {
+                Snackbar.Add("Выполнен откат правил фаервола", Severity.Info);
+            }
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private void OnStateChanged(PendingFirewallChangeInfo info)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (info.Status == FirewallPendingChangeStatus.PendingConfirmation && _dismissedChangeId == info.ChangeId)
+        {
+            _dismissedChangeId = null;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (!_disposed)
+            {
+                StateHasChanged();
+            }
+        });
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ChangeCoordinator.StateChanged -= OnStateChanged;
+    }
+}

@@ -1,0 +1,407 @@
+@using UTools.Modules.Disks.Internal
+@implements IDisposable
+@inject IDiskManagementService DiskService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Подключает общую сетевую папку SMB/CIFS или экспорт NFS как локальную директорию Linux.
+            </MudText>
+
+            <MudRadioGroup T="NetworkShareProtocol"
+                           Value="_protocol"
+                           ValueChanged="OnProtocolChanged"
+                           Disabled="_busy">
+                <MudRadio T="NetworkShareProtocol" Value="NetworkShareProtocol.Smb" Color="Color.Primary">
+                    SMB / CIFS (Windows, Samba, NAS)
+                </MudRadio>
+                <MudRadio T="NetworkShareProtocol" Value="NetworkShareProtocol.Nfs" Color="Color.Primary">
+                    NFS (Linux / NAS)
+                </MudRadio>
+            </MudRadioGroup>
+
+            @{
+                bool missingHelper = IsRequiredHelperMissing();
+            }
+            @if (missingHelper)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
+                    @if (_protocol == NetworkShareProtocol.Smb)
+                    {
+                        <span>На сервере отсутствует утилита <b class="utools-mono">mount.cifs</b>. Установите пакет <b class="utools-mono">cifs-utils</b> в разделе «Пакеты».</span>
+                    }
+                    else
+                    {
+                        <span>На сервере отсутствует утилита <b class="utools-mono">mount.nfs</b>. Установите пакет <b class="utools-mono">nfs-common</b> в разделе «Пакеты».</span>
+                    }
+                </MudAlert>
+            }
+
+            <MudTextField T="string"
+                          Value="_server"
+                          ValueChanged="OnServerChanged"
+                          Label="Сервер (IP или имя хоста)"
+                          Placeholder="@(_protocol == NetworkShareProtocol.Smb ? "192.168.1.10 или //192.168.1.10/Share" : "192.168.1.10 или 192.168.1.10:/export/data")"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField T="string"
+                          Value="_remotePath"
+                          ValueChanged="OnRemotePathChanged"
+                          Label="@(_protocol == NetworkShareProtocol.Smb ? "Общая папка (Share)" : "Путь экспорта NFS")"
+                          Placeholder="@(_protocol == NetworkShareProtocol.Smb ? "Public или Media/Movies" : "/export/data")"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField T="string"
+                          Value="_mountPoint"
+                          ValueChanged="OnMountPointChanged"
+                          Label="Точка монтирования"
+                          Placeholder="/mnt/net-share"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            @if (_protocol == NetworkShareProtocol.Smb)
+            {
+                <MudSwitch T="bool"
+                           @bind-Value="_guest"
+                           Color="Color.Primary"
+                           Disabled="_busy"
+                           Label="Гостевой доступ (без логина и пароля)" />
+
+                @if (!_guest)
+                {
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string"
+                                          @bind-Value="_username"
+                                          Label="Имя пользователя"
+                                          Required="true"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Disabled="_busy" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string"
+                                          @bind-Value="_password"
+                                          Label="Пароль"
+                                          InputType="@(_showPassword ? InputType.Text : InputType.Password)"
+                                          Adornment="Adornment.End"
+                                          AdornmentIcon="@(_showPassword ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                                          OnAdornmentClick="@(() => _showPassword = !_showPassword)"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Disabled="_busy" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField T="string"
+                                          @bind-Value="_domain"
+                                          Label="Домен / рабочая группа (необязательно)"
+                                          Placeholder="WORKGROUP"
+                                          Clearable="true"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Disabled="_busy" />
+                        </MudItem>
+                    </MudGrid>
+                }
+            }
+
+            <MudSelect T="string"
+                       @bind-Value="_protocolVersion"
+                       Label="Версия протокола"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Disabled="_busy">
+                <MudSelectItem T="string" Value="@string.Empty">Авто (по умолчанию)</MudSelectItem>
+                @if (_protocol == NetworkShareProtocol.Smb)
+                {
+                    <MudSelectItem T="string" Value="@("3.1.1")">SMB 3.1.1</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("3.0")">SMB 3.0</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("2.1")">SMB 2.1</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("2.0")">SMB 2.0</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("1.0")">SMB 1.0 (устаревший)</MudSelectItem>
+                }
+                else
+                {
+                    <MudSelectItem T="string" Value="@("4.2")">NFS v4.2</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("4.1")">NFS v4.1</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("4.0")">NFS v4.0</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("4")">NFS v4</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("3")">NFS v3</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_protocol == NetworkShareProtocol.Smb)
+            {
+                <MudCheckBox T="bool"
+                             @bind-Value="_allowRegularUserWrite"
+                             Color="Color.Primary"
+                             Disabled="@(_busy || _readOnly)"
+                             Label="Разрешить запись всем пользователям (file_mode=0666, dir_mode=0777)" />
+            }
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_readOnly"
+                         Color="Color.Warning"
+                         Disabled="_busy"
+                         Label="Только для чтения" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_persistInFstab"
+                         Color="Color.Info"
+                         Disabled="_busy"
+                         Label="Подключать автоматически при загрузке (/etc/fstab, с _netdev и nofail)" />
+
+            @if (_protocol == NetworkShareProtocol.Smb && !_guest && _persistInFstab)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Логин и пароль сохраняются не в <span class="utools-mono">/etc/fstab</span>, а в защищённом файле
+                    <span class="utools-mono">/etc/utools/cifs-credentials/*.cred</span> (<span class="utools-mono">chmod 0600</span>, владелец <span class="utools-mono">root</span>).
+                </MudText>
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось подключить сетевой ресурс" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || IsRequiredHelperMissing())">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Подключение…</span>
+            }
+            else
+            {
+                <span>Подключить</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private NetworkShareProtocol _protocol = NetworkShareProtocol.Smb;
+    private string _server = string.Empty;
+    private string _remotePath = string.Empty;
+    private string _mountPoint = "/mnt/net-share";
+    private bool _mountPointEditedManually;
+    private bool _guest;
+    private string _username = string.Empty;
+    private string _password = string.Empty;
+    private string? _domain;
+    private bool _showPassword;
+    private string _protocolVersion = string.Empty;
+    private bool _allowRegularUserWrite = true;
+    private bool _readOnly;
+    private bool _persistInFstab;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public DiskToolCapabilitiesDto? Capabilities { get; set; }
+
+    [Parameter]
+    public NetworkShareProtocol InitialProtocol { get; set; } = NetworkShareProtocol.Smb;
+
+    [Parameter]
+    public string? InitialServer { get; set; }
+
+    [Parameter]
+    public string? InitialRemotePath { get; set; }
+
+    [Parameter]
+    public string? InitialMountPoint { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _protocol = InitialProtocol;
+        _server = InitialServer ?? string.Empty;
+        _remotePath = InitialRemotePath ?? string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(InitialMountPoint))
+        {
+            _mountPoint = InitialMountPoint;
+            _mountPointEditedManually = true;
+        }
+        else
+        {
+            UpdateSuggestedMountPoint();
+        }
+    }
+
+    private bool IsRequiredHelperMissing() => _protocol switch
+    {
+        NetworkShareProtocol.Smb => Capabilities is { HasMountCifs: false },
+        NetworkShareProtocol.Nfs => Capabilities is { HasMountNfs: false },
+        _ => false
+    };
+
+    private void OnProtocolChanged(NetworkShareProtocol next)
+    {
+        if (_protocol == next) return;
+        _protocol = next;
+        _protocolVersion = string.Empty;
+        _error = null;
+        _errorCode = null;
+        UpdateSuggestedMountPoint();
+    }
+
+    private void OnServerChanged(string? value)
+    {
+        string raw = value ?? string.Empty;
+        string trimmed = raw.Trim();
+
+        // Allow pasting full UNC/NFS paths directly into the server field.
+        string candidate = trimmed.StartsWith(@"\\", StringComparison.Ordinal)
+            ? "//" + trimmed[2..].Replace('\\', '/')
+            : trimmed;
+
+        if (DiskPathValidator.TryParseNetworkSourceSpec(candidate, out NetworkShareProtocol parsedProto, out string parsedServer, out string parsedRemote))
+        {
+            _protocol = parsedProto;
+            _protocolVersion = string.Empty;
+            _server = parsedServer;
+            _remotePath = parsedRemote;
+            UpdateSuggestedMountPoint();
+            return;
+        }
+
+        _server = raw;
+        UpdateSuggestedMountPoint();
+    }
+
+    private void OnRemotePathChanged(string? value)
+    {
+        _remotePath = value ?? string.Empty;
+        UpdateSuggestedMountPoint();
+    }
+
+    private void OnMountPointChanged(string? value)
+    {
+        _mountPoint = value ?? string.Empty;
+        _mountPointEditedManually = !string.IsNullOrWhiteSpace(_mountPoint);
+    }
+
+    private void UpdateSuggestedMountPoint()
+    {
+        if (_mountPointEditedManually)
+        {
+            return;
+        }
+
+        string rawName = !string.IsNullOrWhiteSpace(_remotePath)
+            ? _remotePath.Trim().Replace('\\', '/').Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "share"
+            : !string.IsNullOrWhiteSpace(_server)
+                ? _server.Trim()
+                : "share";
+
+        string slug = DiskPathValidator.SanitizeSegmentForPath(rawName, "share");
+        _mountPoint = $"/mnt/net-{slug}";
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_server))
+        {
+            _error = "Укажите адрес сервера (IP или имя хоста).";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_remotePath))
+        {
+            _error = _protocol == NetworkShareProtocol.Smb
+                ? "Укажите имя общей папки (share)."
+                : "Укажите путь экспорта NFS.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_mountPoint))
+        {
+            _error = "Укажите точку монтирования.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            var req = new DiskNetworkMountRequest(
+                Protocol: _protocol,
+                Server: _server.Trim(),
+                RemotePath: _remotePath.Trim(),
+                MountPoint: _mountPoint.Trim(),
+                Username: _protocol == NetworkShareProtocol.Smb && !_guest ? _username.Trim() : null,
+                Password: _protocol == NetworkShareProtocol.Smb && !_guest ? _password : null,
+                Domain: _protocol == NetworkShareProtocol.Smb && !_guest && !string.IsNullOrWhiteSpace(_domain) ? _domain.Trim() : null,
+                Guest: _protocol == NetworkShareProtocol.Smb && _guest,
+                ProtocolVersion: string.IsNullOrWhiteSpace(_protocolVersion) ? null : _protocolVersion,
+                ReadOnly: _readOnly,
+                AllowRegularUserWrite: !_readOnly && _allowRegularUserWrite,
+                PersistInFstab: _persistInFstab);
+
+            ModuleResult res = await DiskService.MountNetworkShareAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(_mountPoint.Trim()));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

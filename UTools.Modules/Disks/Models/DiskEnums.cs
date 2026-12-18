@@ -127,3 +127,12 @@ public enum DiskJobState
     Failed,
     Cancelled
 }
+
+/// <summary>
+/// Network filesystem protocol supported for remote share mounting.
+/// </summary>
+public enum NetworkShareProtocol
+{
+    Smb,
+    Nfs
+}

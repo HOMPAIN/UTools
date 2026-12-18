@@ -334,6 +334,18 @@ internal static class FstabCodec
             .Replace("\\011", "\t", StringComparison.Ordinal);
     }
 
+    private static string EscapeFstabToken(string token)
+    {
+        if (!token.Contains(' ', StringComparison.Ordinal) && !token.Contains('\t', StringComparison.Ordinal))
+        {
+            return token;
+        }
+
+        return token
+            .Replace(" ", "\\040", StringComparison.Ordinal)
+            .Replace("\t", "\\011", StringComparison.Ordinal);
+    }
+
     private static string FormatFstabLine(
         string spec,
         string mountPoint,
@@ -344,7 +356,7 @@ internal static class FstabCodec
     {
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{spec}\t{mountPoint}\t{filesystem}\t{options}\t{dump}\t{pass}");
+            $"{EscapeFstabToken(spec)}\t{EscapeFstabToken(mountPoint)}\t{filesystem}\t{options}\t{dump}\t{pass}");
     }
 
     private static FstabCodecMutationResult Fail(string? content, ModuleErrorCode code, string message)

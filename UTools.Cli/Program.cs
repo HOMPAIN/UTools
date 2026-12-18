@@ -1760,6 +1760,7 @@ static async Task<int> HandleDisksCommandAsync(
         "raid" => await HandleDisksRaidAsync(actionArgs, diskService, authService).ConfigureAwait(false),
         "health" => await HandleDisksHealthAsync(actionArgs, diskService, authService).ConfigureAwait(false),
         "busy" => await HandleDisksBusyAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        "mount-network" => await HandleDisksMountNetworkAsync(actionArgs, diskService, authService).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown disks subcommand '{action}'.", json)
     };
 }
@@ -1788,7 +1789,7 @@ static async Task<int> HandleDisksCapabilitiesAsync(
         else
         {
             DiskToolCapabilitiesDto c = res.Value;
-            Console.WriteLine($"Parted={c.HasParted} | Sfdisk={c.HasSfdisk} | Smartctl={c.HasSmartctl} | Mdadm={c.HasMdadm} | Losetup={c.HasLosetup} | Fuser={c.HasFuser} | Lsof={c.HasLsof} | Udisksctl={c.HasUdisksctl}");
+            Console.WriteLine($"Parted={c.HasParted} | Sfdisk={c.HasSfdisk} | Smartctl={c.HasSmartctl} | Mdadm={c.HasMdadm} | Losetup={c.HasLosetup} | Fuser={c.HasFuser} | Lsof={c.HasLsof} | Udisksctl={c.HasUdisksctl} | MountCifs={c.HasMountCifs} | MountNfs={c.HasMountNfs}");
             foreach (DiskFilesystemSupportDto fs in c.Filesystems)
             {
                 Console.WriteLine($"  {fs.Filesystem} | Format={fs.CanFormat} | Label={fs.CanLabel} | Check={fs.CanCheck} | GrowOnline={fs.CanGrowOnline} | GrowOffline={fs.CanGrowOffline}");
@@ -1953,7 +1954,7 @@ static async Task<int> HandleDisksMountsAsync(
         {
             foreach (DiskMountEntryDto e in res.Value.Entries)
             {
-                Console.WriteLine($"{e.SourceDevice} -> {e.MountPoint ?? "-"} | Fs={e.Filesystem ?? "-"} | Mounted={e.IsMounted} | Fstab={e.HasFstabEntry} | Protected={e.IsSystemProtected}");
+                Console.WriteLine($"{e.SourceDevice} -> {e.MountPoint ?? "-"} | Fs={e.Filesystem ?? "-"} | Mounted={e.IsMounted} | Fstab={e.HasFstabEntry} | Net={e.IsNetworkMount}{(e.NetworkProtocol is { } np ? $"({np})" : "")} | Protected={e.IsSystemProtected}");
             }
             Console.WriteLine($"FstabRecords={res.Value.FstabRecords.Count}");
         }
@@ -2117,6 +2118,158 @@ static async Task<int> HandleDisksBusyAsync(
             {
                 Console.WriteLine($"PID={p.Pid} | User={p.User} | Access={p.AccessKind} | Process={p.ProcessName}");
             }
+        }
+
+        return 0;
+    }
+}
+
+static async Task<int> HandleDisksMountNetworkAsync(
+    string[] args,
+    IDiskManagementService diskService,
+    ILinuxAuthService authService)
+{
+    string? protocolRaw = null;
+    string? server = null;
+    string? remotePath = null;
+    string? mountPoint = null;
+    string? username = null;
+    string? passwordEnv = null;
+    string? domain = null;
+    bool guest = false;
+    string? version = null;
+    bool readOnly = false;
+    bool allowRegularUserWrite = true;
+    bool persist = false;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+    bool json = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        if (TryConsumeSessionOption(args, ref i, ref user, ref passEnv, ref passStdin, ref json, out int? earlyExit))
+        {
+            if (earlyExit.HasValue) return earlyExit.Value;
+            continue;
+        }
+
+        switch (args[i])
+        {
+            case "--protocol":
+                if (!TryReadOptionValue(args, ref i, out protocolRaw))
+                    return WriteUsageError("Missing value for --protocol.", json);
+                break;
+            case "--server":
+                if (!TryReadOptionValue(args, ref i, out server))
+                    return WriteUsageError("Missing value for --server.", json);
+                break;
+            case "--remote":
+                if (!TryReadOptionValue(args, ref i, out remotePath))
+                    return WriteUsageError("Missing value for --remote.", json);
+                break;
+            case "--mount-point":
+                if (!TryReadOptionValue(args, ref i, out mountPoint))
+                    return WriteUsageError("Missing value for --mount-point.", json);
+                break;
+            case "--username":
+                if (!TryReadOptionValue(args, ref i, out username))
+                    return WriteUsageError("Missing value for --username.", json);
+                break;
+            case "--password-env":
+                if (!TryReadOptionValue(args, ref i, out passwordEnv))
+                    return WriteUsageError("Missing value for --password-env.", json);
+                break;
+            case "--domain":
+                if (!TryReadOptionValue(args, ref i, out domain))
+                    return WriteUsageError("Missing value for --domain.", json);
+                break;
+            case "--guest":
+                guest = true;
+                break;
+            case "--version":
+                if (!TryReadOptionValue(args, ref i, out version))
+                    return WriteUsageError("Missing value for --version.", json);
+                break;
+            case "--ro":
+                readOnly = true;
+                break;
+            case "--no-user-write":
+                allowRegularUserWrite = false;
+                break;
+            case "--persist":
+                persist = true;
+                break;
+            default:
+                return WriteUsageError($"Unknown option '{args[i]}' for disks mount-network.", json);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(protocolRaw) ||
+        string.IsNullOrWhiteSpace(server) ||
+        string.IsNullOrWhiteSpace(remotePath) ||
+        string.IsNullOrWhiteSpace(mountPoint))
+    {
+        return WriteUsageError("--protocol <smb|nfs>, --server <host>, --remote <path>, and --mount-point <path> are required.", json);
+    }
+
+    NetworkShareProtocol protocol;
+    switch (protocolRaw.Trim().ToLowerInvariant())
+    {
+        case "smb":
+        case "cifs":
+            protocol = NetworkShareProtocol.Smb;
+            break;
+        case "nfs":
+            protocol = NetworkShareProtocol.Nfs;
+            break;
+        default:
+            return WriteUsageError($"Unsupported protocol '{protocolRaw}'. Expected 'smb' or 'nfs'.", json);
+    }
+
+    string? smbPassword = null;
+    if (!string.IsNullOrWhiteSpace(passwordEnv))
+    {
+        smbPassword = Environment.GetEnvironmentVariable(passwordEnv);
+        if (smbPassword is null)
+        {
+            return WriteUsageError($"Environment variable '{passwordEnv}' is not set.", json);
+        }
+    }
+
+    (UserExecutionSession? session, string? sessionErr, _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null) return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+
+    using (session)
+    {
+        var req = new DiskNetworkMountRequest(
+            Protocol: protocol,
+            Server: server,
+            RemotePath: remotePath,
+            MountPoint: mountPoint,
+            Username: username,
+            Password: smbPassword,
+            Domain: domain,
+            Guest: guest,
+            ProtocolVersion: version,
+            ReadOnly: readOnly,
+            AllowRegularUserWrite: allowRegularUserWrite,
+            PersistInFstab: persist);
+
+        ModuleResult res = await diskService.MountNetworkShareAsync(req, session).ConfigureAwait(false);
+        if (!res.Succeeded)
+        {
+            return WriteModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to mount network share.", json);
+        }
+
+        if (json)
+        {
+            CliJson.Write(new { ok = true, protocol = protocol.ToString(), server, remotePath, mountPoint, persist });
+        }
+        else
+        {
+            Console.WriteLine($"Mounted {protocol} share '{server}' ({remotePath}) -> {mountPoint}{(persist ? " [persisted in /etc/fstab]" : "")}.");
         }
 
         return 0;
@@ -3215,6 +3368,7 @@ static void PrintUsage()
           disks raid [--user <name> --pass-env <VAR>] [--json]
           disks health --device <path> [--user <name> --pass-env <VAR>] [--json]
           disks busy --path <mountOrDevice> [--user <name> --pass-env <VAR>] [--json]
+          disks mount-network --protocol smb|nfs --server <host> --remote <path> --mount-point <path> [--username <u > --password-env <VAR> --domain <d> | --guest] [--version <v>] [--ro] [--no-user-write] [--persist] [--user <name> --pass-env <VAR>] [--json]
           self-test-disks [--user <name> --pass-env <VAR>] [--json]
         """);
 }

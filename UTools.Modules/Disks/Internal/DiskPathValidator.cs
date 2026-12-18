@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using UTools.CommandRunner.Abstractions;
@@ -26,6 +29,7 @@ internal static partial class DiskPathValidator
 {
     public const long MinPartitionOrGapBytes = 4_194_304; // 4 MiB
     public const string FullSystemPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+    public const string ManagedCifsCredentialsDir = "/etc/utools/cifs-credentials";
 
     private static readonly string[] ExactProtectedMountPoints =
     [
@@ -80,6 +84,12 @@ internal static partial class DiskPathValidator
 
     [GeneratedRegex(@"\A[A-Za-z0-9._+-]{1,32}\z", RegexOptions.CultureInvariant)]
     private static partial Regex FilesystemNameRegex();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex HostnameRegex();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9._-]+\.cred\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ManagedCredFileNameRegex();
 
     public static bool ContainsControlChars(string value)
     {
@@ -235,6 +245,53 @@ internal static partial class DiskPathValidator
         }
 
         string trimmed = spec.Trim();
+        if (ContainsControlChars(trimmed))
+        {
+            error = "Идентификатор устройства для fstab не должен содержать управляющие символы.";
+            return false;
+        }
+
+        if (trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            string unescaped = trimmed.Replace("\\040", " ", StringComparison.Ordinal);
+            if (unescaped.Contains("\\011", StringComparison.Ordinal))
+            {
+                error = "Идентификатор SMB для fstab не должен содержать табуляцию.";
+                return false;
+            }
+
+            if (TryParseNetworkSourceSpec(unescaped, out NetworkShareProtocol proto, out string srv, out string rem) &&
+                proto == NetworkShareProtocol.Smb)
+            {
+                normalized = BuildNetworkSourceSpec(NetworkShareProtocol.Smb, srv, rem);
+                error = null;
+                return true;
+            }
+
+            error = $"Недопустимый SMB-путь '{spec}'. Ожидается //server/share.";
+            return false;
+        }
+
+        if (trimmed.Contains(":/", StringComparison.Ordinal) && !trimmed.StartsWith('/'))
+        {
+            if (ContainsControlOrWhitespace(trimmed))
+            {
+                error = "Идентификатор NFS для fstab не должен содержать пробелы или управляющие символы.";
+                return false;
+            }
+
+            if (TryParseNetworkSourceSpec(trimmed, out NetworkShareProtocol proto, out string srv, out string rem) &&
+                proto == NetworkShareProtocol.Nfs)
+            {
+                normalized = BuildNetworkSourceSpec(NetworkShareProtocol.Nfs, srv, rem);
+                error = null;
+                return true;
+            }
+
+            error = $"Недопустимый NFS-путь '{spec}'. Ожидается server:/export/path.";
+            return false;
+        }
+
         if (ContainsControlOrWhitespace(trimmed))
         {
             error = "Идентификатор устройства для fstab не должен содержать пробелы или управляющие символы.";
@@ -260,8 +317,489 @@ internal static partial class DiskPathValidator
             }
         }
 
-        error = $"Недопустимый идентификатор '{spec}'. Ожидается путь /dev/... либо UUID=..., PARTUUID=..., LABEL=....";
+        error = $"Недопустимый идентификатор '{spec}'. Ожидается путь /dev/..., //server/share, server:/path либо UUID=..., PARTUUID=..., LABEL=....";
         return false;
+    }
+
+    public static bool IsNetworkFilesystem(string? fsType)
+    {
+        if (string.IsNullOrWhiteSpace(fsType))
+        {
+            return false;
+        }
+
+        string trimmed = fsType.Trim();
+        return trimmed.Equals("cifs", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("smb3", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("nfs", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.Equals("nfs4", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static NetworkShareProtocol? TryGetNetworkProtocol(string? fsType)
+    {
+        if (string.IsNullOrWhiteSpace(fsType))
+        {
+            return null;
+        }
+
+        string trimmed = fsType.Trim();
+        if (trimmed.Equals("cifs", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("smb3", StringComparison.OrdinalIgnoreCase))
+        {
+            return NetworkShareProtocol.Smb;
+        }
+
+        if (trimmed.Equals("nfs", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("nfs4", StringComparison.OrdinalIgnoreCase))
+        {
+            return NetworkShareProtocol.Nfs;
+        }
+
+        return null;
+    }
+
+    public static bool ValidateNetworkServer(string? server, out string normalized, out string? error)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(server))
+        {
+            error = "Укажите адрес сервера (IP или имя хоста).";
+            return false;
+        }
+
+        string trimmed = server.Trim();
+        if (trimmed.Length > 253 ||
+            ContainsControlOrWhitespace(trimmed) ||
+            trimmed.IndexOfAny(['/', '\\', ',', ';', '\'', '"']) >= 0)
+        {
+            error = $"Недопустимое имя или адрес сервера '{server}'.";
+            return false;
+        }
+
+        if (trimmed.StartsWith('[') && trimmed.EndsWith(']'))
+        {
+            string inner = trimmed[1..^1];
+            if (inner.Length > 0 &&
+                IPAddress.TryParse(inner, out IPAddress? bracketedIp) &&
+                bracketedIp.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                normalized = inner;
+                error = null;
+                return true;
+            }
+
+            error = $"Недопустимый IPv6-адрес сервера '{server}'.";
+            return false;
+        }
+
+        if (IPAddress.TryParse(trimmed, out IPAddress? ip))
+        {
+            if (ip.AddressFamily == AddressFamily.InterNetwork && trimmed.Contains('.', StringComparison.Ordinal))
+            {
+                normalized = trimmed;
+                error = null;
+                return true;
+            }
+
+            if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                normalized = trimmed;
+                error = null;
+                return true;
+            }
+        }
+
+        if (HostnameRegex().IsMatch(trimmed))
+        {
+            normalized = trimmed;
+            error = null;
+            return true;
+        }
+
+        error = $"Недопустимое имя или адрес сервера '{server}'.";
+        return false;
+    }
+
+    public static bool ValidateNetworkRemotePath(
+        NetworkShareProtocol protocol,
+        string? remotePath,
+        out string normalized,
+        out string? error)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(remotePath))
+        {
+            error = protocol == NetworkShareProtocol.Smb
+                ? "Укажите имя общей папки (share) на сервере."
+                : "Укажите путь экспорта NFS (например, /export/data).";
+            return false;
+        }
+
+        string trimmed = remotePath.Trim();
+        if (trimmed.Length > 512 || ContainsControlChars(trimmed))
+        {
+            error = "Удалённый путь содержит недопустимые управляющие символы или слишком длинный.";
+            return false;
+        }
+
+        if (protocol == NetworkShareProtocol.Smb)
+        {
+            string slashed = trimmed.Replace('\\', '/').Trim('/');
+            if (slashed.Length == 0)
+            {
+                error = "Укажите имя общей папки (share) на сервере.";
+                return false;
+            }
+
+            if (slashed.StartsWith('-') || slashed.Contains("//", StringComparison.Ordinal))
+            {
+                error = $"Недопустимый путь общей папки SMB '{remotePath}'.";
+                return false;
+            }
+
+            foreach (string seg in slashed.Split('/'))
+            {
+                if (seg == "..")
+                {
+                    error = "Удалённый путь SMB не может содержать сегмент '..'.";
+                    return false;
+                }
+            }
+
+            normalized = slashed;
+            error = null;
+            return true;
+        }
+
+        if (ContainsControlOrWhitespace(trimmed))
+        {
+            error = "Путь экспорта NFS не должен содержать пробелы или управляющие символы.";
+            return false;
+        }
+
+        if (!trimmed.StartsWith('/'))
+        {
+            error = "Путь экспорта NFS должен начинаться с '/'.";
+            return false;
+        }
+
+        if (trimmed.Contains("//", StringComparison.Ordinal))
+        {
+            error = $"Недопустимый путь экспорта NFS '{remotePath}'.";
+            return false;
+        }
+
+        string cleanNfs = trimmed.Length > 1 ? trimmed.TrimEnd('/') : "/";
+        foreach (string seg in cleanNfs.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (seg == "..")
+            {
+                error = "Путь экспорта NFS не может содержать сегмент '..'.";
+                return false;
+            }
+        }
+
+        normalized = cleanNfs;
+        error = null;
+        return true;
+    }
+
+    public static bool ValidateNetworkProtocolVersion(
+        NetworkShareProtocol protocol,
+        string? version,
+        out string? normalized,
+        out string? error)
+    {
+        normalized = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return true;
+        }
+
+        string trimmed = version.Trim();
+        bool valid = protocol switch
+        {
+            NetworkShareProtocol.Smb => trimmed is "1.0" or "2.0" or "2.1" or "3.0" or "3.1.1",
+            NetworkShareProtocol.Nfs => trimmed is "3" or "4" or "4.0" or "4.1" or "4.2",
+            _ => false
+        };
+
+        if (!valid)
+        {
+            error = protocol == NetworkShareProtocol.Smb
+                ? $"Неподдерживаемая версия SMB '{version}'. Допустимые: 1.0, 2.0, 2.1, 3.0, 3.1.1."
+                : $"Неподдерживаемая версия NFS '{version}'. Допустимые: 3, 4, 4.0, 4.1, 4.2.";
+            return false;
+        }
+
+        normalized = trimmed;
+        return true;
+    }
+
+    public static bool ValidateSmbCredentials(
+        string? username,
+        string? password,
+        string? domain,
+        bool guest,
+        out string? error)
+    {
+        error = null;
+        if (guest)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            error = "Укажите имя пользователя для SMB или включите гостевой доступ.";
+            return false;
+        }
+
+        string trimmedUser = username.Trim();
+        if (trimmedUser.Length > 256 || ContainsControlChars(trimmedUser))
+        {
+            error = "Имя пользователя SMB содержит недопустимые символы или слишком длинное.";
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(password))
+        {
+            if (password.Length > 1024 || ContainsControlChars(password))
+            {
+                error = "Пароль SMB содержит недопустимые управляющие символы (перевод строки и т.п.) или слишком длинный.";
+                return false;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(domain))
+        {
+            string trimmedDomain = domain.Trim();
+            if (trimmedDomain.Length > 256 || ContainsControlChars(trimmedDomain))
+            {
+                error = "Имя домена/рабочей группы SMB содержит недопустимые символы или слишком длинное.";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static string BuildNetworkSourceSpec(
+        NetworkShareProtocol protocol,
+        string normalizedServer,
+        string normalizedRemotePath)
+    {
+        if (protocol == NetworkShareProtocol.Smb)
+        {
+            return $"//{normalizedServer}/{normalizedRemotePath}";
+        }
+
+        return normalizedServer.Contains(':', StringComparison.Ordinal)
+            ? $"[{normalizedServer}]:{normalizedRemotePath}"
+            : $"{normalizedServer}:{normalizedRemotePath}";
+    }
+
+    public static bool TryParseNetworkSourceSpec(
+        string? spec,
+        out NetworkShareProtocol protocol,
+        out string server,
+        out string remotePath)
+    {
+        protocol = default;
+        server = string.Empty;
+        remotePath = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(spec))
+        {
+            return false;
+        }
+
+        string trimmed = spec.Trim();
+        if (ContainsControlChars(trimmed))
+        {
+            return false;
+        }
+
+        if (trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            string body = trimmed[2..];
+            int slashIdx = body.IndexOf('/');
+            if (slashIdx <= 0)
+            {
+                return false;
+            }
+
+            string rawServer = body[..slashIdx];
+            string rawRemote = body[(slashIdx + 1)..];
+            if (ValidateNetworkServer(rawServer, out server, out _) &&
+                ValidateNetworkRemotePath(NetworkShareProtocol.Smb, rawRemote, out remotePath, out _))
+            {
+                protocol = NetworkShareProtocol.Smb;
+                return true;
+            }
+
+            server = string.Empty;
+            remotePath = string.Empty;
+            return false;
+        }
+
+        if (trimmed.Contains(":/", StringComparison.Ordinal) && !trimmed.StartsWith('/'))
+        {
+            string rawServer;
+            string rawRemote;
+            if (trimmed.StartsWith('['))
+            {
+                int closeIdx = trimmed.IndexOf("]:/", StringComparison.Ordinal);
+                if (closeIdx <= 1)
+                {
+                    return false;
+                }
+
+                rawServer = trimmed[..(closeIdx + 1)];
+                rawRemote = trimmed[(closeIdx + 2)..];
+            }
+            else
+            {
+                int colonSlashIdx = trimmed.IndexOf(":/", StringComparison.Ordinal);
+                if (colonSlashIdx <= 0)
+                {
+                    return false;
+                }
+
+                rawServer = trimmed[..colonSlashIdx];
+                rawRemote = trimmed[(colonSlashIdx + 1)..];
+            }
+
+            if (ValidateNetworkServer(rawServer, out server, out _) &&
+                ValidateNetworkRemotePath(NetworkShareProtocol.Nfs, rawRemote, out remotePath, out _))
+            {
+                protocol = NetworkShareProtocol.Nfs;
+                return true;
+            }
+
+            server = string.Empty;
+            remotePath = string.Empty;
+            return false;
+        }
+
+        return false;
+    }
+
+    public static string BuildManagedCifsCredentialsPath(string normalizedMountPoint)
+    {
+        string slug = SanitizeSegmentForPath(normalizedMountPoint.TrimStart('/').Replace('/', '-'), "share");
+        if (slug.Length > 48)
+        {
+            slug = slug[..48].Trim('.', '-', '_');
+            if (string.IsNullOrEmpty(slug))
+            {
+                slug = "share";
+            }
+        }
+
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalizedMountPoint));
+        string hash8 = Convert.ToHexString(hash)[..8].ToLowerInvariant();
+        return $"{ManagedCifsCredentialsDir}/{slug}-{hash8}.cred";
+    }
+
+    public static string? TryExtractManagedCifsCredentialsPath(string? fstabOptions)
+    {
+        if (string.IsNullOrWhiteSpace(fstabOptions))
+        {
+            return null;
+        }
+
+        string requiredPrefix = ManagedCifsCredentialsDir + "/";
+        foreach (string opt in fstabOptions.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string? candidate = null;
+            if (opt.StartsWith("credentials=", StringComparison.OrdinalIgnoreCase))
+            {
+                candidate = opt["credentials=".Length..];
+            }
+            else if (opt.StartsWith("cred=", StringComparison.OrdinalIgnoreCase))
+            {
+                candidate = opt["cred=".Length..];
+            }
+
+            if (candidate is null || !candidate.StartsWith(requiredPrefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string fileName = candidate[requiredPrefix.Length..];
+            if (!fileName.Contains('/', StringComparison.Ordinal) &&
+                !fileName.Contains("..", StringComparison.Ordinal) &&
+                ManagedCredFileNameRegex().IsMatch(fileName))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    public static string BuildSmbCredentialsFileContent(string username, string? password, string? domain)
+    {
+        var sb = new StringBuilder();
+        sb.Append("username=").Append(username.Trim()).Append('\n');
+        sb.Append("password=").Append(password ?? string.Empty).Append('\n');
+        if (!string.IsNullOrWhiteSpace(domain))
+        {
+            sb.Append("domain=").Append(domain.Trim()).Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    public static string BuildNetworkMountOptions(
+        NetworkShareProtocol protocol,
+        bool guest,
+        string? credentialsPath,
+        string? protocolVersion,
+        bool readOnly,
+        bool allowRegularUserWrite,
+        bool forFstab)
+    {
+        var opts = new List<string>(8);
+        if (forFstab)
+        {
+            opts.Add("_netdev");
+            opts.Add("nofail");
+        }
+
+        opts.Add(readOnly ? "ro" : "rw");
+
+        if (protocol == NetworkShareProtocol.Smb)
+        {
+            if (guest)
+            {
+                opts.Add("guest");
+            }
+            else if (!string.IsNullOrWhiteSpace(credentialsPath))
+            {
+                opts.Add($"credentials={credentialsPath}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(protocolVersion))
+            {
+                opts.Add($"vers={protocolVersion}");
+            }
+
+            opts.Add("iocharset=utf8");
+            if (allowRegularUserWrite && !readOnly)
+            {
+                opts.Add("file_mode=0666");
+                opts.Add("dir_mode=0777");
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(protocolVersion))
+        {
+            opts.Add($"vers={protocolVersion}");
+        }
+
+        return string.Join(',', opts);
     }
 
     public static bool ValidateFilesystemName(
@@ -739,7 +1277,10 @@ internal static class DiskFilesystemCatalog
             "losetup",
             "fuser",
             "lsof",
-            "udisksctl"
+            "udisksctl",
+            "mount.cifs",
+            "mount.nfs",
+            "mount.nfs4"
         };
 
         foreach (DiskFilesystemDescriptor fs in AllDescriptors)

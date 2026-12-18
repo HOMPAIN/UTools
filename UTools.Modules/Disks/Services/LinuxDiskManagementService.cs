@@ -23,10 +23,10 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
     private readonly ILinuxFileAccessor _fileAccessor;
     private readonly ConcurrentDictionary<string, CachedSmartSummary> _smartCache = new(StringComparer.Ordinal);
 
-    [GeneratedRegex(@"^(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+(.+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(.+?)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+(.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex DfPosixBytesLineRegex();
 
-    [GeneratedRegex(@"^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+(.+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(.+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%\s+(.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex DfPosixInodesLineRegex();
 
     public LinuxDiskManagementService(
@@ -58,6 +58,8 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
             HasFuser: HasTool(tools, "fuser"),
             HasLsof: HasTool(tools, "lsof"),
             HasUdisksctl: HasTool(tools, "udisksctl"),
+            HasMountCifs: HasTool(tools, "mount.cifs"),
+            HasMountNfs: HasTool(tools, "mount.nfs") || HasTool(tools, "mount.nfs4"),
             Filesystems: DiskFilesystemCatalog.BuildSupportList(tools)));
     }
 
@@ -1044,6 +1046,8 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
 
             bool isProtected = DiskPathValidator.IsSystemProtectedMountPoint(mountPoint);
             string? protectionReason = isProtected ? DiskPathValidator.BuildMountProtectionReason(mountPoint) : null;
+            bool isNetwork = DiskPathValidator.IsNetworkFilesystem(df.Filesystem);
+            NetworkShareProtocol? netProto = DiskPathValidator.TryGetNetworkProtocol(df.Filesystem);
 
             coveredMountPoints.Add(mountPoint);
             if (resolvedDev is not null)
@@ -1074,7 +1078,61 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
                 IsLoopMount: isLoop,
                 LoopBackingFile: loopBacking,
                 IsSystemProtected: isProtected,
-                ProtectionReason: protectionReason));
+                ProtectionReason: protectionReason,
+                IsNetworkMount: isNetwork,
+                NetworkProtocol: netProto));
+        }
+
+        // 1b. Add active network mounts from mountinfo that df may have skipped or timed out on.
+        foreach (KeyValuePair<string, MountInfoRow> kvp in mountInfo.EntriesByMountPoint)
+        {
+            string mountPoint = kvp.Key;
+            MountInfoRow mi = kvp.Value;
+            if (coveredMountPoints.Contains(mountPoint) || !DiskPathValidator.IsNetworkFilesystem(mi.Filesystem))
+            {
+                continue;
+            }
+
+            NetworkShareProtocol? netProto = DiskPathValidator.TryGetNetworkProtocol(mi.Filesystem);
+            FstabRecordDto? fstabMatch = FindFstabMatchForMountEntry(
+                fstabRecords,
+                mountPoint,
+                mi.MountSource,
+                null);
+
+            bool isReadOnly = mi.CombinedOptions.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Contains("ro", StringComparer.OrdinalIgnoreCase);
+
+            bool isProtected = DiskPathValidator.IsSystemProtectedMountPoint(mountPoint);
+            string? protectionReason = isProtected ? DiskPathValidator.BuildMountProtectionReason(mountPoint) : null;
+
+            coveredMountPoints.Add(mountPoint);
+            entries.Add(new DiskMountEntryDto(
+                SourceDevice: mi.MountSource,
+                ResolvedDevicePath: null,
+                Uuid: null,
+                Label: null,
+                Filesystem: mi.Filesystem,
+                MountPoint: mountPoint,
+                IsMounted: true,
+                IsReadOnly: isReadOnly,
+                Options: string.IsNullOrEmpty(mi.CombinedOptions) ? null : mi.CombinedOptions,
+                TotalBytes: null,
+                UsedBytes: null,
+                AvailableBytes: null,
+                UsePercent: null,
+                InodesTotal: null,
+                InodesUsed: null,
+                InodesUsePercent: null,
+                HasFstabEntry: fstabMatch is not null,
+                FstabSpec: fstabMatch?.Spec,
+                FstabOptions: fstabMatch?.Options,
+                IsLoopMount: false,
+                LoopBackingFile: null,
+                IsSystemProtected: isProtected,
+                ProtectionReason: protectionReason,
+                IsNetworkMount: true,
+                NetworkProtocol: netProto));
         }
 
         // 2. Add unmounted mountable block filesystems from lsblk (partitions, whole-disk FS, loop, md).
@@ -1162,6 +1220,9 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
                 continue;
             }
 
+            bool isNetwork = DiskPathValidator.IsNetworkFilesystem(rec.Filesystem);
+            NetworkShareProtocol? netProto = DiskPathValidator.TryGetNetworkProtocol(rec.Filesystem);
+
             entries.Add(new DiskMountEntryDto(
                 SourceDevice: rec.Spec,
                 ResolvedDevicePath: rec.Spec.StartsWith("/dev/", StringComparison.Ordinal) ? rec.Spec : null,
@@ -1185,7 +1246,9 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
                 IsLoopMount: false,
                 LoopBackingFile: null,
                 IsSystemProtected: rec.IsSystemProtected,
-                ProtectionReason: rec.IsSystemProtected ? DiskPathValidator.BuildMountProtectionReason(rec.MountPoint) : null));
+                ProtectionReason: rec.IsSystemProtected ? DiskPathValidator.BuildMountProtectionReason(rec.MountPoint) : null,
+                IsNetworkMount: isNetwork,
+                NetworkProtocol: netProto));
         }
 
         return ModuleResult<DiskMountsOverviewDto>.Ok(new DiskMountsOverviewDto(entries, fstabRecords));
@@ -1306,6 +1369,401 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
             {
                 return fstabRes;
             }
+        }
+
+        return ModuleResult.Ok();
+    }
+
+    public async Task<ModuleResult> MountNetworkShareAsync(
+        DiskNetworkMountRequest request,
+        UserExecutionSession session,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(session);
+
+        if (request.Protocol is not (NetworkShareProtocol.Smb or NetworkShareProtocol.Nfs))
+        {
+            return ModuleResult.Fail(ModuleErrorCode.ValidationError, "Неизвестный сетевой протокол монтирования.");
+        }
+
+        if (!DiskPathValidator.ValidateNetworkServer(request.Server, out string normServer, out string? srvErr))
+        {
+            return ModuleResult.Fail(ModuleErrorCode.ValidationError, srvErr!);
+        }
+
+        if (!DiskPathValidator.ValidateNetworkRemotePath(request.Protocol, request.RemotePath, out string normRemote, out string? remoteErr))
+        {
+            return ModuleResult.Fail(ModuleErrorCode.ValidationError, remoteErr!);
+        }
+
+        if (!DiskPathValidator.ValidateMountPoint(request.MountPoint, out string mountPoint, out string? mpErr))
+        {
+            return ModuleResult.Fail(ModuleErrorCode.ValidationError, mpErr!);
+        }
+
+        if (DiskPathValidator.IsSystemProtectedMountPoint(mountPoint))
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.ProtectedResource,
+                $"Запрещено монтирование сетевого ресурса в системную директорию '{mountPoint}'.");
+        }
+
+        if (!DiskPathValidator.ValidateNetworkProtocolVersion(request.Protocol, request.ProtocolVersion, out string? normVersion, out string? verErr))
+        {
+            return ModuleResult.Fail(ModuleErrorCode.ValidationError, verErr!);
+        }
+
+        if (request.Protocol == NetworkShareProtocol.Smb &&
+            !DiskPathValidator.ValidateSmbCredentials(request.Username, request.Password, request.Domain, request.Guest, out string? credErr))
+        {
+            return ModuleResult.Fail(ModuleErrorCode.ValidationError, credErr!);
+        }
+
+        if (!DiskSystemTools.CanAttemptSudoForMutation(session))
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.PermissionDenied,
+                $"У пользователя '{session.Username}' отсутствуют права sudo для монтирования сетевых ресурсов.");
+        }
+
+        ModuleResult helperCheck = await EnsureNetworkMountHelperInstalledAsync(request.Protocol, session, ct).ConfigureAwait(false);
+        if (!helperCheck.Succeeded)
+        {
+            return helperCheck;
+        }
+
+        MountInfoLookup mountInfo = await ReadMountInfoSafeAsync(session, ct).ConfigureAwait(false);
+        if (mountInfo.EntriesByMountPoint.ContainsKey(mountPoint))
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.DependencyConflict,
+                $"Точка монтирования '{mountPoint}' уже занята.");
+        }
+
+        FileWriteResult dirRes = await _fileAccessor.EnsureDirectoryAsync(
+            mountPoint,
+            "0755",
+            null,
+            null,
+            session,
+            CommandPrivilegeMode.RequireSudo,
+            ct).ConfigureAwait(false);
+
+        if (!dirRes.Success)
+        {
+            return ModuleResult.FromFileWriteResult(dirRes, $"Не удалось подготовить точку монтирования '{mountPoint}'.");
+        }
+
+        string sourceSpec = DiskPathValidator.BuildNetworkSourceSpec(request.Protocol, normServer, normRemote);
+        string fsType = request.Protocol == NetworkShareProtocol.Smb ? "cifs" : "nfs";
+
+        string? tempCredPath = null;
+        string? persistentCredPath = null;
+        string? effectiveCredPath = null;
+        bool createdNewPersistentCred = false;
+        string? existingFstabContent = null;
+        bool fstabLoaded = false;
+
+        try
+        {
+            if (request.Protocol == NetworkShareProtocol.Smb && !request.Guest)
+            {
+                string credContent = DiskPathValidator.BuildSmbCredentialsFileContent(
+                    request.Username!,
+                    request.Password,
+                    request.Domain);
+
+                if (request.PersistInFstab)
+                {
+                    existingFstabContent = await ReadFstabTextAsync(session, ct).ConfigureAwait(false);
+                    fstabLoaded = true;
+                    persistentCredPath = DiskPathValidator.BuildManagedCifsCredentialsPath(mountPoint);
+
+                    LinuxPathMetadata credMeta = await _fileAccessor.GetPathMetadataAsync(
+                        persistentCredPath,
+                        session,
+                        CommandPrivilegeMode.RequireSudo,
+                        ct).ConfigureAwait(false);
+                    createdNewPersistentCred = !credMeta.Exists;
+
+                    FileWriteResult parentDirRes = await _fileAccessor.EnsureDirectoryAsync(
+                        "/etc/utools",
+                        "0755",
+                        "root",
+                        "root",
+                        session,
+                        CommandPrivilegeMode.RequireSudo,
+                        ct).ConfigureAwait(false);
+                    if (!parentDirRes.Success)
+                    {
+                        return ModuleResult.FromFileWriteResult(parentDirRes, "Не удалось создать каталог /etc/utools для файла учётных данных.");
+                    }
+
+                    FileWriteResult credDirRes = await _fileAccessor.EnsureDirectoryAsync(
+                        DiskPathValidator.ManagedCifsCredentialsDir,
+                        "0700",
+                        "root",
+                        "root",
+                        session,
+                        CommandPrivilegeMode.RequireSudo,
+                        ct).ConfigureAwait(false);
+                    if (!credDirRes.Success)
+                    {
+                        return ModuleResult.FromFileWriteResult(credDirRes, $"Не удалось создать каталог {DiskPathValidator.ManagedCifsCredentialsDir}.");
+                    }
+
+                    FileWriteResult credWriteRes = await _fileAccessor.WriteTextFileAtomicAsync(
+                        new AtomicFileWriteRequest(
+                            TargetPath: persistentCredPath,
+                            Content: credContent,
+                            OctalPermissions: "0600",
+                            OwnerUser: "root",
+                            OwnerGroup: "root",
+                            PrivilegeMode: CommandPrivilegeMode.RequireSudo),
+                        session,
+                        ct).ConfigureAwait(false);
+                    if (!credWriteRes.Success)
+                    {
+                        return ModuleResult.FromFileWriteResult(credWriteRes, "Не удалось сохранить файл учётных данных SMB.");
+                    }
+
+                    effectiveCredPath = persistentCredPath;
+                }
+                else
+                {
+                    tempCredPath = $"/tmp/utools-cifs-cred-{Guid.NewGuid():N}.cred";
+                    FileWriteResult tempWriteRes = await _fileAccessor.WriteTextFileAtomicAsync(
+                        new AtomicFileWriteRequest(
+                            TargetPath: tempCredPath,
+                            Content: credContent,
+                            OctalPermissions: "0600",
+                            OwnerUser: "root",
+                            OwnerGroup: "root",
+                            PrivilegeMode: CommandPrivilegeMode.RequireSudo),
+                        session,
+                        ct).ConfigureAwait(false);
+                    if (!tempWriteRes.Success)
+                    {
+                        return ModuleResult.FromFileWriteResult(tempWriteRes, "Не удалось подготовить временный файл учётных данных SMB.");
+                    }
+
+                    effectiveCredPath = tempCredPath;
+                }
+            }
+
+            string mountOptions = DiskPathValidator.BuildNetworkMountOptions(
+                request.Protocol,
+                request.Guest,
+                effectiveCredPath,
+                normVersion,
+                request.ReadOnly,
+                request.AllowRegularUserWrite,
+                forFstab: false);
+
+            string mountBin = DiskSystemTools.ResolveLocalBinaryOrFallback("mount");
+            CommandResult mountRes = await RunPrivilegedAsync(
+                mountBin,
+                ["-t", fsType, "-o", mountOptions, "--", sourceSpec, mountPoint],
+                session,
+                ct,
+                timeout: TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+
+            if (!mountRes.IsSuccess)
+            {
+                if (createdNewPersistentCred && persistentCredPath is not null)
+                {
+                    bool referencedInFstab = existingFstabContent is not null &&
+                        FstabCodec.Parse(existingFstabContent).Any(r =>
+                            string.Equals(
+                                DiskPathValidator.TryExtractManagedCifsCredentialsPath(r.Options),
+                                persistentCredPath,
+                                StringComparison.Ordinal));
+                    if (!referencedInFstab)
+                    {
+                        await DeleteFileBestEffortAsync(persistentCredPath, session).ConfigureAwait(false);
+                    }
+                }
+
+                if (mountRes.FailureKind == CommandFailureKind.TimedOut)
+                {
+                    return ModuleResult.Fail(
+                        ModuleErrorCode.TimedOut,
+                        $"Истекло время ожидания подключения к '{sourceSpec}'. Проверьте доступность сервера и сетевые порты.");
+                }
+
+                return ModuleResult.FromCommandResult(
+                    mountRes,
+                    $"Не удалось подключить сетевой ресурс '{sourceSpec}' в '{mountPoint}'.");
+            }
+
+            if (request.PersistInFstab)
+            {
+                string? content = fstabLoaded
+                    ? existingFstabContent
+                    : await ReadFstabTextAsync(session, ct).ConfigureAwait(false);
+
+                string? oldCredPath = FstabCodec.Parse(content)
+                    .FirstOrDefault(r => string.Equals(r.MountPoint, mountPoint, StringComparison.Ordinal))
+                    is { } existingRec
+                    ? DiskPathValidator.TryExtractManagedCifsCredentialsPath(existingRec.Options)
+                    : null;
+
+                string fstabOptions = DiskPathValidator.BuildNetworkMountOptions(
+                    request.Protocol,
+                    request.Guest,
+                    persistentCredPath,
+                    normVersion,
+                    request.ReadOnly,
+                    request.AllowRegularUserWrite,
+                    forFstab: true);
+
+                FstabCodecMutationResult codecRes = FstabCodec.Upsert(
+                    content,
+                    sourceSpec,
+                    mountPoint,
+                    fsType,
+                    fstabOptions,
+                    dump: 0,
+                    pass: 0);
+
+                if (!codecRes.Succeeded)
+                {
+                    if (createdNewPersistentCred && persistentCredPath is not null)
+                    {
+                        await DeleteFileBestEffortAsync(persistentCredPath, session).ConfigureAwait(false);
+                    }
+
+                    return ModuleResult.Fail(
+                        codecRes.ErrorCode,
+                        $"Сетевой ресурс смонтирован в '{mountPoint}', но не удалось сформировать запись /etc/fstab: {codecRes.ErrorMessage}");
+                }
+
+                ModuleResult writeRes = await WriteFstabTextAsync(codecRes.UpdatedContent, session, ct).ConfigureAwait(false);
+                if (!writeRes.Succeeded)
+                {
+                    if (createdNewPersistentCred && persistentCredPath is not null)
+                    {
+                        await DeleteFileBestEffortAsync(persistentCredPath, session).ConfigureAwait(false);
+                    }
+
+                    return ModuleResult.Fail(
+                        writeRes.ErrorCode,
+                        $"Сетевой ресурс смонтирован в '{mountPoint}', но не удалось сохранить запись в /etc/fstab: {writeRes.ErrorMessage}");
+                }
+
+                if (oldCredPath is not null &&
+                    !string.Equals(oldCredPath, persistentCredPath, StringComparison.Ordinal) &&
+                    !IsManagedCredentialsReferenced(codecRes.Records, oldCredPath))
+                {
+                    await DeleteFileBestEffortAsync(oldCredPath, session).ConfigureAwait(false);
+                }
+            }
+
+            return ModuleResult.Ok();
+        }
+        finally
+        {
+            if (tempCredPath is not null)
+            {
+                await DeleteFileBestEffortAsync(tempCredPath, session).ConfigureAwait(false);
+            }
+        }
+    }
+
+    public async Task<ModuleResult> MountFromFstabAsync(
+        string mountPoint,
+        UserExecutionSession session,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        if (!DiskPathValidator.ValidateMountPoint(mountPoint, out string normMount, out string? mpErr))
+        {
+            return ModuleResult.Fail(ModuleErrorCode.ValidationError, mpErr!);
+        }
+
+        if (DiskPathValidator.IsSystemProtectedMountPoint(normMount))
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.ProtectedResource,
+                DiskPathValidator.BuildMountProtectionReason(normMount));
+        }
+
+        if (!DiskSystemTools.CanAttemptSudoForMutation(session))
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.PermissionDenied,
+                $"У пользователя '{session.Username}' отсутствуют права sudo для монтирования.");
+        }
+
+        string? fstabContent = await ReadFstabTextAsync(session, ct).ConfigureAwait(false);
+        FstabRecordDto? record = FstabCodec.Parse(fstabContent)
+            .FirstOrDefault(r => string.Equals(r.MountPoint, normMount, StringComparison.Ordinal));
+
+        if (record is null)
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.NotFound,
+                $"Запись для '{normMount}' не найдена в /etc/fstab.");
+        }
+
+        if (!record.IsEnabled)
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.ValidationError,
+                $"Запись /etc/fstab для '{normMount}' отключена. Включите её перед монтированием.");
+        }
+
+        if (record.IsSystemProtected)
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.ProtectedResource,
+                $"Системная запись /etc/fstab для '{normMount}' защищена.");
+        }
+
+        NetworkShareProtocol? netProto = DiskPathValidator.TryGetNetworkProtocol(record.Filesystem);
+        if (netProto is { } proto)
+        {
+            ModuleResult helperCheck = await EnsureNetworkMountHelperInstalledAsync(proto, session, ct).ConfigureAwait(false);
+            if (!helperCheck.Succeeded)
+            {
+                return helperCheck;
+            }
+        }
+
+        FileWriteResult dirRes = await _fileAccessor.EnsureDirectoryAsync(
+            normMount,
+            "0755",
+            null,
+            null,
+            session,
+            CommandPrivilegeMode.RequireSudo,
+            ct).ConfigureAwait(false);
+
+        if (!dirRes.Success)
+        {
+            return ModuleResult.FromFileWriteResult(dirRes, $"Не удалось подготовить точку монтирования '{normMount}'.");
+        }
+
+        string mountBin = DiskSystemTools.ResolveLocalBinaryOrFallback("mount");
+        CommandResult mountRes = await RunPrivilegedAsync(
+            mountBin,
+            ["--", normMount],
+            session,
+            ct,
+            timeout: TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+
+        if (!mountRes.IsSuccess)
+        {
+            if (mountRes.FailureKind == CommandFailureKind.TimedOut)
+            {
+                return ModuleResult.Fail(
+                    ModuleErrorCode.TimedOut,
+                    $"Истекло время ожидания монтирования '{normMount}' по /etc/fstab.");
+            }
+
+            return ModuleResult.FromCommandResult(mountRes, $"Не удалось смонтировать '{normMount}' из /etc/fstab.");
         }
 
         return ModuleResult.Ok();
@@ -1504,13 +1962,30 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
         }
 
         string? content = await ReadFstabTextAsync(session, ct).ConfigureAwait(false);
+        string? removedCredPath = FstabCodec.Parse(content)
+            .FirstOrDefault(r => r.LineNumber == lineNumber)
+            is { } targetRecord
+            ? DiskPathValidator.TryExtractManagedCifsCredentialsPath(targetRecord.Options)
+            : null;
+
         FstabCodecMutationResult codecRes = FstabCodec.Remove(content, lineNumber);
         if (!codecRes.Succeeded)
         {
             return ModuleResult.Fail(codecRes.ErrorCode, codecRes.ErrorMessage!);
         }
 
-        return await WriteFstabTextAsync(codecRes.UpdatedContent, session, ct).ConfigureAwait(false);
+        ModuleResult writeRes = await WriteFstabTextAsync(codecRes.UpdatedContent, session, ct).ConfigureAwait(false);
+        if (!writeRes.Succeeded)
+        {
+            return writeRes;
+        }
+
+        if (removedCredPath is not null && !IsManagedCredentialsReferenced(codecRes.Records, removedCredPath))
+        {
+            await DeleteFileBestEffortAsync(removedCredPath, session).ConfigureAwait(false);
+        }
+
+        return ModuleResult.Ok();
     }
 
     public async Task<ModuleResult<string>> AttachLoopImageAsync(
@@ -3422,6 +3897,57 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
             },
             session,
             ct);
+    }
+
+    private async Task<ModuleResult> EnsureNetworkMountHelperInstalledAsync(
+        NetworkShareProtocol protocol,
+        UserExecutionSession session,
+        CancellationToken ct)
+    {
+        if (protocol == NetworkShareProtocol.Smb)
+        {
+            string? mountCifs = await DiskSystemTools.ResolveToolAsync(_commandRunner, "mount.cifs", session, ct).ConfigureAwait(false);
+            if (mountCifs is null)
+            {
+                return ModuleResult.Fail(
+                    ModuleErrorCode.DependencyConflict,
+                    "Утилита mount.cifs (пакет cifs-utils) не установлена. Установите пакет cifs-utils в разделе «Пакеты».");
+            }
+
+            return ModuleResult.Ok();
+        }
+
+        string? mountNfs = await DiskSystemTools.ResolveToolAsync(_commandRunner, "mount.nfs", session, ct).ConfigureAwait(false);
+        string? mountNfs4 = mountNfs is null
+            ? await DiskSystemTools.ResolveToolAsync(_commandRunner, "mount.nfs4", session, ct).ConfigureAwait(false)
+            : mountNfs;
+
+        if (mountNfs4 is null)
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.DependencyConflict,
+                "Утилита mount.nfs (пакет nfs-common) не установлена. Установите пакет nfs-common в разделе «Пакеты».");
+        }
+
+        return ModuleResult.Ok();
+    }
+
+    private static bool IsManagedCredentialsReferenced(IReadOnlyList<FstabRecordDto> records, string credPath) =>
+        records.Any(r => string.Equals(
+            DiskPathValidator.TryExtractManagedCifsCredentialsPath(r.Options),
+            credPath,
+            StringComparison.Ordinal));
+
+    private async Task DeleteFileBestEffortAsync(string path, UserExecutionSession session)
+    {
+        try
+        {
+            await _fileAccessor.DeleteFileAsync(path, session, CommandPrivilegeMode.RequireSudo, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
     }
 
     private static bool HasTool(IReadOnlyDictionary<string, string?> tools, string name) =>

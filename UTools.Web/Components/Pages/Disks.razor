@@ -1,5 +1,6 @@
 @page "/disks"
 @using System.Globalization
+@using UTools.Modules.Disks.Internal
 @using UTools.Web.Components.Pages.DiskDialogs
 @implements IDisposable
 @inject IDiskManagementService DiskService
@@ -595,6 +596,17 @@
                         </MudButton>
                     </span>
                 </MudTooltip>
+                <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                    <span class="d-inline-block">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Secondary"
+                                   StartIcon="@Icons.Material.Filled.CloudQueue"
+                                   Disabled="mutateDisabled"
+                                   OnClick="@(() => OpenMountNetworkShareDialogAsync())">
+                            Подключить сетевой диск (SMB/NFS)
+                        </MudButton>
+                    </span>
+                </MudTooltip>
             </MudStack>
         </MudPaper>
 
@@ -622,7 +634,15 @@
             </HeaderContent>
             <RowTemplate>
                 <MudTd DataLabel="Устройство">
-                    <MudText Typo="Typo.body2" Class="utools-mono"><b>@context.SourceDevice</b></MudText>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="flex-wrap">
+                        <MudText Typo="Typo.body2" Class="utools-mono utools-break"><b>@context.SourceDevice</b></MudText>
+                        @if (context.IsNetworkMount)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
+                                @(context.NetworkProtocol == NetworkShareProtocol.Nfs ? "NFS" : "SMB/CIFS")
+                            </MudChip>
+                        }
+                    </MudStack>
                     @if (!string.IsNullOrWhiteSpace(context.Label))
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary">Метка: @context.Label</MudText>
@@ -757,7 +777,7 @@
                 <MudTd DataLabel="Идентификатор" Class="utools-mono utools-break">@context.Spec</MudTd>
                 <MudTd DataLabel="Точка монтирования" Class="utools-mono">@context.MountPoint</MudTd>
                 <MudTd DataLabel="ФС" Class="utools-mono">@context.Filesystem</MudTd>
-                <MudTd DataLabel="Опции" Class="utools-mono utools-break">@context.Options</MudTd>
+                <MudTd DataLabel="Опции" Class="utools-mono utools-break">@MaskSensitiveMountOptions(context.Options)</MudTd>
                 <MudTd DataLabel="Состояние">
                     <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
                         <MudChip T="string" Size="Size.Small" Color="@(context.IsEnabled ? Color.Success : Color.Default)">
@@ -1940,6 +1960,33 @@
 
     private async Task OpenMountEntryDialogAsync(DiskMountEntryDto entry)
     {
+        if (entry.IsNetworkMount)
+        {
+            bool hasEnabledFstab = !string.IsNullOrWhiteSpace(entry.MountPoint) &&
+                                   (_mountsOverview?.FstabRecords.Any(r =>
+                                       r.IsEnabled &&
+                                       string.Equals(r.MountPoint, entry.MountPoint, StringComparison.Ordinal)) ?? false);
+
+            if (hasEnabledFstab)
+            {
+                await MountFromFstabEntryAsync(entry.MountPoint!);
+                return;
+            }
+
+            NetworkShareProtocol proto = entry.NetworkProtocol ?? NetworkShareProtocol.Smb;
+            string? server = null;
+            string? remotePath = null;
+            if (DiskPathValidator.TryParseNetworkSourceSpec(entry.SourceDevice, out NetworkShareProtocol parsedProto, out string parsedSrv, out string parsedRemote))
+            {
+                proto = parsedProto;
+                server = parsedSrv;
+                remotePath = parsedRemote;
+            }
+
+            await OpenMountNetworkShareDialogAsync(proto, server, remotePath, entry.MountPoint);
+            return;
+        }
+
         string dev = entry.ResolvedDevicePath ?? entry.SourceDevice;
         string defaultName = Path.GetFileName(dev);
         var parameters = new DialogParameters<MountPartitionDialog>
@@ -2069,6 +2116,78 @@
             await LoadMountsAsync();
             await LoadDisksAsync(forceRefresh: true);
         }
+    }
+
+    private async Task OpenMountNetworkShareDialogAsync(
+        NetworkShareProtocol initialProtocol = NetworkShareProtocol.Smb,
+        string? initialServer = null,
+        string? initialRemotePath = null,
+        string? initialMountPoint = null)
+    {
+        var parameters = new DialogParameters<MountNetworkShareDialog>
+        {
+            { x => x.Capabilities, _capabilities },
+            { x => x.InitialProtocol, initialProtocol },
+            { x => x.InitialServer, initialServer },
+            { x => x.InitialRemotePath, initialRemotePath },
+            { x => x.InitialMountPoint, initialMountPoint }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<MountNetworkShareDialog>("Подключить сетевой диск (SMB/NFS)", parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add($"Сетевой ресурс подключён ({result.Data}).", Severity.Success);
+            await LoadMountsAsync();
+        }
+    }
+
+    private async Task MountFromFstabEntryAsync(string mountPoint)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null) return;
+
+        _actionBusy = true;
+        try
+        {
+            ModuleResult res = await DiskService.MountFromFstabAsync(mountPoint, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? $"Не удалось смонтировать '{mountPoint}'.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"Сетевой ресурс '{mountPoint}' смонтирован.", Severity.Success);
+            await LoadMountsAsync();
+        }
+        finally
+        {
+            _actionBusy = false;
+        }
+    }
+
+    private static string MaskSensitiveMountOptions(string? options)
+    {
+        if (string.IsNullOrWhiteSpace(options))
+        {
+            return string.Empty;
+        }
+
+        string[] parts = options.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string part = parts[i];
+            if (part.StartsWith("password=", StringComparison.OrdinalIgnoreCase))
+            {
+                parts[i] = "password=***";
+            }
+            else if (part.StartsWith("pass=", StringComparison.OrdinalIgnoreCase))
+            {
+                parts[i] = "pass=***";
+            }
+        }
+
+        return string.Join(',', parts);
     }
 
     private async Task ToggleFstabEntryAsync(FstabRecordDto record)

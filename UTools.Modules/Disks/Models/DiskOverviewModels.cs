@@ -26,6 +26,8 @@ public sealed record DiskToolCapabilitiesDto(
     bool HasFuser,
     bool HasLsof,
     bool HasUdisksctl,
+    bool HasMountCifs,
+    bool HasMountNfs,
     IReadOnlyList<DiskFilesystemSupportDto> Filesystems);
 
 /// <summary>

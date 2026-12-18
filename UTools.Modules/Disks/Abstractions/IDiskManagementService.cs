@@ -96,6 +96,22 @@ public interface IDiskManagementService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Mounts an SMB/CIFS or NFS network share onto a validated mount point and optionally persists it in /etc/fstab.
+    /// </summary>
+    Task<ModuleResult> MountNetworkShareAsync(
+        DiskNetworkMountRequest request,
+        UserExecutionSession session,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Mounts an enabled /etc/fstab entry by its validated mount point.
+    /// </summary>
+    Task<ModuleResult> MountFromFstabAsync(
+        string mountPoint,
+        UserExecutionSession session,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Unmounts an unprotected device or mount point, optionally using lazy unmount.
     /// </summary>
     Task<ModuleResult> UnmountAsync(

@@ -64,7 +64,7 @@ internal sealed class SelfTestDisksRunner
                 return (false, "Expected HasSfdisk || HasParted to be true.");
             }
 
-            return (true, $"Sfdisk={caps.HasSfdisk}, Parted={caps.HasParted}, Smartctl={caps.HasSmartctl}, Mdadm={caps.HasMdadm}, Losetup={caps.HasLosetup}, Fuser={caps.HasFuser}, Lsof={caps.HasLsof}, Filesystems={caps.Filesystems.Count}.");
+            return (true, $"Sfdisk={caps.HasSfdisk}, Parted={caps.HasParted}, Smartctl={caps.HasSmartctl}, Mdadm={caps.HasMdadm}, Losetup={caps.HasLosetup}, Fuser={caps.HasFuser}, Lsof={caps.HasLsof}, MountCifs={caps.HasMountCifs}, MountNfs={caps.HasMountNfs}, Filesystems={caps.Filesystems.Count}.");
         }).ConfigureAwait(false));
 
         // Case 2: GetDisksAsync & GetDiskDetailsAsync
@@ -343,7 +343,65 @@ internal sealed class SelfTestDisksRunner
                 return Task.FromResult((false, "FstabCodec toggle/remove lossless round-trip mismatch."));
             }
 
-            return Task.FromResult((true, "Verified FstabCodec comment preservation, UUID+nofail add/toggle/remove round-trip, and '/' + swap protection."));
+            // Network mounts in /etc/fstab: SMB with spaces (\040 escaping), NFS IPv4, NFS IPv6, dump=0, pass=0
+            FstabCodecMutationResult netSmb = FstabCodec.Upsert(
+                sampleFstab,
+                "//192.168.1.10/Media Share",
+                "/mnt/net-media",
+                "cifs",
+                "credentials=/etc/utools/cifs-credentials/mnt-net-media-1234abcd.cred,_netdev,nofail,rw,iocharset=utf8",
+                dump: 0,
+                pass: 0);
+
+            if (!netSmb.Succeeded || netSmb.Records.Count != 3 ||
+                !netSmb.UpdatedContent.Contains(@"//192.168.1.10/Media\040Share", StringComparison.Ordinal) ||
+                netSmb.Records[2].Spec != "//192.168.1.10/Media Share" ||
+                netSmb.Records[2].Filesystem != "cifs" ||
+                netSmb.Records[2].Dump != 0 ||
+                netSmb.Records[2].Pass != 0)
+            {
+                return Task.FromResult((false, "FstabCodec failed SMB share with spaces round-trip check."));
+            }
+
+            FstabCodecMutationResult netNfs4 = FstabCodec.Upsert(
+                netSmb.UpdatedContent,
+                "192.168.1.10:/export/backups",
+                "/mnt/net-backups",
+                "nfs",
+                "_netdev,nofail,rw",
+                dump: 0,
+                pass: 0);
+
+            FstabCodecMutationResult netNfs6 = FstabCodec.Upsert(
+                netNfs4.UpdatedContent,
+                "[2001:db8::10]:/srv/nfs",
+                "/mnt/net-ipv6",
+                "nfs",
+                "_netdev,nofail,ro,vers=4.1",
+                dump: 0,
+                pass: 0);
+
+            if (!netNfs4.Succeeded || !netNfs6.Succeeded || netNfs6.Records.Count != 5 ||
+                netNfs6.Records[3].Spec != "192.168.1.10:/export/backups" ||
+                netNfs6.Records[4].Spec != "[2001:db8::10]:/srv/nfs")
+            {
+                return Task.FromResult((false, "FstabCodec failed NFS IPv4/IPv6 round-trip check."));
+            }
+
+            FstabCodecMutationResult netSmbDisabled = FstabCodec.SetEnabled(netNfs6.UpdatedContent, netNfs6.Records[2].LineNumber, false);
+            FstabCodecMutationResult netSmbReenabled = FstabCodec.SetEnabled(netSmbDisabled.UpdatedContent, netSmbDisabled.Records[2].LineNumber, true);
+            FstabCodecMutationResult netClean3 = FstabCodec.Remove(netSmbReenabled.UpdatedContent, netSmbReenabled.Records[4].LineNumber);
+            FstabCodecMutationResult netClean2 = FstabCodec.Remove(netClean3.UpdatedContent, netClean3.Records[3].LineNumber);
+            FstabCodecMutationResult netClean1 = FstabCodec.Remove(netClean2.UpdatedContent, netClean2.Records[2].LineNumber);
+
+            if (!netSmbDisabled.Succeeded || netSmbDisabled.Records[2].IsEnabled ||
+                !netSmbReenabled.Succeeded || !netSmbReenabled.Records[2].IsEnabled ||
+                !netClean1.Succeeded || netClean1.UpdatedContent != sampleFstab)
+            {
+                return Task.FromResult((false, "FstabCodec network SMB/NFS toggle/remove lossless round-trip mismatch."));
+            }
+
+            return Task.FromResult((true, "Verified FstabCodec comment preservation, UUID+nofail and SMB/NFS add/toggle/remove round-trip, and '/' + swap protection."));
         }).ConfigureAwait(false));
 
         // Case 7: GetDiskHealthAsync on the first disk (works cleanly even when non-sudo)
@@ -413,13 +471,106 @@ internal sealed class SelfTestDisksRunner
             return (true, $"JobId={finalSnap.JobId}, State={finalSnap.State}, Progress={finalSnap.ProgressPercent}%, LogLines={finalSnap.LogLines.Count}.");
         }).ConfigureAwait(false));
 
+        // Case 9: Network share validators, credentials builder & MountNetworkShareAsync guards (non-destructive)
+        results.Add(await RunCaseAsync(9, "Network share validators, credentials builder & MountNetworkShareAsync guards", async () =>
+        {
+            if (!DiskPathValidator.ValidateNetworkServer("192.168.1.50", out string ipv4Norm, out _) || ipv4Norm != "192.168.1.50" ||
+                !DiskPathValidator.ValidateNetworkServer("[2001:db8::1]", out string ipv6Norm, out _) || ipv6Norm != "2001:db8::1" ||
+                !DiskPathValidator.ValidateNetworkServer("nas.local", out string fqdnNorm, out _) || fqdnNorm != "nas.local" ||
+                DiskPathValidator.ValidateNetworkServer("bad/server", out _, out _) ||
+                DiskPathValidator.ValidateNetworkServer("bad;host", out _, out _) ||
+                DiskPathValidator.ValidateNetworkServer("bad host", out _, out _))
+            {
+                return (false, "ValidateNetworkServer checks failed.");
+            }
+
+            if (!DiskPathValidator.ValidateNetworkRemotePath(NetworkShareProtocol.Smb, @"\Public\Media Share\", out string smbNorm, out _) ||
+                smbNorm != "Public/Media Share" ||
+                DiskPathValidator.ValidateNetworkRemotePath(NetworkShareProtocol.Smb, "share/../secret", out _, out _) ||
+                !DiskPathValidator.ValidateNetworkRemotePath(NetworkShareProtocol.Nfs, "/export/backups/", out string nfsNorm, out _) ||
+                nfsNorm != "/export/backups" ||
+                DiskPathValidator.ValidateNetworkRemotePath(NetworkShareProtocol.Nfs, "export/no-leading-slash", out _, out _) ||
+                DiskPathValidator.ValidateNetworkRemotePath(NetworkShareProtocol.Nfs, "/export/with space", out _, out _) ||
+                DiskPathValidator.ValidateNetworkRemotePath(NetworkShareProtocol.Nfs, "/export/../etc", out _, out _))
+            {
+                return (false, "ValidateNetworkRemotePath checks failed.");
+            }
+
+            if (DiskPathValidator.ValidateSmbCredentials("user", "pass\nwith-newline", null, guest: false, out _) ||
+                DiskPathValidator.ValidateSmbCredentials("", null, null, guest: false, out _) ||
+                !DiskPathValidator.ValidateSmbCredentials("", null, null, guest: true, out _) ||
+                !DiskPathValidator.ValidateSmbCredentials("alice", "s3cr3t", "WORKGROUP", guest: false, out _))
+            {
+                return (false, "ValidateSmbCredentials checks failed.");
+            }
+
+            string credBody = DiskPathValidator.BuildSmbCredentialsFileContent("alice", "s3cr3t", "WORKGROUP");
+            if (!credBody.Contains("username=alice\n", StringComparison.Ordinal) ||
+                !credBody.Contains("password=s3cr3t\n", StringComparison.Ordinal) ||
+                !credBody.Contains("domain=WORKGROUP\n", StringComparison.Ordinal))
+            {
+                return (false, "BuildSmbCredentialsFileContent format mismatch.");
+            }
+
+            string smbOpts = DiskPathValidator.BuildNetworkMountOptions(
+                NetworkShareProtocol.Smb,
+                guest: false,
+                credentialsPath: "/etc/utools/cifs-credentials/mnt-nas-1234abcd.cred",
+                protocolVersion: "3.0",
+                readOnly: false,
+                allowRegularUserWrite: true,
+                forFstab: true);
+
+            if (smbOpts.Contains("s3cr3t", StringComparison.Ordinal) ||
+                smbOpts.Contains("password=", StringComparison.OrdinalIgnoreCase) ||
+                !smbOpts.Contains("_netdev", StringComparison.Ordinal) ||
+                !smbOpts.Contains("nofail", StringComparison.Ordinal) ||
+                !smbOpts.Contains("credentials=/etc/utools/cifs-credentials/mnt-nas-1234abcd.cred", StringComparison.Ordinal) ||
+                !smbOpts.Contains("file_mode=0666", StringComparison.Ordinal) ||
+                !smbOpts.Contains("dir_mode=0777", StringComparison.Ordinal))
+            {
+                return (false, $"BuildNetworkMountOptions SMB mismatch: {smbOpts}");
+            }
+
+            if (DiskPathValidator.TryExtractManagedCifsCredentialsPath(smbOpts) != "/etc/utools/cifs-credentials/mnt-nas-1234abcd.cred" ||
+                DiskPathValidator.TryExtractManagedCifsCredentialsPath("credentials=/tmp/other.cred") is not null ||
+                DiskPathValidator.TryExtractManagedCifsCredentialsPath("credentials=/etc/utools/cifs-credentials/../evil.cred") is not null)
+            {
+                return (false, "TryExtractManagedCifsCredentialsPath security check failed.");
+            }
+
+            ModuleResult protRes = await _diskService
+                .MountNetworkShareAsync(
+                    new DiskNetworkMountRequest(NetworkShareProtocol.Nfs, "192.0.2.1", "/export", "/"),
+                    session,
+                    ct)
+                .ConfigureAwait(false);
+            if (protRes.Succeeded || protRes.ErrorCode != ModuleErrorCode.ProtectedResource)
+            {
+                return (false, $"Expected ProtectedResource for MountNetworkShareAsync onto '/', got {protRes.ErrorCode}.");
+            }
+
+            ModuleResult badSrvRes = await _diskService
+                .MountNetworkShareAsync(
+                    new DiskNetworkMountRequest(NetworkShareProtocol.Smb, "bad;host", "share", "/mnt/utools-test-net", Guest: true),
+                    session,
+                    ct)
+                .ConfigureAwait(false);
+            if (badSrvRes.Succeeded || badSrvRes.ErrorCode != ModuleErrorCode.ValidationError)
+            {
+                return (false, $"Expected ValidationError for malformed server, got {badSrvRes.ErrorCode}.");
+            }
+
+            return (true, "Verified SMB/NFS server/path/credentials validators, options builder, managed cred-path guard, and MountNetworkShareAsync validation/protection guards.");
+        }).ConfigureAwait(false));
+
         bool hasPrivilegedAccess = string.Equals(session.Username, "root", StringComparison.Ordinal) ||
                                    (session.Capabilities?.CanSudo ?? false);
 
         if (hasPrivilegedAccess)
         {
-            // Case 9: Live smartctl S.M.A.R.T. check on physical /dev/sd* or /dev/nvme* if present
-            results.Add(await RunCaseAsync(9, "Live smartctl S.M.A.R.T. check (/dev/sd* or /dev/nvme* if present)", async () =>
+            // Case 10: Live smartctl S.M.A.R.T. check on physical /dev/sd* or /dev/nvme* if present
+            results.Add(await RunCaseAsync(10, "Live smartctl S.M.A.R.T. check (/dev/sd* or /dev/nvme* if present)", async () =>
             {
                 IReadOnlyList<DiskSummaryDto>? disks = cachedDisks;
                 if (disks is null)
@@ -471,8 +622,8 @@ internal sealed class SelfTestDisksRunner
                 return (true, $"Target='{h.DevicePath}', Overall={h.OverallHealth}, SmartSupported={h.SmartSupported}, SmartPassed={h.SmartPassed}, Attrs={h.Attributes.Count}, Temp={h.TemperatureCelsius?.ToString(CultureInfo.InvariantCulture) ?? "-"}C.");
             }).ConfigureAwait(false));
 
-            // Case 10: Isolated Virtual Loop Disk End-to-End Test
-            results.Add(await RunCaseAsync(10, "Isolated Virtual Loop Disk End-to-End Test (128 MiB)", async () =>
+            // Case 11: Isolated Virtual Loop Disk End-to-End Test
+            results.Add(await RunCaseAsync(11, "Isolated Virtual Loop Disk End-to-End Test (128 MiB)", async () =>
             {
                 string tempDir = $"/tmp/utools-debug/disks-selftest-{Guid.NewGuid():N}";
                 string imgPath = $"{tempDir}/virtual.img";

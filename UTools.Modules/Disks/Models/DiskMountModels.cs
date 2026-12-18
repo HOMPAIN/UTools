@@ -26,7 +26,9 @@ public sealed record DiskMountEntryDto(
     bool IsLoopMount,
     string? LoopBackingFile,
     bool IsSystemProtected,
-    string? ProtectionReason);
+    string? ProtectionReason,
+    bool IsNetworkMount = false,
+    NetworkShareProtocol? NetworkProtocol = null);
 
 /// <summary>
 /// Parsed record from /etc/fstab preserving line position and protection status.
@@ -85,6 +87,23 @@ public sealed record DiskLoopAttachRequest(
     string ImageFilePath,
     bool MountAutomatically = true,
     string? PreferredMountPoint = null);
+
+/// <summary>
+/// Request to mount an SMB/CIFS or NFS network share onto a validated mount point.
+/// </summary>
+public sealed record DiskNetworkMountRequest(
+    NetworkShareProtocol Protocol,
+    string Server,
+    string RemotePath,
+    string MountPoint,
+    string? Username = null,
+    string? Password = null,
+    string? Domain = null,
+    bool Guest = false,
+    string? ProtocolVersion = null,
+    bool ReadOnly = false,
+    bool AllowRegularUserWrite = true,
+    bool PersistInFstab = false);
 
 /// <summary>
 /// Describes a Linux process currently holding a mount point or block device busy.

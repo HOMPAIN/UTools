@@ -229,6 +229,66 @@
 
     @* ===================== TAB 1: CATALOG ===================== *@
     <MudTabPanel Text="Пакеты" Icon="@Icons.Material.Filled.Inventory2">
+        @{
+            int selectedCatalogCount = _selectedCatalogItems.Count;
+            int installableSelectedCount = _selectedCatalogItems.Count(IsInstallablePackage);
+            int removableSelectedCount = _selectedCatalogItems.Count(IsRemovablePackage);
+            bool installSelectedDisabled = mutateDisabled || installableSelectedCount == 0;
+            bool removeSelectedDisabled = mutateDisabled || removableSelectedCount == 0;
+        }
+
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+            @if (selectedCatalogCount > 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Выделено: <b>@selectedCatalogCount</b></MudText>
+                <MudButton Variant="Variant.Text"
+                           Color="Color.Secondary"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Clear"
+                           OnClick="ClearCatalogSelection">
+                    Снять выделение
+                </MudButton>
+            }
+            <MudSpacer />
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                @if (!installSelectedDisabled)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Download"
+                               OnClick="InstallSelectedPackagesAsync">
+                        Установить выделенные (@installableSelectedCount)
+                    </MudButton>
+                }
+                @if (!removeSelectedDisabled)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Error"
+                               StartIcon="@Icons.Material.Filled.DeleteOutline"
+                               OnClick="RemoveSelectedPackagesAsync">
+                        Удалить выделенные (@removableSelectedCount)
+                    </MudButton>
+                }
+                <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                    <span class="d-inline-block">
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.UploadFile"
+                                   OnClick="OpenInstallDebDialogAsync"
+                                   Disabled="mutateDisabled">
+                            Установить .deb файл…
+                        </MudButton>
+                    </span>
+                </MudTooltip>
+            </MudStack>
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="@(() => RefreshTabAsync(1))"
+                       Disabled="@(_statusLoading || _catalogLoading)">
+                Обновить
+            </MudButton>
+        </MudStack>
+
         <MudPaper Outlined="true" Class="pa-3 mb-3">
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                 <MudChipSet T="PackageQueryMode"
@@ -255,23 +315,6 @@
                               Adornment="Adornment.Start"
                               AdornmentIcon="@Icons.Material.Filled.Search"
                               Class="utools-search" />
-                <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
-                    <span class="d-inline-block">
-                        <MudButton Variant="Variant.Filled"
-                                   Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.UploadFile"
-                                   OnClick="OpenInstallDebDialogAsync"
-                                   Disabled="mutateDisabled">
-                            Установить .deb файл…
-                        </MudButton>
-                    </span>
-                </MudTooltip>
-                <MudButton Variant="Variant.Outlined"
-                           StartIcon="@Icons.Material.Filled.Refresh"
-                           OnClick="@(() => RefreshTabAsync(1))"
-                           Disabled="@(_statusLoading || _catalogLoading)">
-                    Обновить
-                </MudButton>
             </MudStack>
         </MudPaper>
 
@@ -290,6 +333,9 @@
         <MudTable T="PackageSummaryDto"
                   Items="_catalogItems ?? []"
                   Loading="_catalogLoading"
+                  MultiSelection="true"
+                  SelectOnRowClick="false"
+                  @bind-SelectedItems="_selectedCatalogItems"
                   RowsPerPage="50"
                   Hover="true"
                   Dense="true"
@@ -409,7 +455,9 @@
 
         @if (_catalogItems is not null)
         {
-            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">Найдено: @_catalogItems.Count</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
+                Найдено: @_catalogItems.Count@(selectedCatalogCount > 0 ? $" • Выделено: {selectedCatalogCount}" : string.Empty)
+            </MudText>
         }
     </MudTabPanel>
 
@@ -847,6 +895,7 @@
     private IReadOnlyList<PackageSummaryDto>? _installedBaseItems;
     private PackageQueryMode? _installedBaseMode;
     private IReadOnlyList<PackageSummaryDto>? _catalogItems;
+    private HashSet<PackageSummaryDto> _selectedCatalogItems = new();
     private bool _catalogLoading;
     private bool _rowActionBusy;
     private string? _catalogError;
@@ -900,6 +949,7 @@
         _updates = null;
         _installedBaseItems = null;
         _installedBaseMode = null;
+        _selectedCatalogItems.Clear();
         _cleanup = null;
         _autoUpdate = null;
         _repos = null;
@@ -1134,6 +1184,7 @@
     private Task OnCatalogModeChangedAsync(PackageQueryMode mode)
     {
         _catalogMode = mode;
+        _selectedCatalogItems.Clear();
         return LoadCatalogAsync(forceReload: false);
     }
 
@@ -1151,6 +1202,7 @@
                 DisposeCts(ref _catalogCts);
                 _catalogLoading = false;
                 _catalogItems = [];
+                _selectedCatalogItems.Clear();
                 return Task.CompletedTask;
             }
 
@@ -1178,6 +1230,7 @@
                 _catalogReqId++;
                 DisposeCts(ref _catalogCts);
                 _catalogItems = [];
+                _selectedCatalogItems.Clear();
                 _catalogError = null;
                 _catalogErrorCode = null;
                 _catalogLoading = false;
@@ -1214,6 +1267,7 @@
         _catalogLoading = true;
         _catalogError = null;
         _catalogErrorCode = null;
+        _selectedCatalogItems.Clear();
 
         try
         {
@@ -1281,6 +1335,7 @@
         _catalogLoading = true;
         _catalogError = null;
         _catalogErrorCode = null;
+        _selectedCatalogItems.Clear();
 
         try
         {
@@ -1361,6 +1416,68 @@
             .Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                         (p.Summary?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false))
             .ToList();
+    }
+
+    private static bool IsInstallablePackage(PackageSummaryDto pkg) =>
+        pkg.InstallState is PackageInstallState.NotInstalled or PackageInstallState.ResidualConfig;
+
+    private static bool IsRemovablePackage(PackageSummaryDto pkg) =>
+        pkg.InstallState is PackageInstallState.Installed or PackageInstallState.HalfConfigured;
+
+    private void ClearCatalogSelection() => _selectedCatalogItems.Clear();
+
+    private async Task InstallSelectedPackagesAsync()
+    {
+        string[] names = _selectedCatalogItems
+            .Where(IsInstallablePackage)
+            .Select(p => p.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (names.Length == 0)
+        {
+            return;
+        }
+
+        string title = names.Length == 1
+            ? $"Установка пакета «{names[0]}»"
+            : $"Установка выбранных пакетов ({names.Length})";
+
+        bool? confirmed = await ShowPreviewDialogAsync(
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Install, names),
+            title,
+            "Установить",
+            Color.Primary);
+        if (confirmed.HasValue)
+        {
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.InstallPackages, names));
+        }
+    }
+
+    private async Task RemoveSelectedPackagesAsync()
+    {
+        string[] names = _selectedCatalogItems
+            .Where(IsRemovablePackage)
+            .Select(p => p.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (names.Length == 0)
+        {
+            return;
+        }
+
+        string title = names.Length == 1
+            ? $"Удаление пакета «{names[0]}»"
+            : $"Удаление выбранных пакетов ({names.Length})";
+
+        bool? purgeSelected = await ShowPreviewDialogAsync(
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Remove, names),
+            title,
+            "Удалить",
+            Color.Error);
+        if (purgeSelected.HasValue)
+        {
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.RemovePackages, names, Purge: purgeSelected.Value));
+        }
     }
 
     private Task OnCatalogRowClickAsync(TableRowClickEventArgs<PackageSummaryDto> args) =>

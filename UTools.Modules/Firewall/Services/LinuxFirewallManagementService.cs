@@ -189,6 +189,28 @@ public sealed partial class LinuxFirewallManagementService : IFirewallManagement
         }
     }
 
+    public async Task<ModuleResult> ReplaceRulesAsync(
+        IReadOnlyList<int> existingIndices,
+        FirewallRuleCreateRequest newRule,
+        bool allowCriticalModification,
+        UserExecutionSession session,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(existingIndices);
+        ArgumentNullException.ThrowIfNull(newRule);
+        ArgumentNullException.ThrowIfNull(session);
+
+        await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await ReplaceRulesCoreAsync(existingIndices, newRule, allowCriticalModification, session, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _mutationLock.Release();
+        }
+    }
+
     public async Task<ModuleResult> MoveRuleAsync(
         int ruleIndex,
         bool moveUp,
@@ -994,27 +1016,53 @@ public sealed partial class LinuxFirewallManagementService : IFirewallManagement
 
                 if (effectiveFamily == FirewallAddressFamily.Ipv6Only)
                 {
-                    if (ipv6Count > 0)
+                    if (ipv6Count > 0 && requestedPos <= ipv6Count)
                     {
-                        int clamped = Math.Clamp(requestedPos, 1, ipv6Count);
                         args.Add("insert");
-                        args.Add((ipv4Count + clamped).ToString(CultureInfo.InvariantCulture));
+                        args.Add((ipv4Count + requestedPos).ToString(CultureInfo.InvariantCulture));
                     }
                 }
                 else if (effectiveFamily == FirewallAddressFamily.Ipv4Only)
                 {
-                    if (ipv4Count > 0)
+                    if (ipv4Count > 0 && requestedPos <= ipv4Count)
                     {
-                        int clamped = Math.Clamp(requestedPos, 1, ipv4Count);
                         args.Add("insert");
-                        args.Add(clamped.ToString(CultureInfo.InvariantCulture));
+                        args.Add(requestedPos.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
+                else if (!parsedDefault.Ipv6Enabled)
+                {
+                    if (ipv4Count > 0 && requestedPos <= ipv4Count)
+                    {
+                        args.Add("insert");
+                        args.Add(requestedPos.ToString(CultureInfo.InvariantCulture));
                     }
                 }
                 else
                 {
-                    int clamped = Math.Clamp(requestedPos, 1, existing.Count);
-                    args.Add("insert");
-                    args.Add(clamped.ToString(CultureInfo.InvariantCulture));
+                    int minFamily = Math.Min(ipv4Count, ipv6Count);
+                    int maxFamily = Math.Max(ipv4Count, ipv6Count);
+                    if (minFamily > 0 && requestedPos <= minFamily)
+                    {
+                        args.Add("insert");
+                        args.Add(requestedPos.ToString(CultureInfo.InvariantCulture));
+                    }
+                    else if (maxFamily > 0 && requestedPos <= maxFamily)
+                    {
+                        ModuleResult v4Res = await AddRuleCoreAsync(
+                            request with { AddressFamily = FirewallAddressFamily.Ipv4Only },
+                            session,
+                            ct).ConfigureAwait(false);
+                        if (!v4Res.Succeeded)
+                        {
+                            return v4Res;
+                        }
+
+                        return await AddRuleCoreAsync(
+                            request with { AddressFamily = FirewallAddressFamily.Ipv6Only },
+                            session,
+                            ct).ConfigureAwait(false);
+                    }
                 }
             }
         }
@@ -1142,6 +1190,160 @@ public sealed partial class LinuxFirewallManagementService : IFirewallManagement
         }
 
         return ModuleResult.Ok();
+    }
+
+    private async Task<ModuleResult> ReplaceRulesCoreAsync(
+        IReadOnlyList<int> existingIndices,
+        FirewallRuleCreateRequest newRule,
+        bool allowCriticalModification,
+        UserExecutionSession session,
+        CancellationToken ct)
+    {
+        ModuleResult validation = FirewallValidators.ValidateCreateRequest(newRule);
+        if (!validation.Succeeded)
+        {
+            return validation;
+        }
+
+        List<int> sortedDesc = existingIndices
+            .Where(i => i > 0)
+            .Distinct()
+            .OrderByDescending(i => i)
+            .ToList();
+
+        if (sortedDesc.Count == 0)
+        {
+            return ModuleResult.Fail(ModuleErrorCode.ValidationError, "Укажите хотя бы один корректный номер правила для редактирования.");
+        }
+
+        ModuleResult preflight = await EnsureCanManageUfwAsync(session, ct).ConfigureAwait(false);
+        if (!preflight.Succeeded)
+        {
+            return preflight;
+        }
+
+        bool explicitV6 = FirewallValidators.IsIpv6AddressOrCidr(newRule.SourceAddress) ||
+                          FirewallValidators.IsIpv6AddressOrCidr(newRule.DestinationAddress);
+        bool explicitV4 = FirewallValidators.IsIpv4AddressOrCidr(newRule.SourceAddress) ||
+                          FirewallValidators.IsIpv4AddressOrCidr(newRule.DestinationAddress);
+
+        FirewallAddressFamily effectiveFamily = newRule.AddressFamily != FirewallAddressFamily.Any
+            ? newRule.AddressFamily
+            : explicitV6
+                ? FirewallAddressFamily.Ipv6Only
+                : explicitV4
+                    ? FirewallAddressFamily.Ipv4Only
+                    : FirewallAddressFamily.Any;
+
+        string? defaultUfwText = await FirewallSystemHelpers.ReadPublicTextFastAsync(_fileAccessor, DefaultUfwPath, session, ct).ConfigureAwait(false);
+        ParsedDefaultUfwConfig parsedDefault = UfwConfigCodec.ParseDefaultUfw(defaultUfwText);
+
+        if (effectiveFamily == FirewallAddressFamily.Ipv6Only && !parsedDefault.Ipv6Enabled)
+        {
+            return ModuleResult.Fail(
+                ModuleErrorCode.ValidationError,
+                "Фильтрация IPv6 отключена в настройках UFW. Включите поддержку IPv6 на вкладке «Настройки».");
+        }
+
+        if (!allowCriticalModification)
+        {
+            ModuleResult<FirewallWorkspaceSnapshot> snapRes = await BuildWorkspaceSnapshotCoreAsync(
+                session, includeRulesAndPortsWhenNoSudo: false, ct).ConfigureAwait(false);
+
+            if (snapRes.Succeeded && snapRes.Value is { Status.State: FirewallActiveState.Active } snap)
+            {
+                var criticalHits = snap.Rules
+                    .Where(r => sortedDesc.Contains(r.Index) && r.IsSessionCritical)
+                    .ToList();
+                if (criticalHits.Count > 0)
+                {
+                    string labels = string.Join(", ", criticalHits.Select(c => $"#{c.Index} ({c.SessionCriticalLabel})"));
+                    return ModuleResult.Fail(
+                        ModuleErrorCode.SelfLockoutPrevented,
+                        $"Изменение правила {labels} при активном фаерволе может заблокировать текущий доступ к серверу. Подтвердите изменение с безопасным автооткатом.");
+                }
+            }
+        }
+
+        (string ipv4Path, string? ipv4Backup, string ipv6Path, string? ipv6Backup) =
+            await ReadUserRulesFilesAsync(session, ct).ConfigureAwait(false);
+
+        IReadOnlyList<FirewallRuleInfo> existingRules = UfwUserRulesCodec.ParseUserRulesFiles(
+            ipv4Backup, ipv6Backup, parsedDefault.Ipv6Enabled);
+
+        int ipv4Count = existingRules.Count(r => !r.IsIpv6);
+        int minIdx = sortedDesc[^1];
+        int? preservedPos = existingRules.Count > 0
+            ? (minIdx <= ipv4Count ? minIdx : Math.Max(1, minIdx - ipv4Count))
+            : null;
+        FirewallRuleCreateRequest effectiveRequest = newRule.InsertPosition.HasValue
+            ? newRule
+            : newRule with { InsertPosition = preservedPos };
+
+        ModuleResult deleteRes = await DeleteRulesByIndicesCoreAsync(
+            sortedDesc, allowCriticalDeletion: true, session, ct).ConfigureAwait(false);
+        if (!deleteRes.Succeeded)
+        {
+            await RestoreUserRulesBackupAsync(ipv4Path, ipv4Backup, ipv6Path, ipv6Backup, session, ct).ConfigureAwait(false);
+            return deleteRes;
+        }
+
+        ModuleResult addRes = await AddRuleCoreAsync(effectiveRequest, session, ct).ConfigureAwait(false);
+        if (!addRes.Succeeded)
+        {
+            await RestoreUserRulesBackupAsync(ipv4Path, ipv4Backup, ipv6Path, ipv6Backup, session, ct).ConfigureAwait(false);
+            return addRes;
+        }
+
+        return ModuleResult.Ok();
+    }
+
+    private async Task RestoreUserRulesBackupAsync(
+        string ipv4Path,
+        string? ipv4Backup,
+        string ipv6Path,
+        string? ipv6Backup,
+        UserExecutionSession session,
+        CancellationToken ct)
+    {
+        try
+        {
+            if (ipv4Backup is not null)
+            {
+                await _fileAccessor.WriteTextFileAtomicAsync(
+                    new AtomicFileWriteRequest(
+                        TargetPath: ipv4Path,
+                        Content: ipv4Backup,
+                        OctalPermissions: "0640",
+                        PrivilegeMode: CommandPrivilegeMode.RequireSudo),
+                    session,
+                    ct).ConfigureAwait(false);
+            }
+
+            if (ipv6Backup is not null)
+            {
+                await _fileAccessor.WriteTextFileAtomicAsync(
+                    new AtomicFileWriteRequest(
+                        TargetPath: ipv6Path,
+                        Content: ipv6Backup,
+                        OctalPermissions: "0640",
+                        PrivilegeMode: CommandPrivilegeMode.RequireSudo),
+                    session,
+                    ct).ConfigureAwait(false);
+            }
+
+            CommandResult verboseRes = await FirewallSystemHelpers.RunPrivilegedCommandAsync(
+                _commandRunner, FirewallSystemHelpers.UfwExecutable, ["status", "verbose"], session, ct).ConfigureAwait(false);
+            if (verboseRes.IsSuccess &&
+                UfwOutputParser.ParseVerboseStatus(verboseRes.StdOut).ActiveState == FirewallActiveState.Active)
+            {
+                await ReloadCoreAsync(session, ct).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Best-effort rollback; preserve the original mutation error for the caller.
+        }
     }
 
     private async Task<ModuleResult> MoveRuleCoreAsync(

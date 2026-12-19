@@ -8,6 +8,13 @@
 <MudDialog>
     <DialogContent>
         <MudStack Spacing="2">
+            @if (IsEditMode && IsFirewallActive && EditingRule!.IsSessionCritical)
+            {
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                    Это правило защищает текущее подключение (@EditingRule.SessionCriticalLabel). Изменение применится с 60-секундным автооткатом.
+                </MudAlert>
+            }
+
             <MudStack Row="true" Spacing="1">
                 <MudButton Variant="@(!_isAppMode ? Variant.Filled : Variant.Outlined)"
                            Color="Color.Primary"
@@ -20,7 +27,7 @@
                            Color="Color.Primary"
                            Size="Size.Small"
                            OnClick="@(() => SetTargetMode(true))"
-                           Disabled="@(_busy || AppProfiles.Count == 0)">
+                           Disabled="@(_busy || (AppProfiles.Count == 0 && !_isAppMode))">
                     Готовый профиль приложения (@AppProfiles.Count)
                 </MudButton>
             </MudStack>
@@ -57,6 +64,11 @@
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Disabled="_busy">
+                    @if (!string.IsNullOrWhiteSpace(_selectedApp) &&
+                         !AppProfiles.Any(a => string.Equals(a.Name, _selectedApp, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        <MudSelectItem T="string" Value="@_selectedApp">@_selectedApp</MudSelectItem>
+                    }
                     @foreach (FirewallAppProfileInfo app in AppProfiles)
                     {
                         <MudSelectItem T="string" Value="@app.Name">@app.Name (@app.RawPorts)</MudSelectItem>
@@ -158,6 +170,11 @@
                                    Margin="Margin.Dense"
                                    Disabled="_busy">
                             <MudSelectItem T="string" Value="@string.Empty">Любой сетевой адаптер</MudSelectItem>
+                            @if (!string.IsNullOrWhiteSpace(_interfaceName) &&
+                                 !Interfaces.Any(i => string.Equals(i.Name, _interfaceName, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                <MudSelectItem T="string" Value="@_interfaceName">@_interfaceName</MudSelectItem>
+                            }
                             @foreach (NetworkInterfaceInfo iface in Interfaces)
                             {
                                 <MudSelectItem T="string" Value="@iface.Name">@iface.Name</MudSelectItem>
@@ -176,7 +193,7 @@
                                              @bind-Value="_insertPosition"
                                              Label="Позиция № (1 — самый высокий приоритет)"
                                              Min="1"
-                                             Max="@Math.Max(1, ExistingRuleCount + 1)"
+                                             Max="@Math.Max(1, IsEditMode ? ExistingRuleCount : ExistingRuleCount + 1)"
                                              Variant="Variant.Outlined"
                                              Margin="Margin.Dense"
                                              Disabled="_busy" />
@@ -187,7 +204,7 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось добавить правило" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@(IsEditMode ? "Не удалось сохранить правило" : "Не удалось добавить правило")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
@@ -200,11 +217,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Добавление…</span>
+                <span>@(IsEditMode ? "Сохранение…" : "Добавление…")</span>
             }
             else
             {
-                <span>Добавить правило</span>
+                <span>@(IsEditMode ? "Сохранить изменения" : "Добавить правило")</span>
             }
         </MudButton>
     </DialogActions>
@@ -257,11 +274,67 @@
     [Parameter]
     public bool IsIpv6Enabled { get; set; } = true;
 
+    [Parameter]
+    public FirewallRuleInfo? EditingRule { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<int>? EditingIndices { get; set; }
+
+    [Parameter]
+    public bool EditingHasBothStacks { get; set; }
+
+    [Parameter]
+    public int? InitialPosition { get; set; }
+
+    private bool IsEditMode => EditingRule is not null && EditingIndices is { Count: > 0 };
+
     protected override void OnInitialized()
     {
         if (AppProfiles.Count > 0)
         {
             _selectedApp = AppProfiles[0].Name;
+        }
+
+        if (IsEditMode)
+        {
+            FirewallRuleInfo r = EditingRule!;
+            _isAppMode = r.IsAppProfile;
+            if (r.IsAppProfile)
+            {
+                _selectedApp = r.PortOrApp ?? _selectedApp;
+                _protocol = FirewallProtocol.Any;
+            }
+            else
+            {
+                _portSpec = r.PortOrApp ?? string.Empty;
+                _protocol = r.Protocol;
+            }
+
+            _action = r.Action;
+            if (string.IsNullOrWhiteSpace(r.SourceAddress))
+            {
+                _sourceMode = SourceScopeMode.Anywhere;
+                _sourceAddress = string.Empty;
+            }
+            else
+            {
+                string trimmedSource = r.SourceAddress.Trim();
+                _sourceMode = string.Equals(trimmedSource, SuggestedLocalSubnet, StringComparison.OrdinalIgnoreCase)
+                    ? SourceScopeMode.LocalSubnet
+                    : SourceScopeMode.CustomIp;
+                _sourceAddress = trimmedSource;
+            }
+
+            _comment = r.Comment ?? string.Empty;
+            _addressFamily = EditingHasBothStacks
+                ? FirewallAddressFamily.Any
+                : (r.IsIpv6 ? FirewallAddressFamily.Ipv6Only : FirewallAddressFamily.Ipv4Only);
+            _direction = r.Direction == FirewallDirection.Outgoing
+                ? FirewallDirection.Outgoing
+                : FirewallDirection.Incoming;
+            _interfaceName = r.InterfaceName ?? string.Empty;
+            _useCustomPosition = false;
+            _insertPosition = Math.Max(1, InitialPosition ?? r.Index);
         }
     }
 
@@ -301,7 +374,7 @@
     private void OnActionChanged(FirewallRuleAction action)
     {
         _action = action;
-        if (action is FirewallRuleAction.Deny or FirewallRuleAction.Reject)
+        if (!IsEditMode && action is FirewallRuleAction.Deny or FirewallRuleAction.Reject)
         {
             _useCustomPosition = true;
             _insertPosition = 1;
@@ -362,9 +435,49 @@
                 AddressFamily: _addressFamily);
 
             bool requiresProtectedApply = IsFirewallActive &&
-                                          _action is FirewallRuleAction.Deny or FirewallRuleAction.Reject;
+                                          (_action is FirewallRuleAction.Deny or FirewallRuleAction.Reject ||
+                                           (IsEditMode && EditingRule!.IsSessionCritical));
 
-            if (requiresProtectedApply)
+            if (IsEditMode)
+            {
+                if (requiresProtectedApply)
+                {
+                    string targetLabel = req.PortOrApp ?? req.SourceAddress ?? req.InterfaceName ?? "правило";
+                    ModuleResult<PendingFirewallChangeInfo> protRes = await ChangeCoordinator.ApplyProtectedAsync(
+                        $"Изменение правила UFW ({targetLabel})",
+                        (s, ct) => FirewallService.ReplaceRulesAsync(EditingIndices!, req, allowCriticalModification: true, s, ct),
+                        session,
+                        ct: _disposeCts.Token);
+
+                    if (!protRes.Succeeded)
+                    {
+                        _error = protRes.ErrorMessage ?? "Не удалось сохранить правило.";
+                        _errorCode = protRes.ErrorCode;
+                        return;
+                    }
+
+                    MudDialog.Close(DialogResult.Ok<object?>("protected"));
+                }
+                else
+                {
+                    ModuleResult res = await FirewallService.ReplaceRulesAsync(EditingIndices!, req, allowCriticalModification: true, session, _disposeCts.Token);
+                    if (!res.Succeeded)
+                    {
+                        _error = res.ErrorMessage ?? "Не удалось сохранить правило.";
+                        _errorCode = res.ErrorCode;
+                        return;
+                    }
+
+                    ModuleResult<FirewallWorkspaceSnapshot> snapRes =
+                        await FirewallService.GetWorkspaceSnapshotAsync(session, _disposeCts.Token);
+
+                    object payload = snapRes.Succeeded && snapRes.Value is not null
+                        ? snapRes.Value
+                        : true;
+                    MudDialog.Close(DialogResult.Ok(payload));
+                }
+            }
+            else if (requiresProtectedApply)
             {
                 string targetLabel = req.PortOrApp ?? req.SourceAddress ?? req.InterfaceName ?? "правило";
                 ModuleResult<PendingFirewallChangeInfo> protRes = await ChangeCoordinator.ApplyProtectedAsync(

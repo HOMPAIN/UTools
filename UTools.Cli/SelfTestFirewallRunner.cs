@@ -621,8 +621,75 @@ internal sealed class SelfTestFirewallRunner
                 return (false, $"Expected strictly 1 IPv6 rule for {testPortV6}, got {v6Matches.Count} (IsIpv6={v6Matches.FirstOrDefault()?.IsIpv6}).");
             }
 
+            // 7. Test ReplaceRulesAsync (invalid edit must preserve rule; valid edit updates it in place)
+            ModuleResult invalidReplace = await _firewallService.ReplaceRulesAsync(
+                [v4Matches[0].Index],
+                new FirewallRuleCreateRequest(
+                    FirewallRuleAction.Limit,
+                    FirewallDirection.Incoming,
+                    testPortV4.ToString(CultureInfo.InvariantCulture),
+                    IsAppProfile: false,
+                    Protocol: FirewallProtocol.Tcp,
+                    SourceAddress: "192.0.2.1",
+                    Comment: "ShouldFail",
+                    AddressFamily: FirewallAddressFamily.Ipv6Only),
+                allowCriticalModification: false,
+                session,
+                ct).ConfigureAwait(false);
+            if (invalidReplace.Succeeded)
+            {
+                return (false, "ReplaceRulesAsync unexpectedly succeeded for incompatible IPv4 address with Ipv6Only.");
+            }
+
+            ModuleResult<IReadOnlyList<FirewallRuleInfo>> afterInvalidReplace = await _firewallService.GetRulesAsync(session, ct).ConfigureAwait(false);
+            if (!afterInvalidReplace.Succeeded || afterInvalidReplace.Value is null ||
+                !afterInvalidReplace.Value.Any(r => r.PortOrApp == testPortV4.ToString(CultureInfo.InvariantCulture) && r.Comment == "OnlyV4"))
+            {
+                return (false, $"Rule for {testPortV4} was lost or altered after rejected ReplaceRulesAsync!");
+            }
+
+            ModuleResult validReplace = await _firewallService.ReplaceRulesAsync(
+                [v4Matches[0].Index],
+                new FirewallRuleCreateRequest(
+                    FirewallRuleAction.Limit,
+                    FirewallDirection.Incoming,
+                    testPortV4.ToString(CultureInfo.InvariantCulture),
+                    IsAppProfile: false,
+                    Protocol: FirewallProtocol.Tcp,
+                    Comment: "EditedV4",
+                    AddressFamily: FirewallAddressFamily.Ipv4Only),
+                allowCriticalModification: false,
+                session,
+                ct).ConfigureAwait(false);
+            if (!validReplace.Succeeded)
+            {
+                return (false, $"ReplaceRulesAsync(valid) failed: {validReplace.ErrorMessage}");
+            }
+
+            ModuleResult<IReadOnlyList<FirewallRuleInfo>> afterValidReplace = await _firewallService.GetRulesAsync(session, ct).ConfigureAwait(false);
+            if (!afterValidReplace.Succeeded || afterValidReplace.Value is null)
+            {
+                return (false, $"GetRulesAsync after ReplaceRulesAsync failed: {afterValidReplace.ErrorMessage}");
+            }
+
+            List<FirewallRuleInfo> editedV4Matches = afterValidReplace.Value
+                .Where(r => r.PortOrApp == testPortV4.ToString(CultureInfo.InvariantCulture)).ToList();
+            List<FirewallRuleInfo> remainingV6Matches = afterValidReplace.Value
+                .Where(r => r.PortOrApp == testPortV6.ToString(CultureInfo.InvariantCulture)).ToList();
+            if (editedV4Matches.Count != 1 || editedV4Matches[0].IsIpv6 ||
+                editedV4Matches[0].Action != FirewallRuleAction.Limit ||
+                editedV4Matches[0].Comment != "EditedV4")
+            {
+                return (false, $"Edited rule for {testPortV4} mismatch: count={editedV4Matches.Count}, first={editedV4Matches.FirstOrDefault()}.");
+            }
+
+            if (remainingV6Matches.Count != 1 || !remainingV6Matches[0].IsIpv6)
+            {
+                return (false, $"IPv6 rule for {testPortV6} mismatch after editing {testPortV4}: count={remainingV6Matches.Count}.");
+            }
+
             ModuleResult cleanupV4V6 = await _firewallService.DeleteRulesByIndicesAsync(
-                [v4Matches[0].Index, v6Matches[0].Index],
+                [editedV4Matches[0].Index, remainingV6Matches[0].Index],
                 allowCriticalDeletion: false,
                 session,
                 ct).ConfigureAwait(false);
@@ -631,7 +698,7 @@ internal sealed class SelfTestFirewallRunner
                 return (false, $"Failed to delete IPv4/IPv6 test rules: {cleanupV4V6.ErrorMessage}");
             }
 
-            return (true, "Live add with UTF-8 comment, move, multi-index descending delete, 2s real snapshot auto-rollback, and IPv4/IPv6-only rules passed.");
+            return (true, "Live add with UTF-8 comment, move, multi-index descending delete, 2s real snapshot auto-rollback, IPv4/IPv6-only rules, and ReplaceRulesAsync passed.");
         }
         finally
         {

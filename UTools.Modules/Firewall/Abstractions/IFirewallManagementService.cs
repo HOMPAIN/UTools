@@ -31,6 +31,13 @@ public interface IFirewallManagementService
         UserExecutionSession session,
         CancellationToken ct = default);
 
+    Task<ModuleResult> ReplaceRulesAsync(
+        IReadOnlyList<int> existingIndices,
+        FirewallRuleCreateRequest newRule,
+        bool allowCriticalModification,
+        UserExecutionSession session,
+        CancellationToken ct = default);
+
     Task<ModuleResult> MoveRuleAsync(
         int ruleIndex,
         bool moveUp,

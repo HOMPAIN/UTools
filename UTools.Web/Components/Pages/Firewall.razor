@@ -224,23 +224,11 @@
                         <MudTh>Порт / Сервис</MudTh>
                         <MudTh>Для кого</MudTh>
                         <MudTh>Описание</MudTh>
-                        <MudTh Style="width: 170px;">Действия</MudTh>
+                        <MudTh Style="width: 190px;">Действия</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd DataLabel="№" Class="utools-mono">
                             @context.NumberLabel
-                            @if (context.HasBothStacks)
-                            {
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">v4+v6</MudText>
-                            }
-                            else if (context.Primary.IsIpv6)
-                            {
-                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">IPv6</MudChip>
-                            }
-                            else
-                            {
-                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">IPv4</MudChip>
-                            }
                         </MudTd>
                         <MudTd DataLabel="Действие">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap">
@@ -297,6 +285,13 @@
                                                        Disabled="@(mutateDisabled || !CanMoveRule(context.Primary, moveUp: false))" />
                                     </MudTooltip>
                                 }
+                                <MudTooltip Text="@(mutateDisabled ? mutateTooltip : (context.Primary.Direction == FirewallDirection.Routed ? "Редактирование маршрутизируемых (Routed) правил не поддерживается" : "Редактировать правило"))">
+                                    <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                                   Color="Color.Primary"
+                                                   Size="Size.Small"
+                                                   OnClick="@(() => OpenEditRuleDialogAsync(context))"
+                                                   Disabled="@(mutateDisabled || context.Primary.Direction == FirewallDirection.Routed)" />
+                                </MudTooltip>
                                 <MudTooltip Text="@(mutateDisabled ? mutateTooltip : "Удалить правило")">
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                    Color="Color.Error"
@@ -1051,6 +1046,75 @@
                 ApplySnapshot(snap);
                 StateHasChanged();
                 return;
+            }
+
+            _actionBusy = true;
+            StateHasChanged();
+            try
+            {
+                await LoadWorkspaceSnapshotAsync();
+            }
+            finally
+            {
+                _actionBusy = false;
+            }
+        }
+    }
+
+    private async Task OpenEditRuleDialogAsync(RuleDisplayRow row)
+    {
+        if (_actionBusy || _snapshotLoading || row.Primary.Direction == FirewallDirection.Routed) return;
+
+        if (_apps.Count == 0)
+        {
+            await LoadWorkspaceSnapshotAsync();
+        }
+
+        int ipv4Count = _rules.Count(r => !r.IsIpv6);
+        int initialPos = row.Primary.IsIpv6
+            ? Math.Max(1, row.Primary.Index - ipv4Count)
+            : Math.Max(1, row.Primary.Index);
+
+        var parameters = new DialogParameters<AddFirewallRuleDialog>
+        {
+            { x => x.AppProfiles, _apps },
+            { x => x.Interfaces, _interfaces },
+            { x => x.SuggestedLocalSubnet, _suggestedLocalSubnet },
+            { x => x.ExistingRuleCount, _rules.Count },
+            { x => x.IsFirewallActive, _status?.State == FirewallActiveState.Active },
+            { x => x.IsIpv6Enabled, _status?.Ipv6Enabled ?? true },
+            { x => x.EditingRule, row.Primary },
+            { x => x.EditingIndices, row.Indices },
+            { x => x.EditingHasBothStacks, row.HasBothStacks },
+            { x => x.InitialPosition, initialPos }
+        };
+
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseButton = true
+        };
+
+        IDialogReference dialog = await DialogService.ShowAsync<AddFirewallRuleDialog>("Редактировать правило фаервола", parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            if (result.Data is FirewallWorkspaceSnapshot snap)
+            {
+                Snackbar.Add("Правило обновлено", Severity.Success);
+                ApplySnapshot(snap);
+                StateHasChanged();
+                return;
+            }
+
+            if (result.Data is string tag && tag == "protected")
+            {
+                Snackbar.Add("Правило обновлено — подтвердите доступ в течение 60 секунд", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add("Правило обновлено", Severity.Success);
             }
 
             _actionBusy = true;

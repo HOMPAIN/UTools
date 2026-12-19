@@ -20,4 +20,8 @@ public interface IPackageJobCoordinator : IDisposable
         CancellationToken ct = default);
 
     ModuleResult CancelCurrentJob();
+
+    bool IsJobDismissed(Guid jobId);
+
+    void DismissJob(Guid jobId);
 }

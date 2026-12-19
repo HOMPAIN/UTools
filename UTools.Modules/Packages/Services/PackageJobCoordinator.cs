@@ -40,6 +40,7 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
     private readonly ILinuxCommandRunner _commandRunner;
     private readonly Lock _sync = new();
     private readonly List<PackageJobSnapshot> _recentJobs = new();
+    private readonly HashSet<Guid> _dismissedJobIds = new();
 
     private ActiveJobState? _activeJob;
     private bool _disposed;
@@ -208,6 +209,32 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
         }
 
         return ModuleResult.Ok();
+    }
+
+    public bool IsJobDismissed(Guid jobId)
+    {
+        if (jobId == Guid.Empty)
+        {
+            return false;
+        }
+
+        lock (_sync)
+        {
+            return _dismissedJobIds.Contains(jobId);
+        }
+    }
+
+    public void DismissJob(Guid jobId)
+    {
+        if (jobId == Guid.Empty)
+        {
+            return;
+        }
+
+        lock (_sync)
+        {
+            _dismissedJobIds.Add(jobId);
+        }
     }
 
     public void Dispose()
@@ -1086,6 +1113,11 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
             _recentJobs.Insert(0, snapshot);
             if (_recentJobs.Count > MaxRecentJobs)
             {
+                for (int i = MaxRecentJobs; i < _recentJobs.Count; i++)
+                {
+                    _dismissedJobIds.Remove(_recentJobs[i].JobId);
+                }
+
                 _recentJobs.RemoveRange(MaxRecentJobs, _recentJobs.Count - MaxRecentJobs);
             }
         }

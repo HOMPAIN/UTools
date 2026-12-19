@@ -507,6 +507,17 @@ internal sealed class SelfTestPackagesRunner
                     return (false, $"Expected ProgressPercent=100 and non-empty LogLines, got Progress={finalSnapshot.ProgressPercent}, Logs={finalSnapshot.LogLines.Count}.");
                 }
 
+                if (_jobCoordinator.IsJobDismissed(finalSnapshot.JobId))
+                {
+                    return (false, $"Expected job {finalSnapshot.JobId} not to be dismissed initially.");
+                }
+
+                _jobCoordinator.DismissJob(finalSnapshot.JobId);
+                if (!_jobCoordinator.IsJobDismissed(finalSnapshot.JobId))
+                {
+                    return (false, $"Expected job {finalSnapshot.JobId} to remain dismissed after DismissJob.");
+                }
+
                 return (true, $"DryRunSimulation succeeded after caller dispose (ConcurrencyLock=DependencyConflict, Progress=100%, LogLines={finalSnapshot.LogLines.Count}).");
             }
             finally

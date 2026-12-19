@@ -95,7 +95,6 @@
 
 @code {
     private readonly Lock _throttleLock = new();
-    private Guid? _dismissedJobId;
     private Guid? _lastNotifiedCompletedJobId;
     private long _lastRenderTick;
     private bool _renderScheduled;
@@ -123,13 +122,13 @@
             return true;
         }
 
-        return _dismissedJobId != job.JobId;
+        return !JobCoordinator.IsJobDismissed(job.JobId);
     }
 
     private static bool IsFinished(PackageJobState state) =>
         state is PackageJobState.Succeeded or PackageJobState.Failed or PackageJobState.Cancelled;
 
-    private void Dismiss(Guid jobId) => _dismissedJobId = jobId;
+    private void Dismiss(Guid jobId) => JobCoordinator.DismissJob(jobId);
 
     private void CancelJob()
     {
@@ -147,14 +146,6 @@
         if (_disposed)
         {
             return;
-        }
-
-        if (snapshot.State is PackageJobState.Pending or PackageJobState.Running)
-        {
-            if (_dismissedJobId == snapshot.JobId)
-            {
-                _dismissedJobId = null;
-            }
         }
 
         bool isFinished = IsFinished(snapshot.State);

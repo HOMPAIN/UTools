@@ -20,6 +20,15 @@ h1:focus {
     max-width: 420px;
 }
 
+.utools-login-icon {
+    width: 52px;
+    height: 52px;
+    object-fit: contain;
+    flex-shrink: 0;
+    display: block;
+    filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.25));
+}
+
 .utools-search {
     min-width: 280px;
     max-width: 420px;

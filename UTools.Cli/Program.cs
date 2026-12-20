@@ -54,7 +54,7 @@ try
         "self-test-packages" => await HandleSelfTestPackagesAsync(subArgs, authService, packageService, packageJobCoordinator).ConfigureAwait(false),
         "network" => await HandleNetworkCommandAsync(subArgs, networkService, networkDiagnosticService, authService).ConfigureAwait(false),
         "self-test-network" => await HandleSelfTestNetworkAsync(subArgs, authService, networkService, networkDiagnosticService, networkChangeCoordinator).ConfigureAwait(false),
-        "disks" => await HandleDisksCommandAsync(subArgs, diskService, authService).ConfigureAwait(false),
+        "disks" => await HandleDisksCommandAsync(subArgs, diskService, diskJobCoordinator, authService).ConfigureAwait(false),
         "self-test-disks" => await HandleSelfTestDisksAsync(subArgs, commandRunner, authService, diskService, diskJobCoordinator).ConfigureAwait(false),
         "firewall" => await FirewallCliCommands.HandleFirewallAsync(subArgs, firewallService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
         "self-test-firewall" => await FirewallCliCommands.HandleSelfTestFirewallAsync(subArgs, commandRunner, fileAccessor, authService, firewallService, firewallChangeCoordinator, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
@@ -1744,6 +1744,7 @@ static async Task<int> HandleSelfTestNetworkAsync(
 static async Task<int> HandleDisksCommandAsync(
     string[] subArgs,
     IDiskManagementService diskService,
+    IDiskJobCoordinator diskJobCoordinator,
     ILinuxAuthService authService)
 {
     bool json = subArgs.Contains("--json");
@@ -1766,6 +1767,7 @@ static async Task<int> HandleDisksCommandAsync(
         "health" => await HandleDisksHealthAsync(actionArgs, diskService, authService).ConfigureAwait(false),
         "busy" => await HandleDisksBusyAsync(actionArgs, diskService, authService).ConfigureAwait(false),
         "mount-network" => await HandleDisksMountNetworkAsync(actionArgs, diskService, authService).ConfigureAwait(false),
+        "check" => await HandleDisksCheckAsync(actionArgs, diskJobCoordinator, authService).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown disks subcommand '{action}'.", json)
     };
 }
@@ -2278,6 +2280,142 @@ static async Task<int> HandleDisksMountNetworkAsync(
         }
 
         return 0;
+    }
+}
+
+static async Task<int> HandleDisksCheckAsync(
+    string[] args,
+    IDiskJobCoordinator diskJobCoordinator,
+    ILinuxAuthService authService)
+{
+    bool json = args.Contains("--json");
+    string? device = null;
+    string? fs = null;
+    bool repair = false;
+    string? user = null;
+    string? passEnv = null;
+    bool passStdin = false;
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--json":
+                break;
+            case "--device" when i + 1 < args.Length:
+                device = args[++i];
+                break;
+            case "--fs" when i + 1 < args.Length:
+                fs = args[++i];
+                break;
+            case "--repair":
+                repair = true;
+                break;
+            case "--user" when i + 1 < args.Length:
+                user = args[++i];
+                break;
+            case "--pass-env" when i + 1 < args.Length:
+                passEnv = args[++i];
+                break;
+            case "--pass-stdin":
+                passStdin = true;
+                break;
+            default:
+                return WriteUsageError($"Unknown option '{args[i]}' for disks check.", json);
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(device))
+    {
+        return WriteUsageError("--device <path> is required for disks check.", json);
+    }
+
+    (UserExecutionSession? session, string? sessionErr, CommandFailureKind _) =
+        await ResolveOptionalUserSessionAsync(user, passEnv, passStdin, authService).ConfigureAwait(false);
+    if (session is null)
+    {
+        return WriteUsageError(sessionErr ?? "Failed to establish session.", json);
+    }
+
+    using (session)
+    {
+        var completedTcs = new TaskCompletionSource<DiskJobSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sync = new object();
+        Guid? jobId = null;
+
+        void OnJobChanged(DiskJobSnapshot snapshot)
+        {
+            lock (sync)
+            {
+                if (jobId.HasValue &&
+                    snapshot.JobId == jobId.Value &&
+                    snapshot.State is DiskJobState.Succeeded or DiskJobState.Failed or DiskJobState.Cancelled)
+                {
+                    completedTcs.TrySetResult(snapshot);
+                }
+            }
+        }
+
+        diskJobCoordinator.JobChanged += OnJobChanged;
+        try
+        {
+            var req = new DiskJobRequest(
+                Kind: DiskJobKind.CheckFilesystem,
+                DevicePath: device,
+                Filesystem: fs,
+                RepairErrors: repair);
+
+            ModuleResult<DiskJobSnapshot> startRes = await diskJobCoordinator
+                .StartJobAsync(req, session)
+                .ConfigureAwait(false);
+
+            if (!startRes.Succeeded || startRes.Value is null)
+            {
+                return WriteModuleFailure(startRes.ErrorCode, startRes.ErrorMessage ?? "Failed to start filesystem check.", json);
+            }
+
+            lock (sync)
+            {
+                jobId = startRes.Value.JobId;
+                DiskJobSnapshot? latest = diskJobCoordinator.RecentJobs.FirstOrDefault(j => j.JobId == jobId.Value) ?? diskJobCoordinator.CurrentJob;
+                if (latest is not null &&
+                    latest.JobId == jobId.Value &&
+                    latest.State is DiskJobState.Succeeded or DiskJobState.Failed or DiskJobState.Cancelled)
+                {
+                    completedTcs.TrySetResult(latest);
+                }
+            }
+
+            using var waitCts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            DiskJobSnapshot finalSnap = await completedTcs.Task.WaitAsync(waitCts.Token).ConfigureAwait(false);
+
+            if (json)
+            {
+                CliJson.Write(finalSnap);
+            }
+            else
+            {
+                Console.WriteLine($"State={finalSnap.State} | Device={finalSnap.TargetDevice} | Message={finalSnap.StatusMessage}");
+                if (finalSnap.FsckResult is { } fr)
+                {
+                    Console.WriteLine($"FsckResult: Clean={fr.Clean} | Corrected={fr.ErrorsCorrected} | ErrorsRemain={fr.ErrorsRemain} | ExitCode={fr.RawExitCode} | {fr.Summary}");
+                }
+                if (!string.IsNullOrWhiteSpace(finalSnap.ErrorMessage))
+                {
+                    Console.WriteLine($"Error: {finalSnap.ErrorMessage}");
+                }
+                foreach (string line in finalSnap.LogLines)
+                {
+                    Console.WriteLine($"  {line}");
+                }
+            }
+
+            return finalSnap.State == DiskJobState.Succeeded ? 0 : 1;
+        }
+        finally
+        {
+            diskJobCoordinator.JobChanged -= OnJobChanged;
+        }
     }
 }
 
@@ -3374,6 +3512,7 @@ static void PrintUsage()
           disks health --device <path> [--user <name> --pass-env <VAR>] [--json]
           disks busy --path <mountOrDevice> [--user <name> --pass-env <VAR>] [--json]
           disks mount-network --protocol smb|nfs --server <host> --remote <path> --mount-point <path> [--username <u > --password-env <VAR> --domain <d> | --guest] [--version <v>] [--ro] [--no-user-write] [--persist] [--user <name> --pass-env <VAR>] [--json]
+          disks check --device <path> [--fs <fs>] [--repair] [--user <name> --pass-env <VAR>] [--json]
           self-test-disks [--user <name> --pass-env <VAR>] [--json]
           firewall status|rules|ports|apps|logs [--limit <N>] [--user <name> --pass-env <VAR>] [--json]
           firewall add-rule [--action allow|deny|reject|limit] [--dir in|out] [--port <spec> | --app <name>] [--proto tcp|udp] [--ipv4|--ipv6] [--from <cidr>] [--iface <name>] [--comment <text>] [--insert <N>] [--user <name> --pass-env <VAR>] [--json]

@@ -723,9 +723,39 @@ public sealed partial class DiskJobCoordinator : IDiskJobCoordinator
             return;
         }
 
+        CompleteCheckFilesystemJob(job, canonicalFs, toolName, devPath, readOnlyCheck, res);
+    }
+
+    private void CompleteCheckFilesystemJob(
+        ActiveJobState job,
+        string canonicalFs,
+        string toolName,
+        string devPath,
+        bool readOnlyCheck,
+        CommandResult res)
+    {
         int code = res.ExitCode;
-        bool operationalError = code >= 8 || code < 0;
-        if (operationalError)
+        if (code < 0)
+        {
+            CompleteJobFromCommandFailure(job, res, $"Утилита проверки {toolName} завершилась с ошибкой (код {code}).");
+            return;
+        }
+
+        string combined = BuildCombinedJobOutput(job, res);
+
+        if (canonicalFs == "ntfs")
+        {
+            CompleteNtfsCheckJob(job, toolName, devPath, readOnlyCheck, code, res, combined);
+            return;
+        }
+
+        if (canonicalFs is "btrfs" or "xfs")
+        {
+            CompleteNonPosixCheckJob(job, canonicalFs, toolName, devPath, readOnlyCheck, code, res, combined);
+            return;
+        }
+
+        if (code >= 8)
         {
             CompleteJobFromCommandFailure(job, res, $"Утилита проверки {toolName} завершилась с ошибкой (код {code}).");
             return;
@@ -765,6 +795,215 @@ public sealed partial class DiskJobCoordinator : IDiskJobCoordinator
         {
             CompleteJobSucceeded(job, summary);
         }
+    }
+
+    private void CompleteNtfsCheckJob(
+        ActiveJobState job,
+        string toolName,
+        string devPath,
+        bool readOnlyCheck,
+        int code,
+        CommandResult res,
+        string combined)
+    {
+        if (code != 0)
+        {
+            if (combined.Contains("Refusing to operate on read-write mounted device", StringComparison.OrdinalIgnoreCase))
+            {
+                CompleteJobFromCommandFailure(
+                    job,
+                    res,
+                    $"Невозможно проверить NTFS на смонтированном на запись разделе {devPath}. Сначала размонтируйте раздел.");
+                return;
+            }
+
+            if (combined.Contains("ERROR: You must specify a device", StringComparison.OrdinalIgnoreCase) ||
+                combined.Contains("ERROR: Unknown option", StringComparison.OrdinalIgnoreCase) ||
+                combined.Contains("ERROR: Too many arguments", StringComparison.OrdinalIgnoreCase) ||
+                combined.Contains("Failed to access", StringComparison.OrdinalIgnoreCase) ||
+                combined.Contains("Error opening", StringComparison.OrdinalIgnoreCase) ||
+                combined.Contains("Failed to determine whether", StringComparison.OrdinalIgnoreCase))
+            {
+                CompleteJobFromCommandFailure(job, res, $"Утилита проверки {toolName} завершилась с ошибкой (код {code}).");
+                return;
+            }
+
+            if (readOnlyCheck &&
+                combined.Contains("The startup data can be fixed, but no change was requested", StringComparison.OrdinalIgnoreCase))
+            {
+                string roSummary = $"Обнаружены ошибки файловой системы ntfs на {devPath}. Для исправления размонтируйте раздел и запустите проверку с исправлением.";
+                SetFsckResult(job, new DiskFsckResultDto(
+                    DevicePath: devPath,
+                    ReadOnlyCheck: true,
+                    Clean: false,
+                    ErrorsCorrected: false,
+                    ErrorsRemain: true,
+                    RawExitCode: code,
+                    Summary: roSummary));
+                CompleteJobSucceeded(job, roSummary);
+                return;
+            }
+
+            bool mentionsChkdsk = combined.Contains("chkdsk", StringComparison.OrdinalIgnoreCase);
+            string failSummary = mentionsChkdsk
+                ? $"Не удалось восстановить файловую систему ntfs на {devPath} (код {code}). Рекомендуется выполнить проверку в Windows командой chkdsk /f."
+                : readOnlyCheck
+                    ? $"Обнаружены ошибки файловой системы ntfs на {devPath} (код {code}). Для исправления размонтируйте раздел и запустите проверку с исправлением."
+                    : $"После проверки ntfs на {devPath} остались неисправленные ошибки (код {code}).";
+
+            SetFsckResult(job, new DiskFsckResultDto(
+                DevicePath: devPath,
+                ReadOnlyCheck: readOnlyCheck,
+                Clean: false,
+                ErrorsCorrected: false,
+                ErrorsRemain: true,
+                RawExitCode: code,
+                Summary: failSummary));
+
+            if (!readOnlyCheck)
+            {
+                CompleteJobFailed(job, failSummary);
+            }
+            else
+            {
+                CompleteJobSucceeded(job, failSummary);
+            }
+
+            return;
+        }
+
+        bool issuesFoundOrFixed =
+            combined.Contains("Attempting to correct errors", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("Going to empty the journal", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("The startup data can be fixed", StringComparison.OrdinalIgnoreCase) ||
+            combined.Contains("FAILED", StringComparison.Ordinal);
+
+        if (readOnlyCheck)
+        {
+            string summary = issuesFoundOrFixed
+                ? $"Обнаружены ошибки файловой системы ntfs на {devPath}. Для исправления размонтируйте раздел и запустите проверку с исправлением."
+                : $"Файловая система ntfs на {devPath} не содержит ошибок.";
+            SetFsckResult(job, new DiskFsckResultDto(
+                DevicePath: devPath,
+                ReadOnlyCheck: true,
+                Clean: !issuesFoundOrFixed,
+                ErrorsCorrected: false,
+                ErrorsRemain: issuesFoundOrFixed,
+                RawExitCode: code,
+                Summary: summary));
+            CompleteJobSucceeded(job, summary);
+            return;
+        }
+
+        string repairSummary = issuesFoundOrFixed
+            ? $"Ошибки файловой системы ntfs на {devPath} успешно исправлены (флаг dirty сброшен)."
+            : $"Файловая система ntfs на {devPath} проверена: ошибок не обнаружено (флаг dirty проверен/сброшен).";
+        SetFsckResult(job, new DiskFsckResultDto(
+            DevicePath: devPath,
+            ReadOnlyCheck: false,
+            Clean: !issuesFoundOrFixed,
+            ErrorsCorrected: issuesFoundOrFixed,
+            ErrorsRemain: false,
+            RawExitCode: code,
+            Summary: repairSummary));
+        CompleteJobSucceeded(job, repairSummary);
+    }
+
+    private void CompleteNonPosixCheckJob(
+        ActiveJobState job,
+        string canonicalFs,
+        string toolName,
+        string devPath,
+        bool readOnlyCheck,
+        int code,
+        CommandResult res,
+        string combined)
+    {
+        if (code == 0)
+        {
+            string okSummary = $"Файловая система {canonicalFs} на {devPath} не содержит ошибок.";
+            SetFsckResult(job, new DiskFsckResultDto(
+                DevicePath: devPath,
+                ReadOnlyCheck: readOnlyCheck,
+                Clean: true,
+                ErrorsCorrected: false,
+                ErrorsRemain: false,
+                RawExitCode: 0,
+                Summary: okSummary));
+            CompleteJobSucceeded(job, okSummary);
+            return;
+        }
+
+        if (readOnlyCheck)
+        {
+            bool operationalError =
+                (canonicalFs == "xfs" && code >= 3) ||
+                (canonicalFs == "btrfs" &&
+                 (combined.Contains("cannot open", StringComparison.OrdinalIgnoreCase) ||
+                  combined.Contains("No such file", StringComparison.OrdinalIgnoreCase) ||
+                  combined.Contains("ERROR: mount check", StringComparison.OrdinalIgnoreCase)));
+
+            if (operationalError)
+            {
+                CompleteJobFromCommandFailure(job, res, $"Утилита проверки {toolName} завершилась с ошибкой (код {code}).");
+                return;
+            }
+
+            string roErrSummary = $"Обнаружены ошибки файловой системы {canonicalFs} на {devPath} (код {code}). Для исправления размонтируйте раздел и запустите проверку с исправлением.";
+            SetFsckResult(job, new DiskFsckResultDto(
+                DevicePath: devPath,
+                ReadOnlyCheck: true,
+                Clean: false,
+                ErrorsCorrected: false,
+                ErrorsRemain: true,
+                RawExitCode: code,
+                Summary: roErrSummary));
+            CompleteJobSucceeded(job, roErrSummary);
+            return;
+        }
+
+        string failSummary = $"После проверки {canonicalFs} на {devPath} остались неисправленные ошибки (код {code}).";
+        SetFsckResult(job, new DiskFsckResultDto(
+            DevicePath: devPath,
+            ReadOnlyCheck: false,
+            Clean: false,
+            ErrorsCorrected: false,
+            ErrorsRemain: true,
+            RawExitCode: code,
+            Summary: failSummary));
+        CompleteJobFailed(job, failSummary);
+    }
+
+    private void SetFsckResult(ActiveJobState job, DiskFsckResultDto result)
+    {
+        lock (_sync)
+        {
+            job.FsckResult = result;
+        }
+    }
+
+    private string BuildCombinedJobOutput(ActiveJobState job, CommandResult res)
+    {
+        var sb = new StringBuilder();
+        lock (_sync)
+        {
+            foreach (string line in job.GetLogLinesView())
+            {
+                sb.AppendLine(line);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(res.StdOut))
+        {
+            sb.AppendLine(res.StdOut);
+        }
+
+        if (!string.IsNullOrWhiteSpace(res.StdErr))
+        {
+            sb.AppendLine(res.StdErr);
+        }
+
+        return sb.ToString();
     }
 
     private async Task RunReadBenchmarkAsync(
@@ -1239,9 +1478,11 @@ public sealed partial class DiskJobCoordinator : IDiskJobCoordinator
             "exfat" => readOnlyCheck
                 ? ["-n", "--", devicePath]
                 : ["-p", "--", devicePath],
+            // ntfs-3g utilities (ntfsfix) reject "--"; devicePath is already validated to start with "/dev/".
+            // Use -d (--clear-dirty) in repair mode so ntfsfix clears the dirty flag when repair succeeds instead of setting it.
             "ntfs" => readOnlyCheck
-                ? ["-n", "--", devicePath]
-                : ["--", devicePath],
+                ? ["-n", devicePath]
+                : ["-d", devicePath],
             "xfs" => readOnlyCheck
                 ? ["-n", "--", devicePath]
                 : ["--", devicePath],

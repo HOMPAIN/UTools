@@ -858,6 +858,48 @@ internal sealed class SelfTestDisksRunner
                         return (false, $"ReadSpeedBenchmark failed: Started={benchStarted}, State={benchSnap?.State}, MBps={benchSnap?.BenchmarkResult?.MegabytesPerSecond}, Err={benchErr ?? benchSnap?.ErrorMessage}.");
                     }
 
+                    // 10b. Optional NTFS Format + CheckFilesystem (read-only & repair) E2E check
+                    string ntfsSummary = "skipped";
+                    if (cachedCaps?.Filesystems.Any(f => f.Filesystem == "ntfs" && f.CanFormat && f.CanCheck) == true)
+                    {
+                        (bool ntfsFmtStarted, DiskJobSnapshot? ntfsFmtSnap, string? ntfsFmtErr) = await RunJobAndWaitAsync(
+                            _diskJobCoordinator,
+                            new DiskJobRequest(DiskJobKind.FormatPartition, DevicePath: partPath, Filesystem: "ntfs", Label: "UTOOLS_NTFS"),
+                            session,
+                            TimeSpan.FromSeconds(60),
+                            ct).ConfigureAwait(false);
+                        if (!ntfsFmtStarted || ntfsFmtSnap is null || ntfsFmtSnap.State != DiskJobState.Succeeded)
+                        {
+                            return (false, $"NTFS FormatPartition failed: Started={ntfsFmtStarted}, State={ntfsFmtSnap?.State}, Err={ntfsFmtErr ?? ntfsFmtSnap?.ErrorMessage}.");
+                        }
+
+                        (bool ntfsRoStarted, DiskJobSnapshot? ntfsRoSnap, string? ntfsRoErr) = await RunJobAndWaitAsync(
+                            _diskJobCoordinator,
+                            new DiskJobRequest(DiskJobKind.CheckFilesystem, DevicePath: partPath, Filesystem: "ntfs", RepairErrors: false),
+                            session,
+                            TimeSpan.FromSeconds(30),
+                            ct).ConfigureAwait(false);
+                        if (!ntfsRoStarted || ntfsRoSnap is null || ntfsRoSnap.State != DiskJobState.Succeeded ||
+                            ntfsRoSnap.FsckResult is not { Clean: true, ErrorsRemain: false, RawExitCode: 0 })
+                        {
+                            return (false, $"NTFS read-only CheckFilesystem failed: Started={ntfsRoStarted}, State={ntfsRoSnap?.State}, Result={ntfsRoSnap?.FsckResult}, Err={ntfsRoErr ?? ntfsRoSnap?.ErrorMessage}.");
+                        }
+
+                        (bool ntfsRepStarted, DiskJobSnapshot? ntfsRepSnap, string? ntfsRepErr) = await RunJobAndWaitAsync(
+                            _diskJobCoordinator,
+                            new DiskJobRequest(DiskJobKind.CheckFilesystem, DevicePath: partPath, Filesystem: "ntfs", RepairErrors: true),
+                            session,
+                            TimeSpan.FromSeconds(30),
+                            ct).ConfigureAwait(false);
+                        if (!ntfsRepStarted || ntfsRepSnap is null || ntfsRepSnap.State != DiskJobState.Succeeded ||
+                            ntfsRepSnap.FsckResult is not { ErrorsRemain: false, RawExitCode: 0 })
+                        {
+                            return (false, $"NTFS repair CheckFilesystem failed: Started={ntfsRepStarted}, State={ntfsRepSnap?.State}, Result={ntfsRepSnap?.FsckResult}, Err={ntfsRepErr ?? ntfsRepSnap?.ErrorMessage}.");
+                        }
+
+                        ntfsSummary = "ok";
+                    }
+
                     // 11. Delete partition & detach loop
                     ModuleResult delRes = await _diskService
                         .DeletePartitionAsync(partPath, session, ct)
@@ -878,7 +920,7 @@ internal sealed class SelfTestDisksRunner
                     string detachedLoop = loopDev;
                     loopDev = null;
 
-                    return (true, $"E2E loop='{detachedLoop}', part='{partPath}', busy={busyRes.Value.Count}, fsckClean=true, grownSize={growRes.Value.SizeBytes}B, readBench={benchSnap.BenchmarkResult.MegabytesPerSecond:F1}MB/s.");
+                    return (true, $"E2E loop='{detachedLoop}', part='{partPath}', busy={busyRes.Value.Count}, fsckClean=true, grownSize={growRes.Value.SizeBytes}B, readBench={benchSnap.BenchmarkResult.MegabytesPerSecond:F1}MB/s, ntfsCheck={ntfsSummary}.");
                 }
                 finally
                 {

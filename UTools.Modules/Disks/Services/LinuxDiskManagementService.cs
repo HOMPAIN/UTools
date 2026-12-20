@@ -3302,9 +3302,10 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
 
             case "ntfs":
                 string ntfsBin = (await DiskSystemTools.ResolveToolAsync(_commandRunner, "ntfsresize", session, ct).ConfigureAwait(false)) ?? "ntfsresize";
+                // ntfsresize rejects "--"; part.DevicePath is already validated to start with "/dev/".
                 CommandResult ntfsRes = await RunPrivilegedAsync(
                     ntfsBin,
-                    ["-f", "--", part.DevicePath],
+                    ["-f", part.DevicePath],
                     session,
                     ct,
                     timeout: TimeSpan.FromMinutes(10)).ConfigureAwait(false);

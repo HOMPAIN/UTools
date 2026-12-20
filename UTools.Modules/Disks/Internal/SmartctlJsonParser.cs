@@ -26,11 +26,13 @@ internal static class SmartctlJsonParser
         [197] = "Нестабильные секторы (Current Pending Sector)",
         [198] = "Неисправимые секторы (Offline Uncorrectable)",
         [199] = "Ошибки CRC кабеля/шины (UDMA CRC Error Count)",
+        [202] = "Остаточный ресурс SSD (Percent Lifetime Remain)",
         [231] = "Остаточный ресурс SSD (SSD Life Left)",
         [232] = "Доступный резерв (Available Reserved Space)",
         [233] = "Индикатор износа NAND (Media Wearout Indicator)",
         [241] = "Всего записано LBA (Total LBAs Written)",
-        [242] = "Всего прочитано LBA (Total LBAs Read)"
+        [242] = "Всего прочитано LBA (Total LBAs Read)",
+        [246] = "Всего записано LBA (Total LBAs Written)"
     };
 
     public static bool LooksLikeJson(string? output)
@@ -173,7 +175,9 @@ internal static class SmartctlJsonParser
                 RotationRateRpm: core.RotationRateRpm,
                 InterfaceSpeed: core.InterfaceSpeed,
                 Attributes: core.Attributes,
-                SelfTests: core.SelfTests);
+                SelfTests: core.SelfTests,
+                ActiveSelfTestStatus: core.ActiveSelfTestStatus,
+                ActiveSelfTestRemainingPercent: core.ActiveSelfTestRemainingPercent);
         }
         catch (JsonException)
         {
@@ -261,6 +265,12 @@ internal static class SmartctlJsonParser
             }
         }
 
+        long? logicalBlockSize = GetInt64(root, "logical_block_size");
+        if (logicalBlockSize is not > 0)
+        {
+            logicalBlockSize = 512L;
+        }
+
         var attributes = new List<DiskSmartAttributeDto>();
         long? reallocated = null;
         long? pending = null;
@@ -269,6 +279,8 @@ internal static class SmartctlJsonParser
         long? ataReportedUncorrectable = null;
         long? totalWritten = null;
         int? wearRemaining = null;
+        int? primaryWearRemaining = null;
+        int? secondaryWearRemaining = null;
         bool anyNowFailed = false;
         bool anyThresholdBreached = false;
         var criticalReasons = new List<string>();
@@ -357,9 +369,7 @@ internal static class SmartctlJsonParser
                                   !whenFailed.Equals("never", StringComparison.OrdinalIgnoreCase);
                 bool thresholdBreached = thresh > 0 && value > 0 && value <= thresh;
                 bool criticalCounter = id is 5 or 187 or 197 or 198 && rawVal > 0;
-                string humanName = AtaAttributeRussianNames.TryGetValue(id, out string? ruName)
-                    ? ruName
-                    : name;
+                string humanName = ResolveAtaAttributeHumanName(id, name);
 
                 if (failedNow)
                 {
@@ -406,15 +416,91 @@ internal static class SmartctlJsonParser
                     case 187:
                         ataReportedUncorrectable = rawVal;
                         break;
-                    case 231 or 233 or 177:
-                        if (!wearRemaining.HasValue && value is >= 0 and <= 100)
+                    case 231:
+                        if (!primaryWearRemaining.HasValue &&
+                            value is >= 0 and <= 100 &&
+                            !(value == 0 && worst == 0 && thresh == 0))
                         {
-                            wearRemaining = value;
+                            primaryWearRemaining = value;
+                        }
+
+                        break;
+                    case 202:
+                        if (!primaryWearRemaining.HasValue)
+                        {
+                            bool dummyZero = value == 0 && worst == 0 && thresh == 0;
+                            if (name.Contains("Remain", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (value is >= 0 and <= 100 && !dummyZero)
+                                {
+                                    primaryWearRemaining = value;
+                                }
+                            }
+                            else if (name.Contains("Used", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (value is > 0 and <= 100)
+                                {
+                                    primaryWearRemaining = value;
+                                }
+                                else if (rawVal is >= 0 and <= 100)
+                                {
+                                    primaryWearRemaining = Math.Clamp(100 - (int)rawVal, 0, 100);
+                                }
+                            }
+                            else if (value is > 0 and <= 100 || (thresh > 0 && value is >= 0 and <= 100))
+                            {
+                                primaryWearRemaining = value;
+                            }
+                        }
+
+                        break;
+                    case 233:
+                        if (!secondaryWearRemaining.HasValue &&
+                            !name.Contains("SandForce", StringComparison.OrdinalIgnoreCase) &&
+                            !name.Contains("Unknown", StringComparison.OrdinalIgnoreCase) &&
+                            value is >= 0 and <= 100 &&
+                            !(value == 0 && worst == 0 && thresh == 0))
+                        {
+                            secondaryWearRemaining = value;
+                        }
+
+                        break;
+                    case 177:
+                        if (!secondaryWearRemaining.HasValue &&
+                            name.Contains("Wear_Leveling", StringComparison.OrdinalIgnoreCase) &&
+                            !name.Contains("Delta", StringComparison.OrdinalIgnoreCase) &&
+                            value is >= 0 and <= 100 &&
+                            !(value == 0 && worst == 0 && thresh == 0))
+                        {
+                            secondaryWearRemaining = value;
                         }
 
                         break;
                     case 241:
-                        totalWritten ??= rawVal * 512L;
+                        if (!totalWritten.HasValue && rawVal > 0)
+                        {
+                            long multiplier = name.Contains("GiB", StringComparison.OrdinalIgnoreCase) ||
+                                              name.Contains("GB", StringComparison.OrdinalIgnoreCase)
+                                ? 1_073_741_824L
+                                : name.Contains("32MiB", StringComparison.OrdinalIgnoreCase)
+                                    ? 33_554_432L
+                                    : name.Contains("MiB", StringComparison.OrdinalIgnoreCase) ||
+                                      name.Contains("MB", StringComparison.OrdinalIgnoreCase)
+                                        ? 1_048_576L
+                                        : logicalBlockSize.Value;
+                            totalWritten = SafeMultiply(rawVal, multiplier);
+                        }
+
+                        break;
+                    case 246:
+                        if (!totalWritten.HasValue &&
+                            rawVal > 0 &&
+                            name.Contains("LBA", StringComparison.OrdinalIgnoreCase) &&
+                            name.Contains("Written", StringComparison.OrdinalIgnoreCase))
+                        {
+                            totalWritten = SafeMultiply(rawVal, logicalBlockSize.Value);
+                        }
+
                         break;
                     case 194 or 190:
                         if (!temperature.HasValue && rawVal > 0)
@@ -430,6 +516,8 @@ internal static class SmartctlJsonParser
                 }
             }
         }
+
+        wearRemaining ??= primaryWearRemaining ?? secondaryWearRemaining;
 
         if (!uncorrectable.HasValue && (ataOfflineUncorrectable.HasValue || ataReportedUncorrectable.HasValue))
         {
@@ -470,6 +558,20 @@ internal static class SmartctlJsonParser
         }
 
         var selfTests = ParseSelfTests(root);
+        (string? activeSelfTestStatus, int? activeSelfTestRemaining) = ParseActiveSelfTest(root);
+
+        DiskSmartSelfTestDto? latestSelfTest = selfTests.FirstOrDefault();
+        bool latestSelfTestFailed = latestSelfTest is not null &&
+                                    (latestSelfTest.Passed == false ||
+                                     latestSelfTest.Status.Contains("failure", StringComparison.OrdinalIgnoreCase) ||
+                                     latestSelfTest.Status.Contains("failed", StringComparison.OrdinalIgnoreCase));
+        if (latestSelfTestFailed)
+        {
+            string testReason = latestSelfTest!.LbaOfFirstError is { } errLba
+                ? $"последний тест S.M.A.R.T. ({latestSelfTest.Type}) завершился с ошибкой ({latestSelfTest.Status}, LBA {errLba})"
+                : $"последний тест S.M.A.R.T. ({latestSelfTest.Type}) завершился с ошибкой ({latestSelfTest.Status})";
+            warningReasons.Add(testReason);
+        }
 
         DiskHealthState overall;
         string summaryText;
@@ -491,7 +593,8 @@ internal static class SmartctlJsonParser
                  pending > 0 ||
                  uncorrectable > 0 ||
                  wearRemaining <= 10 ||
-                 temperature >= 70)
+                 temperature >= 70 ||
+                 latestSelfTestFailed)
         {
             overall = DiskHealthState.Warning;
             summaryText = warningReasons.Count > 0
@@ -529,7 +632,9 @@ internal static class SmartctlJsonParser
             OverallHealth: overall,
             SummaryText: summaryText,
             Attributes: attributes,
-            SelfTests: selfTests);
+            SelfTests: selfTests,
+            ActiveSelfTestStatus: activeSelfTestStatus,
+            ActiveSelfTestRemainingPercent: activeSelfTestRemaining);
     }
 
     private static void AppendNvmeAttributes(JsonElement nvmeEl, List<DiskSmartAttributeDto> attributes)
@@ -592,14 +697,17 @@ internal static class SmartctlJsonParser
 
                 string status = "Unknown";
                 int remPct = 0;
+                bool? passed = null;
                 if (row.TryGetProperty("status", out JsonElement statusEl) && statusEl.ValueKind == JsonValueKind.Object)
                 {
                     status = GetString(statusEl, "string") ?? "Unknown";
                     remPct = GetInt32(statusEl, "remaining_percent") ?? 0;
+                    passed = GetBool(statusEl, "passed");
                 }
 
                 long hours = GetInt64(row, "lifetime_hours") ?? 0;
-                list.Add(new DiskSmartSelfTestDto(idx++, type, status, remPct, hours));
+                long? lba = GetInt64(row, "lba");
+                list.Add(new DiskSmartSelfTestDto(idx++, type, status, remPct, hours, passed, lba));
             }
         }
         else if (root.TryGetProperty("nvme_self_test_log", out JsonElement nvmeLog) &&
@@ -619,16 +727,123 @@ internal static class SmartctlJsonParser
                     ? (GetString(codeEl, "string") ?? "NVMe Self-Test")
                     : "NVMe Self-Test";
 
-                string status = row.TryGetProperty("self_test_result", out JsonElement resEl) && resEl.ValueKind == JsonValueKind.Object
-                    ? (GetString(resEl, "string") ?? "Unknown")
-                    : "Unknown";
+                string status = "Unknown";
+                bool? passed = null;
+                if (row.TryGetProperty("self_test_result", out JsonElement resEl) && resEl.ValueKind == JsonValueKind.Object)
+                {
+                    status = GetString(resEl, "string") ?? "Unknown";
+                    int? resVal = GetInt32(resEl, "value");
+                    passed = resVal switch
+                    {
+                        0 => true,
+                        >= 3 => false,
+                        _ => null
+                    };
+                }
 
                 long hours = GetInt64(row, "power_on_hours") ?? 0;
-                list.Add(new DiskSmartSelfTestDto(idx++, type, status, 0, hours));
+                long? lba = GetInt64(row, "failing_lba");
+                list.Add(new DiskSmartSelfTestDto(idx++, type, status, 0, hours, passed, lba));
             }
         }
 
         return list;
+    }
+
+    private static (string? Status, int? RemainingPercent) ParseActiveSelfTest(JsonElement root)
+    {
+        if (root.TryGetProperty("ata_smart_data", out JsonElement ataData) &&
+            ataData.ValueKind == JsonValueKind.Object &&
+            ataData.TryGetProperty("self_test", out JsonElement selfTestEl) &&
+            selfTestEl.ValueKind == JsonValueKind.Object &&
+            selfTestEl.TryGetProperty("status", out JsonElement statusEl) &&
+            statusEl.ValueKind == JsonValueKind.Object)
+        {
+            int? statusVal = GetInt32(statusEl, "value");
+            string? statusStr = GetString(statusEl, "string");
+            int? remPct = GetInt32(statusEl, "remaining_percent");
+
+            bool inProgress = (statusVal is >= 240 and <= 255) ||
+                              (!string.IsNullOrWhiteSpace(statusStr) &&
+                               statusStr.Contains("in progress", StringComparison.OrdinalIgnoreCase));
+            if (inProgress)
+            {
+                return (string.IsNullOrWhiteSpace(statusStr) ? "Self-test routine in progress" : statusStr, remPct);
+            }
+        }
+
+        if (root.TryGetProperty("nvme_self_test_log", out JsonElement nvmeLog) &&
+            nvmeLog.ValueKind == JsonValueKind.Object &&
+            nvmeLog.TryGetProperty("current_self_test_operation", out JsonElement curOp) &&
+            curOp.ValueKind == JsonValueKind.Object)
+        {
+            int? opVal = GetInt32(curOp, "value");
+            string? opStr = GetString(curOp, "string");
+            if (opVal is > 0 &&
+                (string.IsNullOrWhiteSpace(opStr) || !opStr.Contains("No self-test", StringComparison.OrdinalIgnoreCase)))
+            {
+                int? remPct = null;
+                if (nvmeLog.TryGetProperty("current_self_test_completion_percent", out JsonElement compEl) &&
+                    compEl.ValueKind == JsonValueKind.Number &&
+                    compEl.TryGetInt32(out int compPct))
+                {
+                    remPct = Math.Clamp(100 - compPct, 0, 100);
+                }
+
+                return (string.IsNullOrWhiteSpace(opStr) ? "NVMe self-test in progress" : opStr, remPct);
+            }
+        }
+
+        return (null, null);
+    }
+
+    private static string ResolveAtaAttributeHumanName(int id, string name)
+    {
+        if (id == 177 && name.Contains("Delta", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Разброс износа ячеек (Wear Range Delta)";
+        }
+
+        if (id == 233 && name.Contains("SandForce", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Служебный атрибут SandForce (SandForce Internal)";
+        }
+
+        if (id == 241 && name.Contains("GiB", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Всего записано, ГиБ (Lifetime Writes GiB)";
+        }
+
+        if (id == 241 && name.Contains("32MiB", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Всего записано, ×32 МиБ (Host Writes 32MiB)";
+        }
+
+        if (id == 202 && name.Contains("Used", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Износ ресурса SSD (Percent Lifetime Used)";
+        }
+
+        return AtaAttributeRussianNames.TryGetValue(id, out string? ruName)
+            ? ruName
+            : name;
+    }
+
+    private static long? SafeMultiply(long a, long b)
+    {
+        if (a <= 0 || b <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return checked(a * b);
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
     }
 
     private static bool ContainsDetectError(string? text)
@@ -707,5 +922,7 @@ internal static class SmartctlJsonParser
         DiskHealthState OverallHealth,
         string SummaryText,
         IReadOnlyList<DiskSmartAttributeDto> Attributes,
-        IReadOnlyList<DiskSmartSelfTestDto> SelfTests);
+        IReadOnlyList<DiskSmartSelfTestDto> SelfTests,
+        string? ActiveSelfTestStatus,
+        int? ActiveSelfTestRemainingPercent);
 }

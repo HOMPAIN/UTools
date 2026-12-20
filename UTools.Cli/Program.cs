@@ -2058,7 +2058,9 @@ static async Task<int> HandleDisksHealthAsync(
         else
         {
             DiskHealthDetailsDto h = res.Value;
-            Console.WriteLine($"{h.DevicePath} ({h.MediaKind}) | Overall={h.OverallHealth} | SmartSupported={h.SmartSupported} | SmartEnabled={h.SmartEnabled} | Temp={h.TemperatureCelsius?.ToString(CultureInfo.InvariantCulture) ?? "-"}C | Attrs={h.Attributes.Count} | {h.SummaryText}");
+            string wearPart = h.WearRemainingPercent is { } w ? $" | Wear={w}%" : string.Empty;
+            string tbwPart = h.TotalBytesWritten is { } tbw ? $" | TBW={tbw}" : string.Empty;
+            Console.WriteLine($"{h.DevicePath} ({h.MediaKind}) | Overall={h.OverallHealth} | SmartSupported={h.SmartSupported} | SmartEnabled={h.SmartEnabled} | Temp={h.TemperatureCelsius?.ToString(CultureInfo.InvariantCulture) ?? "-"}C{wearPart}{tbwPart} | Attrs={h.Attributes.Count} | {h.SummaryText}");
         }
 
         return 0;

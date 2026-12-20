@@ -619,7 +619,14 @@ internal sealed class SelfTestDisksRunner
                     return (false, $"smartctl check on '{smartTarget.DevicePath}' returned Overall={h.OverallHealth}, SmartSupported={h.SmartSupported}, Attrs={h.Attributes.Count}, Summary='{h.SummaryText}'.");
                 }
 
-                return (true, $"Target='{h.DevicePath}', Overall={h.OverallHealth}, SmartSupported={h.SmartSupported}, SmartPassed={h.SmartPassed}, Attrs={h.Attributes.Count}, Temp={h.TemperatureCelsius?.ToString(CultureInfo.InvariantCulture) ?? "-"}C.");
+                // Verify SmartctlJsonParser against SandForce, Crucial, and failed/active self-test fixtures.
+                string? parserErr = VerifySmartctlParserFixtures();
+                if (parserErr is not null)
+                {
+                    return (false, parserErr);
+                }
+
+                return (true, $"Target='{h.DevicePath}', Overall={h.OverallHealth}, SmartSupported={h.SmartSupported}, SmartPassed={h.SmartPassed}, Attrs={h.Attributes.Count}, Temp={h.TemperatureCelsius?.ToString(CultureInfo.InvariantCulture) ?? "-"}C, ParserFixtures=ok.");
             }).ConfigureAwait(false));
 
             // Case 11: Isolated Virtual Loop Disk End-to-End Test
@@ -1050,6 +1057,95 @@ internal sealed class SelfTestDisksRunner
         {
             coordinator.JobChanged -= OnJobChanged;
         }
+    }
+
+    private static string? VerifySmartctlParserFixtures()
+    {
+        const string sandForceJson = """
+            {
+              "logical_block_size": 512,
+              "smart_support": { "available": true, "enabled": true },
+              "smart_status": { "passed": true },
+              "ata_smart_attributes": {
+                "table": [
+                  { "id": 177, "name": "Wear_Range_Delta", "value": 0, "worst": 0, "thresh": 0, "when_failed": "", "raw": { "value": 16, "string": "16" } },
+                  { "id": 231, "name": "SSD_Life_Left", "value": 97, "worst": 97, "thresh": 10, "when_failed": "", "raw": { "value": 0, "string": "0" } },
+                  { "id": 233, "name": "SandForce_Internal", "value": 0, "worst": 0, "thresh": 0, "when_failed": "", "raw": { "value": 21458, "string": "21458" } },
+                  { "id": 241, "name": "Lifetime_Writes_GiB", "value": 0, "worst": 0, "thresh": 0, "when_failed": "", "raw": { "value": 10005, "string": "10005" } }
+                ]
+              }
+            }
+            """;
+
+        DiskHealthDetailsDto sf = SmartctlJsonParser.ParseDetails("/dev/sda", "OCZ-AGILITY3", DiskMediaKind.Ssd, sandForceJson, null);
+        if (sf.OverallHealth != DiskHealthState.Healthy ||
+            sf.WearRemainingPercent != 97 ||
+            sf.TotalBytesWritten != 10005L * 1_073_741_824L)
+        {
+            return $"SandForce fixture mismatch: Overall={sf.OverallHealth}, Wear={sf.WearRemainingPercent}, TBW={sf.TotalBytesWritten}, Summary='{sf.SummaryText}'.";
+        }
+
+        const string crucialJson = """
+            {
+              "logical_block_size": 512,
+              "smart_support": { "available": true, "enabled": true },
+              "smart_status": { "passed": true },
+              "ata_smart_attributes": {
+                "table": [
+                  { "id": 202, "name": "Percent_Lifetime_Remain", "value": 83, "worst": 83, "thresh": 1, "when_failed": "", "raw": { "value": 83, "string": "83" } },
+                  { "id": 246, "name": "Total_LBAs_Written", "value": 100, "worst": 100, "thresh": 50, "when_failed": "", "raw": { "value": 69646443341, "string": "69646443341" } }
+                ]
+              }
+            }
+            """;
+
+        DiskHealthDetailsDto cr = SmartctlJsonParser.ParseDetails("/dev/sdc", "CT240BX500SSD1", DiskMediaKind.Ssd, crucialJson, null);
+        if (cr.OverallHealth != DiskHealthState.Healthy ||
+            cr.WearRemainingPercent != 83 ||
+            cr.TotalBytesWritten != 69646443341L * 512L)
+        {
+            return $"Crucial fixture mismatch: Overall={cr.OverallHealth}, Wear={cr.WearRemainingPercent}, TBW={cr.TotalBytesWritten}, Summary='{cr.SummaryText}'.";
+        }
+
+        const string hddFailedTestJson = """
+            {
+              "logical_block_size": 512,
+              "smart_support": { "available": true, "enabled": true },
+              "smart_status": { "passed": true },
+              "ata_smart_data": {
+                "self_test": {
+                  "status": { "value": 249, "string": "Self-test routine in progress", "remaining_percent": 90 }
+                }
+              },
+              "ata_smart_attributes": {
+                "table": [
+                  { "id": 197, "name": "Current_Pending_Sector", "value": 200, "worst": 200, "thresh": 0, "when_failed": "", "raw": { "value": 2, "string": "2" } }
+                ]
+              },
+              "ata_smart_self_test_log": {
+                "standard": {
+                  "table": [
+                    { "type": { "string": "Extended offline" }, "status": { "string": "Completed: read failure", "remaining_percent": 90, "passed": false }, "lifetime_hours": 22663, "lba": 734388081 }
+                  ]
+                }
+              }
+            }
+            """;
+
+        DiskHealthDetailsDto hdd = SmartctlJsonParser.ParseDetails("/dev/sdd", "WDC WD5000AAKX", DiskMediaKind.Hdd, hddFailedTestJson, null);
+        if (hdd.OverallHealth != DiskHealthState.Warning ||
+            hdd.PendingSectors != 2 ||
+            hdd.SelfTests.Count != 1 ||
+            hdd.SelfTests[0].Passed != false ||
+            hdd.SelfTests[0].LbaOfFirstError != 734388081 ||
+            !hdd.SummaryText.Contains("734388081", StringComparison.Ordinal) ||
+            hdd.ActiveSelfTestRemainingPercent != 90 ||
+            string.IsNullOrWhiteSpace(hdd.ActiveSelfTestStatus))
+        {
+            return $"HDD failed-test fixture mismatch: Overall={hdd.OverallHealth}, Pending={hdd.PendingSectors}, Tests={hdd.SelfTests.Count}, ActiveRem={hdd.ActiveSelfTestRemainingPercent}, Summary='{hdd.SummaryText}'.";
+        }
+
+        return null;
     }
 
     private static async Task<SelfTestCaseOutput> RunCaseAsync(

@@ -1215,6 +1215,28 @@
                         </MudAlert>
                     }
 
+                    @if (!string.IsNullOrWhiteSpace(h.ActiveSelfTestStatus))
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                                <span>
+                                    <b>Выполняется самотестирование S.M.A.R.T.:</b> @h.ActiveSelfTestStatus
+                                    @if (h.ActiveSelfTestRemainingPercent is { } activeRem)
+                                    {
+                                        <span> (осталось @activeRem%)</span>
+                                    }
+                                </span>
+                                <MudSpacer />
+                                <MudButton Variant="Variant.Outlined"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.Refresh"
+                                           OnClick="LoadHealthAsync">
+                                    Обновить статус
+                                </MudButton>
+                            </MudStack>
+                        </MudAlert>
+                    }
+
                     <MudDivider />
 
                     <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="4">
@@ -1291,13 +1313,39 @@
                         <MudTh>Статус</MudTh>
                         <MudTh>Осталось</MudTh>
                         <MudTh>Наработка (ч)</MudTh>
+                        <MudTh>LBA ошибки</MudTh>
                     </HeaderContent>
                     <RowTemplate>
+                        @{
+                            Color testStatusColor = context.Passed == false ||
+                                                    context.Status.Contains("fail", StringComparison.OrdinalIgnoreCase)
+                                ? Color.Error
+                                : context.Passed == true ||
+                                  context.Status.Contains("without error", StringComparison.OrdinalIgnoreCase)
+                                    ? Color.Success
+                                    : context.Status.Contains("in progress", StringComparison.OrdinalIgnoreCase)
+                                        ? Color.Info
+                                        : Color.Warning;
+                        }
                         <MudTd DataLabel="#" Class="utools-mono">@context.Number</MudTd>
                         <MudTd DataLabel="Тип">@context.Type</MudTd>
-                        <MudTd DataLabel="Статус">@context.Status</MudTd>
+                        <MudTd DataLabel="Статус">
+                            <MudChip T="string" Size="Size.Small" Color="@testStatusColor" Variant="Variant.Outlined">
+                                @context.Status
+                            </MudChip>
+                        </MudTd>
                         <MudTd DataLabel="Осталось" Class="utools-mono">@context.RemainingPercent%</MudTd>
                         <MudTd DataLabel="Наработка" Class="utools-mono">@context.LifetimeHours ч</MudTd>
+                        <MudTd DataLabel="LBA ошибки" Class="utools-mono">
+                            @if (context.LbaOfFirstError is { } errLba)
+                            {
+                                <MudText Typo="Typo.body2" Color="Color.Error" Class="utools-mono"><b>@errLba</b></MudText>
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </MudTd>
                     </RowTemplate>
                 </MudTable>
             }

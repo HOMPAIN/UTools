@@ -2878,7 +2878,7 @@ public sealed partial class LinuxDiskManagementService : IDiskManagementService
 
         CommandResult res = await RunSmartctlWithSatFallbackAsync(
             smartctlBin,
-            ["-j", "-i", "-H", "-A", devicePath],
+            ["-j", "-i", "-H", "-A", "-l", "selftest", devicePath],
             session,
             ct,
             timeout: TimeSpan.FromSeconds(8)).ConfigureAwait(false);

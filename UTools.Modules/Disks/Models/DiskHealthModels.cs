@@ -23,7 +23,9 @@ public sealed record DiskSmartSelfTestDto(
     string Type,
     string Status,
     int RemainingPercent,
-    long LifetimeHours);
+    long LifetimeHours,
+    bool? Passed = null,
+    long? LbaOfFirstError = null);
 
 /// <summary>
 /// Comprehensive health, temperature, wear, and S.M.A.R.T. details for a storage device.
@@ -54,4 +56,6 @@ public sealed record DiskHealthDetailsDto(
     int? RotationRateRpm,
     string? InterfaceSpeed,
     IReadOnlyList<DiskSmartAttributeDto> Attributes,
-    IReadOnlyList<DiskSmartSelfTestDto> SelfTests);
+    IReadOnlyList<DiskSmartSelfTestDto> SelfTests,
+    string? ActiveSelfTestStatus = null,
+    int? ActiveSelfTestRemainingPercent = null);

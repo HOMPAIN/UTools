@@ -1,0 +1,450 @@
+@using UTools.Modules.Shares.Internal
+@inject IShareManagementService ShareService
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            @if (AdoptExternal)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                    Эта папка сейчас настроена вне UTools. После сохранения она перейдёт под управление UTools
+                    (в <b class="utools-mono">/etc/samba/utools-shares.conf</b>), а гостевой доступ будет отключён.
+                </MudAlert>
+            }
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="8">
+                    <MudTextField T="string"
+                                  Value="_path"
+                                  ValueChanged="OnPathChanged"
+                                  Label="Путь к папке на сервере"
+                                  Placeholder="/srv/shares/media"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Required="true"
+                                  Disabled="_saving"
+                                  Class="utools-mono" />
+                </MudItem>
+                <MudItem xs="12" sm="4" Class="d-flex align-center">
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.FolderOpen"
+                               FullWidth="true"
+                               Disabled="_saving"
+                               OnClick="OpenBrowserAsync">
+                        Обзор…
+                    </MudButton>
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string"
+                                  Value="_name"
+                                  ValueChanged="OnNameChanged"
+                                  Label="Имя общей папки в сети"
+                                  Placeholder="Media"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Required="true"
+                                  Disabled="_saving" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string"
+                                  @bind-Value="_comment"
+                                  Label="Описание (необязательно)"
+                                  Placeholder="Общие файлы"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Disabled="_saving" />
+                </MudItem>
+            </MudGrid>
+
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="3">
+                <MudSwitch T="bool"
+                           @bind-Value="_isEnabled"
+                           Color="Color.Success"
+                           Disabled="_saving"
+                           Label="Общий доступ включён" />
+                <MudSwitch T="bool"
+                           @bind-Value="_isBrowseable"
+                           Color="Color.Primary"
+                           Disabled="_saving"
+                           Label="Показывать в списке шар сети" />
+                @if (!(_inspection?.Exists ?? true))
+                {
+                    <MudCheckBox T="bool"
+                                 @bind-Value="_createIfMissing"
+                                 Color="Color.Primary"
+                                 Disabled="_saving"
+                                 Label="Создать папку, если её нет" />
+                }
+            </MudStack>
+
+            @if (_inspection is { } insp)
+            {
+                @if (!insp.Exists)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
+                        Папка <b class="utools-mono">@insp.NormalizedPath</b> пока не существует на диске.
+                        @if (!_createIfMissing)
+                        {
+                            <span> Включите «Создать папку, если её нет» или выберите существующую.</span>
+                        }
+                    </MudAlert>
+                }
+                else if (insp.BlockedAncestors.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
+                        <MudStack Spacing="1">
+                            <div>
+                                Родительские каталоги закрыты для прохода выбранным пользователям:
+                                @foreach (ShareBlockedAncestorInfo a in insp.BlockedAncestors)
+                                {
+                                    <div>
+                                        <b class="utools-mono">@a.AncestorPath</b> (@(a.OctalPermissions ?? "?")) —
+                                        заблокированы: <b>@string.Join(", ", a.BlockedUsers)</b>
+                                    </div>
+                                }
+                            </div>
+                            <MudCheckBox T="bool"
+                                         @bind-Value="_grantParentTraverse"
+                                         Color="Color.Warning"
+                                         Dense="true"
+                                         Disabled="_saving"
+                                         Label="Выдать право прохода (u:user:--x) на закрытые родительские каталоги" />
+                        </MudStack>
+                    </MudAlert>
+                }
+            }
+
+            <MudDivider />
+
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudText Typo="Typo.subtitle2"><b>Доступ пользователей (гостевой доступ отключён)</b></MudText>
+                <MudSpacer />
+                <MudCheckBox T="bool"
+                             @bind-Value="_showSystemUsers"
+                             Dense="true"
+                             Disabled="_saving"
+                             Label="Системные" />
+            </MudStack>
+
+            <MudPaper Outlined="true" Style="max-height: 260px; overflow-y: auto;">
+                @if (VisibleUsers.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-3">
+                        Пользователи не найдены. Создайте системного пользователя в разделе «Пользователи».
+                    </MudText>
+                }
+                else
+                {
+                    <MudTable T="SmbUserInfo" Items="VisibleUsers" Dense="true" Hover="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>Пользователь</MudTh>
+                            <MudTh>Пароль SMB</MudTh>
+                            <MudTh>Права доступа</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            @{
+                                ShareUserAccessLevel level = GetUserLevel(context.Username);
+                                bool missingPwd = level != ShareUserAccessLevel.None && (!context.HasSmbPassword || !context.IsSmbEnabled);
+                            }
+                            <MudTd DataLabel="Пользователь">
+                                <span class="utools-mono"><b>@context.Username</b></span>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-1">UID @context.Uid</MudText>
+                            </MudTd>
+                            <MudTd DataLabel="Пароль SMB">
+                                @if (context.HasSmbPassword && context.IsSmbEnabled)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text">Готов</MudChip>
+                                }
+                                else
+                                {
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                        <MudChip T="string" Size="Size.Small" Color="@(missingPwd ? Color.Warning : Color.Default)" Variant="Variant.Text">
+                                            @(context.HasSmbAccount && !context.IsSmbEnabled ? "Отключён" : "Нет пароля")
+                                        </MudChip>
+                                        <MudTooltip Text="Пакет samba не установлен" Disabled="IsSambaInstalled">
+                                            <span class="d-inline-block">
+                                                <MudButton Size="Size.Small"
+                                                           Variant="Variant.Text"
+                                                           Color="Color.Primary"
+                                                           Disabled="@(!IsSambaInstalled || _saving)"
+                                                           OnClick="@(() => OpenSetPasswordDialogAsync(context.Username))">
+                                                    Задать
+                                                </MudButton>
+                                            </span>
+                                        </MudTooltip>
+                                    </MudStack>
+                                }
+                            </MudTd>
+                            <MudTd DataLabel="Права доступа">
+                                <MudSelect T="ShareUserAccessLevel"
+                                           Value="level"
+                                           ValueChanged="@(v => OnUserLevelChangedAsync(context.Username, v))"
+                                           Margin="Margin.Dense"
+                                           Variant="Variant.Outlined"
+                                           Dense="true"
+                                           Disabled="_saving"
+                                           Style="min-width: 170px;">
+                                    <MudSelectItem T="ShareUserAccessLevel" Value="ShareUserAccessLevel.None">@UiText.ShareAccessLevelName(ShareUserAccessLevel.None)</MudSelectItem>
+                                    <MudSelectItem T="ShareUserAccessLevel" Value="ShareUserAccessLevel.ReadOnly">@UiText.ShareAccessLevelName(ShareUserAccessLevel.ReadOnly)</MudSelectItem>
+                                    <MudSelectItem T="ShareUserAccessLevel" Value="ShareUserAccessLevel.ReadWrite">@UiText.ShareAccessLevelName(ShareUserAccessLevel.ReadWrite)</MudSelectItem>
+                                </MudSelect>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudPaper>
+
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="3">
+                <MudCheckBox T="bool"
+                             @bind-Value="_syncAcl"
+                             Color="Color.Primary"
+                             Dense="true"
+                             Disabled="_saving"
+                             Label="Автоматически синхронизировать права папки на диске (POSIX ACL)" />
+                @if (_syncAcl)
+                {
+                    <MudCheckBox T="bool"
+                                 @bind-Value="_recursiveAcl"
+                                 Color="Color.Primary"
+                                 Dense="true"
+                                 Disabled="_saving"
+                                 Label="Применить рекурсивно к существующим файлам и подпапкам" />
+                }
+            </MudStack>
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось сохранить общую папку" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_saving">Отмена</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="SaveAsync"
+                   Disabled="@(_saving || string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_path))">
+            @(_saving ? "Сохранение…" : (AdoptExternal ? "Перевести в UTools" : "Сохранить"))
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public ShareFolderInfo? ExistingShare { get; set; }
+
+    [Parameter]
+    public bool AdoptExternal { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<SmbUserInfo> Users { get; set; } = [];
+
+    [Parameter]
+    public bool IsSambaInstalled { get; set; } = true;
+
+    private IReadOnlyList<SmbUserInfo> _users = [];
+    private string _name = string.Empty;
+    private bool _nameManuallyEdited;
+    private string _path = string.Empty;
+    private string _comment = string.Empty;
+    private bool _isEnabled = true;
+    private bool _isBrowseable = true;
+    private bool _createIfMissing;
+    private bool _syncAcl = true;
+    private bool _recursiveAcl;
+    private bool _grantParentTraverse;
+    private bool _showSystemUsers;
+    private readonly Dictionary<string, ShareUserAccessLevel> _permissions = new(StringComparer.Ordinal);
+    private SharePathInspectionInfo? _inspection;
+    private bool _saving;
+    private string? _error;
+    private ModuleErrorCode _errorCode;
+
+    private IReadOnlyList<SmbUserInfo> VisibleUsers => _users
+        .Where(u => _showSystemUsers || !u.IsSystemUser || u.HasSmbAccount || GetUserLevel(u.Username) != ShareUserAccessLevel.None)
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _users = Users;
+
+        if (ExistingShare is not null)
+        {
+            _name = ExistingShare.Name;
+            _nameManuallyEdited = true;
+            _path = ExistingShare.Path;
+            _comment = ExistingShare.Comment ?? string.Empty;
+            _isEnabled = ExistingShare.IsEnabled;
+            _isBrowseable = ExistingShare.IsBrowseable;
+
+            foreach (string u in ExistingShare.ReadOnlyUsers)
+            {
+                _permissions[u] = ShareUserAccessLevel.ReadOnly;
+            }
+
+            foreach (string u in ExistingShare.ReadWriteUsers)
+            {
+                _permissions[u] = ShareUserAccessLevel.ReadWrite;
+            }
+
+            await InspectCurrentPathAsync();
+        }
+        else
+        {
+            _path = "/srv/shares/";
+            _createIfMissing = true;
+            await InspectCurrentPathAsync();
+        }
+    }
+
+    private ShareUserAccessLevel GetUserLevel(string username) =>
+        _permissions.TryGetValue(username, out ShareUserAccessLevel level) ? level : ShareUserAccessLevel.None;
+
+    private async Task OnPathChanged(string newPath)
+    {
+        _path = newPath;
+        if (!_nameManuallyEdited && !string.IsNullOrWhiteSpace(newPath) && newPath.StartsWith('/'))
+        {
+            _name = ShareValidators.SuggestShareNameFromPath(newPath);
+        }
+
+        await InspectCurrentPathAsync();
+    }
+
+    private void OnNameChanged(string newName)
+    {
+        _name = newName;
+        _nameManuallyEdited = !string.IsNullOrWhiteSpace(newName);
+    }
+
+    private async Task OnUserLevelChangedAsync(string username, ShareUserAccessLevel level)
+    {
+        if (level == ShareUserAccessLevel.None)
+        {
+            _permissions.Remove(username);
+        }
+        else
+        {
+            _permissions[username] = level;
+        }
+
+        await InspectCurrentPathAsync();
+    }
+
+    private async Task OpenBrowserAsync()
+    {
+        var parameters = new DialogParameters<BrowseServerDirectoryDialog>
+        {
+            { x => x.InitialPath, string.IsNullOrWhiteSpace(_path) ? "/srv" : _path.TrimEnd('/') }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        IDialogReference dialog = await DialogService.ShowAsync<BrowseServerDirectoryDialog>("Выбор папки на сервере", parameters, options);
+        DialogResult? res = await dialog.Result;
+        if (res is { Canceled: false, Data: string selectedPath })
+        {
+            await OnPathChanged(selectedPath);
+        }
+    }
+
+    private async Task OpenSetPasswordDialogAsync(string username)
+    {
+        var parameters = new DialogParameters<SetSmbPasswordDialog>
+        {
+            { x => x.Username, username }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        IDialogReference dialog = await DialogService.ShowAsync<SetSmbPasswordDialog>($"Пароль SMB: {username}", parameters, options);
+        DialogResult? res = await dialog.Result;
+        if (res is { Canceled: false } && SessionState.Session is { } session)
+        {
+            ModuleResult<IReadOnlyList<SmbUserInfo>> refreshed = await ShareService.GetSmbUsersAsync(session);
+            if (refreshed.Succeeded && refreshed.Value is not null)
+            {
+                _users = refreshed.Value;
+            }
+        }
+    }
+
+    private async Task InspectCurrentPathAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || string.IsNullOrWhiteSpace(_path) || !_path.Trim().StartsWith('/'))
+        {
+            _inspection = null;
+            return;
+        }
+
+        var selectedUsers = _permissions
+            .Where(kv => kv.Value != ShareUserAccessLevel.None)
+            .Select(kv => kv.Key)
+            .ToList();
+
+        ModuleResult<SharePathInspectionInfo> res =
+            await ShareService.InspectPathAsync(_path, selectedUsers, session);
+        if (res.Succeeded)
+        {
+            _inspection = res.Value;
+            if (_inspection is { BlockedAncestors.Count: > 0 } && !_grantParentTraverse)
+            {
+                // Pre-check only when explicitly desired; leave unchecked until user opts in or clicks.
+                _grantParentTraverse = false;
+            }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var entries = _permissions
+                .Where(kv => kv.Value != ShareUserAccessLevel.None)
+                .Select(kv => new ShareUserPermissionEntry(kv.Key, kv.Value))
+                .ToList();
+
+            var req = new ShareUpsertRequest(
+                Name: _name,
+                OriginalName: ExistingShare?.Name,
+                Path: _path,
+                Comment: _comment,
+                IsEnabled: _isEnabled,
+                IsBrowseable: _isBrowseable,
+                UserPermissions: entries,
+                CreateDirectoryIfMissing: _createIfMissing,
+                SyncFilesystemPermissions: _syncAcl,
+                ApplyPermissionsRecursively: _recursiveAcl,
+                GrantParentTraverseAcl: _grantParentTraverse,
+                AdoptExternal: AdoptExternal);
+
+            ModuleResult<ShareMutationResult> res = await ShareService.UpsertShareAsync(req, session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _errorCode = res.ErrorCode;
+                _error = res.ErrorMessage ?? "Ошибка сохранения общей папки.";
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(res.Value));
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

@@ -7,6 +7,7 @@ using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
+using UTools.Modules.Shares;
 using UTools.Modules.Users;
 
 namespace UTools.Web.Components.Shared;
@@ -1023,4 +1024,83 @@ public static class UiText
         int idx = trimmed.LastIndexOf('/');
         return idx >= 0 && idx + 1 < trimmed.Length ? trimmed[(idx + 1)..] : trimmed;
     }
+
+    public static string SambaDaemonStateName(SambaDaemonState state) => state switch
+    {
+        SambaDaemonState.NotInstalled => "Не установлена",
+        SambaDaemonState.Running => "Работает",
+        SambaDaemonState.Stopped => "Остановлена",
+        SambaDaemonState.Failed => "Сбой",
+        _ => state.ToString()
+    };
+
+    public static Color SambaDaemonStateColor(SambaDaemonState state) => state switch
+    {
+        SambaDaemonState.Running => Color.Success,
+        SambaDaemonState.Failed => Color.Error,
+        SambaDaemonState.Stopped => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string ShareSourceName(ShareSourceKind source) => source switch
+    {
+        ShareSourceKind.UToolsManaged => "UTools",
+        ShareSourceKind.SystemSmbConf => "smb.conf",
+        ShareSourceKind.UserShare => "Проводник (usershare)",
+        _ => source.ToString()
+    };
+
+    public static Color ShareSourceColor(ShareSourceKind source) => source switch
+    {
+        ShareSourceKind.UToolsManaged => Color.Primary,
+        ShareSourceKind.SystemSmbConf => Color.Info,
+        ShareSourceKind.UserShare => Color.Secondary,
+        _ => Color.Default
+    };
+
+    public static string ShareHealthName(ShareHealthState health) => health switch
+    {
+        ShareHealthState.Healthy => "Готова",
+        ShareHealthState.Disabled => "Отключена",
+        ShareHealthState.MissingDirectory => "Нет папки",
+        ShareHealthState.TraverseBlocked => "Закрыт проход",
+        ShareHealthState.NoUsersAssigned => "Нет пользователей",
+        ShareHealthState.UsersMissingSmbPassword => "Нужен SMB-пароль",
+        _ => health.ToString()
+    };
+
+    public static Color ShareHealthColor(ShareHealthState health) => health switch
+    {
+        ShareHealthState.Healthy => Color.Success,
+        ShareHealthState.Disabled => Color.Default,
+        ShareHealthState.MissingDirectory => Color.Error,
+        ShareHealthState.TraverseBlocked => Color.Warning,
+        ShareHealthState.NoUsersAssigned => Color.Warning,
+        ShareHealthState.UsersMissingSmbPassword => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string ShareFirewallStateName(ShareFirewallState state) => state switch
+    {
+        ShareFirewallState.UfwNotInstalled => "UFW не установлен",
+        ShareFirewallState.UfwInactive => "UFW выключен",
+        ShareFirewallState.Allowed => "Разрешено в UFW",
+        ShareFirewallState.Blocked => "Блокируется UFW",
+        _ => state.ToString()
+    };
+
+    public static Color ShareFirewallStateColor(ShareFirewallState state) => state switch
+    {
+        ShareFirewallState.Allowed => Color.Success,
+        ShareFirewallState.Blocked => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string ShareAccessLevelName(ShareUserAccessLevel level) => level switch
+    {
+        ShareUserAccessLevel.None => "Нет доступа",
+        ShareUserAccessLevel.ReadOnly => "Только чтение",
+        ShareUserAccessLevel.ReadWrite => "Чтение и запись",
+        _ => level.ToString()
+    };
 }

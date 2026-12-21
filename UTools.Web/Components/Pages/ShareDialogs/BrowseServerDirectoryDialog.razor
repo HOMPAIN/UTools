@@ -1,0 +1,240 @@
+@inject IShareManagementService ShareService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mr-1">Быстрый переход:</MudText>
+                @foreach (string quickPath in QuickPaths)
+                {
+                    <MudButton Size="Size.Small"
+                               Variant="@(_currentPath == quickPath ? Variant.Filled : Variant.Outlined)"
+                               Color="@(_currentPath == quickPath ? Color.Primary : Color.Default)"
+                               Disabled="_loading"
+                               OnClick="@(() => NavigateAsync(quickPath))">
+                        @quickPath
+                    </MudButton>
+                }
+            </MudStack>
+
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward"
+                               Size="Size.Small"
+                               Disabled="@(_loading || _parentPath is null)"
+                               OnClick="@(() => NavigateAsync(_parentPath ?? "/"))"
+                               title="Вверх" />
+                <MudTextField T="string"
+                              @bind-Value="_pathInput"
+                              Margin="Margin.Dense"
+                              Variant="Variant.Outlined"
+                              Placeholder="/srv/shares"
+                              Disabled="_loading"
+                              Class="utools-mono flex-grow-1" />
+                <MudButton Size="Size.Small"
+                           Variant="Variant.Outlined"
+                           Disabled="_loading"
+                           OnClick="@(() => NavigateAsync(_pathInput))">
+                    Перейти
+                </MudButton>
+            </MudStack>
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Ошибка чтения каталога" Code="_errorCode" Message="@_error" />
+            }
+
+            @if (_showCreateDir)
+            {
+                <MudPaper Outlined="true" Class="pa-2">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudTextField T="string"
+                                      @bind-Value="_newDirName"
+                                      Label="Имя новой папки"
+                                      Margin="Margin.Dense"
+                                      Variant="Variant.Outlined"
+                                      Disabled="_creating"
+                                      Class="flex-grow-1" />
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   Disabled="@(_creating || string.IsNullOrWhiteSpace(_newDirName))"
+                                   OnClick="CreateDirectoryAsync">
+                            Создать
+                        </MudButton>
+                        <MudButton Variant="Variant.Text"
+                                   Size="Size.Small"
+                                   Disabled="_creating"
+                                   OnClick="@(() => { _showCreateDir = false; _newDirName = string.Empty; })">
+                            Отмена
+                        </MudButton>
+                    </MudStack>
+                </MudPaper>
+            }
+
+            <MudPaper Outlined="true" Style="max-height: 320px; overflow-y: auto;">
+                @if (_loading)
+                {
+                    <MudStack AlignItems="AlignItems.Center" Class="pa-6">
+                        <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+                    </MudStack>
+                }
+                else if (_directories.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+                        В этом каталоге нет подпапок.
+                    </MudText>
+                }
+                else
+                {
+                    <MudList T="string" Dense="true">
+                        @foreach (ShareDirectoryEntryInfo dir in _directories)
+                        {
+                            <MudListItem T="string" OnClick="@(() => NavigateAsync(dir.FullPath))">
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudIcon Icon="@Icons.Material.Filled.Folder" Color="Color.Warning" Size="Size.Small" />
+                                    <MudText Typo="Typo.body2" Class="utools-mono">@dir.Name</MudText>
+                                    <MudSpacer />
+                                    @if (!string.IsNullOrWhiteSpace(dir.OctalPermissions))
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                                            @dir.OctalPermissions
+                                        </MudText>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(dir.Owner))
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                                            @dir.Owner
+                                        </MudText>
+                                    }
+                                </MudStack>
+                            </MudListItem>
+                        }
+                    </MudList>
+                }
+            </MudPaper>
+
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Выбрана папка: <b class="utools-mono">@_currentPath</b>
+            </MudText>
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        @if (UiText.CanSudo(SessionState.Capabilities) && !_showCreateDir)
+        {
+            <MudButton Variant="Variant.Text"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.CreateNewFolder"
+                       OnClick="@(() => _showCreateDir = true)"
+                       Disabled="_loading">
+                Новая папка
+            </MudButton>
+        }
+        <MudSpacer />
+        <MudButton Variant="Variant.Text" OnClick="Cancel">Отмена</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="@(_loading || _currentPath == "/")"
+                   OnClick="SelectCurrent">
+            Выбрать эту папку
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] QuickPaths = ["/srv", "/mnt", "/media", "/home", "/"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public string InitialPath { get; set; } = "/srv";
+
+    private string _currentPath = "/";
+    private string? _parentPath;
+    private string _pathInput = "/";
+    private IReadOnlyList<ShareDirectoryEntryInfo> _directories = [];
+    private bool _loading;
+    private bool _showCreateDir;
+    private bool _creating;
+    private string _newDirName = string.Empty;
+    private string? _error;
+    private ModuleErrorCode _errorCode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        string start = string.IsNullOrWhiteSpace(InitialPath) ? "/srv" : InitialPath.Trim();
+        await NavigateAsync(start, fallbackToRoot: true);
+    }
+
+    private async Task NavigateAsync(string path, bool fallbackToRoot = false)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _loading = true;
+        _error = null;
+        try
+        {
+            ModuleResult<ShareBrowserListingInfo> res = await ShareService.BrowseDirectoriesAsync(path, session);
+            if (!res.Succeeded && fallbackToRoot && path != "/")
+            {
+                res = await ShareService.BrowseDirectoriesAsync("/", session);
+            }
+
+            if (!res.Succeeded || res.Value is null)
+            {
+                _error = res.ErrorMessage ?? "Не удалось открыть каталог.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            _currentPath = res.Value.CurrentPath;
+            _parentPath = res.Value.ParentPath;
+            _pathInput = _currentPath;
+            _directories = res.Value.Directories;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CreateDirectoryAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null || string.IsNullOrWhiteSpace(_newDirName))
+        {
+            return;
+        }
+
+        _creating = true;
+        _error = null;
+        try
+        {
+            ModuleResult<ShareDirectoryEntryInfo> res =
+                await ShareService.CreateDirectoryAsync(_currentPath, _newDirName.Trim(), session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _error = res.ErrorMessage ?? "Не удалось создать папку.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            _showCreateDir = false;
+            _newDirName = string.Empty;
+            await NavigateAsync(res.Value.FullPath);
+        }
+        finally
+        {
+            _creating = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void SelectCurrent() => MudDialog.Close(DialogResult.Ok(_currentPath));
+}

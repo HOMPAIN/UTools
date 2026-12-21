@@ -1,0 +1,1103 @@
+@page "/shares"
+@using UTools.Web.Components.Pages.ShareDialogs
+@inject IShareManagementService ShareService
+@inject IPackageJobCoordinator PackageJobs
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<PageTitle>Сетевые папки — UTools</PageTitle>
+
+@{
+    bool isAuthenticated = SessionState.IsAuthenticated;
+    bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+    bool isSambaInstalled = _snapshot?.Status.IsSambaInstalled ?? false;
+    bool isAclInstalled = _snapshot?.Status.IsAclInstalled ?? false;
+    bool canManage = isAuthenticated && canSudo && !_busy && !_loading;
+    string primaryIp = _snapshot?.Status.LocalIpv4Addresses.FirstOrDefault() ?? "<IP>";
+}
+
+<PackageJobBanner OnJobCompleted="OnPackageJobCompletedAsync" />
+
+@* ===================== COMPACT HEADER ===================== *@
+<MudPaper Outlined="true" Class="pa-3 mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+        <MudIcon Icon="@Icons.Material.Filled.FolderShared" Color="Color.Primary" />
+        <MudText Typo="Typo.subtitle1"><b>Сетевые папки (Samba / SMB)</b></MudText>
+
+        @if (_snapshot?.Status is { } st)
+        {
+            <MudChip T="string" Size="Size.Small" Color="@UiText.SambaDaemonStateColor(st.DaemonState)">
+                @UiText.SambaDaemonStateName(st.DaemonState)
+            </MudChip>
+
+            @if (!string.IsNullOrWhiteSpace(st.SambaVersion))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                    @($"v{st.SambaVersion}")
+                </MudText>
+            }
+
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                Группа: <b class="utools-mono">@st.Workgroup</b>
+                @if (st.LocalIpv4Addresses.Count > 0)
+                {
+                    <span> • IP: <b class="utools-mono">@string.Join(", ", st.LocalIpv4Addresses)</b></span>
+                }
+            </MudText>
+
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@UiText.ShareFirewallStateColor(st.FirewallState)">
+                @UiText.ShareFirewallStateName(st.FirewallState)
+            </MudChip>
+        }
+
+        <MudSpacer />
+
+        @if (!canSudo)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
+                Только чтение (нет sudo)
+            </MudChip>
+        }
+
+        <MudButton Variant="Variant.Outlined"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="LoadSnapshotAsync"
+                   Disabled="_loading">
+            Обновить
+        </MudButton>
+    </MudStack>
+
+    @if (_snapshot?.Status is { IsSambaInstalled: false } or { IsAclInstalled: false })
+    {
+        var missingPkgs = new List<string>();
+        if (!_snapshot.Status.IsSambaInstalled) missingPkgs.Add("samba");
+        if (!_snapshot.Status.IsAclInstalled) missingPkgs.Add("acl");
+        string missingCsv = string.Join(", ", missingPkgs);
+
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <span>
+                    @if (!isSambaInstalled)
+                    {
+                        <span>Для работы сетевых папок требуется установить пакеты: <b class="utools-mono">@missingCsv</b>.</span>
+                    }
+                    else
+                    {
+                        <span>Пакет <b class="utools-mono">acl</b> не установлен — автоматическая синхронизация прав POSIX ACL на диске будет недоступна.</span>
+                    }
+                </span>
+                <MudSpacer />
+                @if (canSudo)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Download"
+                               Disabled="_busy"
+                               OnClick="@(() => InstallMissingPackagesAsync(missingPkgs))">
+                        Установить @missingCsv
+                    </MudButton>
+                }
+                <MudButton Variant="Variant.Outlined"
+                           Size="Size.Small"
+                           OnClick="@(() => Navigation.NavigateTo("/packages"))">
+                    Перейти в «Пакеты»
+                </MudButton>
+            </MudStack>
+        </MudAlert>
+    }
+
+    @if (_snapshot?.Status is { IsSambaInstalled: true, FirewallState: ShareFirewallState.Blocked })
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <span>Межсетевой экран <b>UFW</b> включён и блокирует входящие подключения к Samba (порт 445/SMB).</span>
+                <MudSpacer />
+                @if (canSudo)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Warning"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Security"
+                               Disabled="_busy"
+                               OnClick="AllowSambaInFirewallAsync">
+                        Разрешить Samba в UFW
+                    </MudButton>
+                }
+            </MudStack>
+        </MudAlert>
+    }
+
+    @if (_snapshot is { Status: { IsSambaInstalled: true, DaemonState: SambaDaemonState.Stopped or SambaDaemonState.Failed }, Shares.Count: > 0 })
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <span>Служба <b>smbd</b> сейчас не запущена — сетевые папки временно недоступны по сети.</span>
+                <MudSpacer />
+                @if (canSudo)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Success"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.PlayArrow"
+                               Disabled="_busy"
+                               OnClick="@(() => ControlServiceAsync(SambaServiceAction.Start))">
+                        Запустить службу
+                    </MudButton>
+                }
+            </MudStack>
+        </MudAlert>
+    }
+</MudPaper>
+
+@if (_error is not null)
+{
+    <ErrorAlert Title="Не удалось загрузить состояние общих папок" Code="_errorCode" Message="@_error" />
+}
+
+@* ===================== 3 TABS ===================== *@
+<MudTabs Outlined="true" Rounded="true" TabPanelsClass="pt-4">
+
+    @* ===================== TAB 1: SHARED FOLDERS ===================== *@
+    <MudTabPanel Text="Общие папки" Icon="@Icons.Material.Filled.FolderShared" BadgeData="@(_snapshot?.Shares.Count ?? 0)">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-3">
+            <MudTextField T="string"
+                          @bind-Value="_shareSearch"
+                          Placeholder="Поиск по имени, пути или пользователю…"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Clearable="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          Style="min-width: 260px; max-width: 380px;" />
+
+            <MudSelect T="string"
+                       @bind-Value="_sourceFilter"
+                       Label="Источник"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Style="min-width: 200px;">
+                <MudSelectItem T="string" Value="@("all")">Все источники</MudSelectItem>
+                <MudSelectItem T="string" Value="@("utools")">UTools</MudSelectItem>
+                <MudSelectItem T="string" Value="@("smbconf")">smb.conf</MudSelectItem>
+                <MudSelectItem T="string" Value="@("usershare")">Проводник (usershare)</MudSelectItem>
+            </MudSelect>
+
+            <MudSpacer />
+
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Add"
+                       Disabled="@(!canManage)"
+                       OnClick="OpenAddShareDialogAsync">
+                Добавить папку
+            </MudButton>
+        </MudStack>
+
+        @if (_loading && _snapshot is null)
+        {
+            <MudStack AlignItems="AlignItems.Center" Class="pa-8">
+                <MudProgressCircular Indeterminate="true" />
+            </MudStack>
+        }
+        else if (FilteredShares.Count == 0)
+        {
+            <MudPaper Outlined="true" Class="pa-6 text-center">
+                <MudIcon Icon="@Icons.Material.Filled.FolderOff" Size="Size.Large" Color="Color.Secondary" Class="mb-2" />
+                <MudText Typo="Typo.subtitle1">Общие папки не найдены</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                    Добавьте папку, выберите пользователей и задайте доступ на чтение или запись.
+                </MudText>
+                @if (canManage)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenAddShareDialogAsync">
+                        Добавить первую папку
+                    </MudButton>
+                }
+            </MudPaper>
+        }
+        else
+        {
+            <MudTable T="ShareFolderInfo" Items="FilteredShares" Dense="true" Hover="true" Outlined="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Имя и сеть</MudTh>
+                    <MudTh>Путь на диске</MudTh>
+                    <MudTh>Доступ пользователей</MudTh>
+                    <MudTh>Источник</MudTh>
+                    <MudTh>Статус</MudTh>
+                    <MudTh Style="text-align: right;">Действия</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    @{
+                        string uncPath = $@"\\{primaryIp}\{context.Name}";
+                        string smbUri = $"smb://{primaryIp}/{context.Name}";
+                    }
+                    <MudTd DataLabel="Имя и сеть">
+                        <MudStack Spacing="0">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                <MudText Typo="Typo.body2"><b>@context.Name</b></MudText>
+                                @if (!context.IsBrowseable)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Скрытая</MudChip>
+                                }
+                                @if (context.GuestAllowed)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled">Гостевой доступ</MudChip>
+                                }
+                            </MudStack>
+                            @if (!string.IsNullOrWhiteSpace(context.Comment))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Comment</MudText>
+                            }
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mt-1">
+                                <MudTooltip Text="@($"Копировать {uncPath}")">
+                                    <MudButton Size="Size.Small"
+                                               Variant="Variant.Text"
+                                               StartIcon="@Icons.Material.Filled.ContentCopy"
+                                               Style="text-transform: none; min-width: auto; padding: 0 4px;"
+                                               OnClick="@(() => CopyTextAsync(uncPath, "Windows-путь"))">
+                                        <span class="utools-mono" style="font-size: 0.72rem;">@uncPath</span>
+                                    </MudButton>
+                                </MudTooltip>
+                                <MudTooltip Text="@($"Копировать {smbUri}")">
+                                    <MudButton Size="Size.Small"
+                                               Variant="Variant.Text"
+                                               Color="Color.Secondary"
+                                               Style="text-transform: none; min-width: auto; padding: 0 4px;"
+                                               OnClick="@(() => CopyTextAsync(smbUri, "SMB-ссылка"))">
+                                        <span class="utools-mono" style="font-size: 0.72rem;">smb://</span>
+                                    </MudButton>
+                                </MudTooltip>
+                            </MudStack>
+                        </MudStack>
+                    </MudTd>
+
+                    <MudTd DataLabel="Путь на диске">
+                        <MudStack Spacing="0">
+                            <MudText Typo="Typo.body2" Class="utools-mono">@context.Path</MudText>
+                            @if (context.DirectoryExists)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                                    @(context.DirectoryOctalPermissions ?? "-")
+                                    @(context.DirectoryOwner is not null ? $" • {context.DirectoryOwner}" : "")
+                                    @(context.HasPosixAcl ? " • ACL" : "")
+                                </MudText>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error">Каталог не найден</MudText>
+                            }
+                        </MudStack>
+                    </MudTd>
+
+                    <MudTd DataLabel="Доступ пользователей">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                            @foreach (string rw in context.ReadWriteUsers)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Edit">
+                                    @rw (R/W)
+                                </MudChip>
+                            }
+                            @foreach (string ro in context.ReadOnlyUsers)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Visibility">
+                                    @ro (R)
+                                </MudChip>
+                            }
+                            @if (context.ReadWriteUsers.Count == 0 && context.ReadOnlyUsers.Count == 0)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @(context.GuestAllowed ? "Все (гость)" : "Не назначены")
+                                </MudText>
+                            }
+                        </MudStack>
+                    </MudTd>
+
+                    <MudTd DataLabel="Источник">
+                        <MudTooltip Text="@context.SourceLocation">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@UiText.ShareSourceColor(context.Source)">
+                                @UiText.ShareSourceName(context.Source)
+                            </MudChip>
+                        </MudTooltip>
+                    </MudTd>
+
+                    <MudTd DataLabel="Статус">
+                        <MudStack Spacing="1">
+                            <MudChip T="string" Size="Size.Small" Color="@UiText.ShareHealthColor(context.Health)">
+                                @UiText.ShareHealthName(context.Health)
+                            </MudChip>
+                            @if (context.Warnings.Count > 0)
+                            {
+                                <MudTooltip Text="@string.Join("\n", context.Warnings)">
+                                    <MudText Typo="Typo.caption" Color="Color.Warning">
+                                        @context.Warnings.Count предупрежд.
+                                    </MudText>
+                                </MudTooltip>
+                            }
+                        </MudStack>
+                    </MudTd>
+
+                    <MudTd DataLabel="Действия" Style="text-align: right; white-space: nowrap;">
+                        @if (context.Source == ShareSourceKind.UToolsManaged)
+                        {
+                            <MudTooltip Text="@(context.IsEnabled ? "Отключить общий доступ" : "Включить общий доступ")">
+                                <MudIconButton Icon="@(context.IsEnabled ? Icons.Material.Filled.PauseCircle : Icons.Material.Filled.PlayCircle)"
+                                               Color="@(context.IsEnabled ? Color.Default : Color.Success)"
+                                               Size="Size.Small"
+                                               Disabled="@(!canManage)"
+                                               OnClick="@(() => ToggleShareAsync(context))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Изменить">
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               Disabled="@(!canManage)"
+                                               OnClick="@(() => OpenEditShareDialogAsync(context, adoptExternal: false))" />
+                            </MudTooltip>
+                        }
+                        else
+                        {
+                            <MudTooltip Text="Перевести под управление UTools (отключит гостевой доступ)">
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           Disabled="@(!canManage)"
+                                           Class="mr-1"
+                                           OnClick="@(() => OpenEditShareDialogAsync(context, adoptExternal: true))">
+                                    В UTools
+                                </MudButton>
+                            </MudTooltip>
+                        }
+
+                        <MudTooltip Text="Удалить общий доступ (файлы на диске сохранятся)">
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                           Color="Color.Error"
+                                           Size="Size.Small"
+                                           Disabled="@(!canManage)"
+                                           OnClick="@(() => ConfirmDeleteShareAsync(context))" />
+                        </MudTooltip>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 2: SMB USERS ===================== *@
+    <MudTabPanel Text="Пользователи SMB" Icon="@Icons.Material.Filled.People">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-3">
+            <MudTextField T="string"
+                          @bind-Value="_userSearch"
+                          Placeholder="Поиск пользователя…"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Clearable="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          Style="min-width: 240px; max-width: 340px;" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_showSystemUsers"
+                         Dense="true"
+                         Label="Показывать системных пользователей" />
+
+            <MudSpacer />
+
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.PersonAdd"
+                       OnClick="@(() => Navigation.NavigateTo("/users"))">
+                Управление пользователями Linux
+            </MudButton>
+        </MudStack>
+
+        <MudTable T="SmbUserInfo" Items="FilteredUsers" Dense="true" Hover="true" Outlined="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>Пользователь</MudTh>
+                <MudTh>Статус SMB</MudTh>
+                <MudTh>Доступные общие папки</MudTh>
+                <MudTh Style="text-align: right;">Действия</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Пользователь">
+                    <MudStack Spacing="0">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <span class="utools-mono"><b>@context.Username</b></span>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">UID @context.Uid</MudText>
+                            @if (context.IsSystemUser)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Системный</MudChip>
+                            }
+                        </MudStack>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
+                            @context.PrimaryGroup • @context.Shell
+                        </MudText>
+                    </MudStack>
+                </MudTd>
+
+                <MudTd DataLabel="Статус SMB">
+                    @if (!isSambaInstalled)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text">Samba не установлена</MudChip>
+                    }
+                    else if (!context.HasSmbAccount)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">Не добавлен в SMB</MudChip>
+                    }
+                    else if (!context.HasSmbPassword)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning">Нет пароля SMB</MudChip>
+                    }
+                    else if (!context.IsSmbEnabled)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">Отключён</MudChip>
+                    }
+                    else
+                    {
+                        <MudStack Spacing="0">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success">Активен</MudChip>
+                            @if (context.PasswordLastChangedUtc is { } changed)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Пароль от @changed.ToLocalTime().ToString("dd.MM.yyyy")
+                                </MudText>
+                            }
+                        </MudStack>
+                    }
+                </MudTd>
+
+                <MudTd DataLabel="Доступные общие папки">
+                    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                        @foreach (string rw in context.ReadWriteShares)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">@rw (R/W)</MudChip>
+                        }
+                        @foreach (string ro in context.ReadOnlyShares)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">@ro (R)</MudChip>
+                        }
+                        @if (context.ReadWriteShares.Count == 0 && context.ReadOnlyShares.Count == 0)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">—</MudText>
+                        }
+                    </MudStack>
+                </MudTd>
+
+                <MudTd DataLabel="Действия" Style="text-align: right; white-space: nowrap;">
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Key"
+                               Disabled="@(!canManage || !isSambaInstalled)"
+                               OnClick="@(() => OpenSetPasswordDialogAsync(context.Username))">
+                        @(context.HasSmbPassword ? "Сменить пароль" : "Задать пароль")
+                    </MudButton>
+
+                    @if (context.HasSmbAccount)
+                    {
+                        <MudTooltip Text="@(context.IsSmbEnabled ? "Временно отключить вход по SMB" : "Включить вход по SMB")">
+                            <MudIconButton Icon="@(context.IsSmbEnabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                           Color="@(context.IsSmbEnabled ? Color.Warning : Color.Success)"
+                                           Size="Size.Small"
+                                           Disabled="@(!canManage || !isSambaInstalled)"
+                                           OnClick="@(() => ToggleSmbUserAsync(context))" />
+                        </MudTooltip>
+                        <MudTooltip Text="Удалить из базы Samba (Linux-учётка сохранится)">
+                            <MudIconButton Icon="@Icons.Material.Filled.PersonRemove"
+                                           Color="Color.Error"
+                                           Size="Size.Small"
+                                           Disabled="@(!canManage || !isSambaInstalled)"
+                                           OnClick="@(() => ConfirmRemoveSmbUserAsync(context.Username))" />
+                        </MudTooltip>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudTabPanel>
+
+    @* ===================== TAB 3: SERVICE & CONNECTIONS ===================== *@
+    <MudTabPanel Text="Служба и подключения" Icon="@Icons.Material.Filled.SettingsEthernet" BadgeData="@(_snapshot?.ActiveSessions.Count ?? 0)">
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudText Typo="Typo.subtitle1" Class="mb-3"><b>Служба Samba (smbd)</b></MudText>
+                    @if (_snapshot?.Status is { } stSvc)
+                    {
+                        <MudStack Spacing="2">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudText Typo="Typo.body2">Состояние:</MudText>
+                                <MudChip T="string" Size="Size.Small" Color="@UiText.SambaDaemonStateColor(stSvc.DaemonState)">
+                                    @UiText.SambaDaemonStateName(stSvc.DaemonState)
+                                </MudChip>
+                                <MudText Typo="Typo.body2" Class="ml-2">Автозапуск:</MudText>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(stSvc.IsBootEnabled ? Color.Success : Color.Default)">
+                                    @(stSvc.IsBootEnabled ? "Включён" : "Выключен")
+                                </MudChip>
+                            </MudStack>
+
+                            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                                @if (stSvc.DaemonState == SambaDaemonState.Running)
+                                {
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh"
+                                               Disabled="@(!canManage || !isSambaInstalled)" OnClick="@(() => ControlServiceAsync(SambaServiceAction.Reload))">
+                                        Применить конфиг
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning" StartIcon="@Icons.Material.Filled.RestartAlt"
+                                               Disabled="@(!canManage || !isSambaInstalled)" OnClick="@(() => ControlServiceAsync(SambaServiceAction.Restart))">
+                                        Перезапустить
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error" StartIcon="@Icons.Material.Filled.Stop"
+                                               Disabled="@(!canManage || !isSambaInstalled)" OnClick="@(() => ControlServiceAsync(SambaServiceAction.Stop))">
+                                        Остановить
+                                    </MudButton>
+                                }
+                                else
+                                {
+                                    <MudButton Variant="Variant.Filled" Size="Size.Small" Color="Color.Success" StartIcon="@Icons.Material.Filled.PlayArrow"
+                                               Disabled="@(!canManage || !isSambaInstalled)" OnClick="@(() => ControlServiceAsync(SambaServiceAction.Start))">
+                                        Запустить
+                                    </MudButton>
+                                }
+
+                                <MudButton Variant="Variant.Text" Size="Size.Small"
+                                           Disabled="@(!canManage || !isSambaInstalled)"
+                                           OnClick="@(() => ControlServiceAsync(stSvc.IsBootEnabled ? SambaServiceAction.DisableBoot : SambaServiceAction.EnableBoot))">
+                                    @(stSvc.IsBootEnabled ? "Выключить автозапуск" : "Включить автозапуск")
+                                </MudButton>
+                            </MudStack>
+
+                            <MudDivider Class="my-2" />
+
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudText Typo="Typo.body2">Фаервол UFW:</MudText>
+                                <MudChip T="string" Size="Size.Small" Color="@UiText.ShareFirewallStateColor(stSvc.FirewallState)">
+                                    @UiText.ShareFirewallStateName(stSvc.FirewallState)
+                                </MudChip>
+                                @if (stSvc.FirewallState == ShareFirewallState.Blocked && canManage)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" OnClick="AllowSambaInFirewallAsync">
+                                        Разрешить Samba
+                                    </MudButton>
+                                }
+                            </MudStack>
+                        </MudStack>
+                    }
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="6">
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudText Typo="Typo.subtitle1" Class="mb-3"><b>Рабочая группа и конфигурация</b></MudText>
+                    <MudStack Spacing="2">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudTextField T="string"
+                                          @bind-Value="_workgroupInput"
+                                          Label="Рабочая группа (WORKGROUP)"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Disabled="@(!canManage || !isSambaInstalled)"
+                                          Class="utools-mono flex-grow-1" />
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Disabled="@(!canManage || !isSambaInstalled || string.IsNullOrWhiteSpace(_workgroupInput))"
+                                       OnClick="SaveWorkgroupAsync">
+                                Сохранить
+                            </MudButton>
+                        </MudStack>
+
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Конфигурация UTools хранится отдельно в <b class="utools-mono">/etc/samba/utools-shares.conf</b>
+                            и подключается в конце <b class="utools-mono">/etc/samba/smb.conf</b>.
+                            Статус подключения:
+                            <b>@(_snapshot?.Status.IsUToolsIncludeConfigured == true ? "подключён" : "будет подключён при первом сохранении")</b>.
+                        </MudText>
+                    </MudStack>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudPaper Outlined="true" Class="pa-4">
+                    <MudText Typo="Typo.subtitle1" Class="mb-3"><b>Активные подключения (smbstatus)</b></MudText>
+
+                    @if (_snapshot is null || (_snapshot.ActiveSessions.Count == 0 && _snapshot.ActiveConnections.Count == 0))
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Сейчас к общим папкам никто не подключён.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudTable T="SmbOpenShareConnectionInfo" Items="_snapshot.ActiveConnections" Dense="true" Hover="true" Outlined="true" Elevation="0" Class="mb-3">
+                            <HeaderContent>
+                                <MudTh>Папка</MudTh>
+                                <MudTh>Пользователь</MudTh>
+                                <MudTh>Клиент</MudTh>
+                                <MudTh>PID</MudTh>
+                                <MudTh>Подключён</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd DataLabel="Папка"><b>@context.ShareName</b></MudTd>
+                                <MudTd DataLabel="Пользователь" Class="utools-mono">@(context.Username ?? "-")</MudTd>
+                                <MudTd DataLabel="Клиент" Class="utools-mono">@context.ClientMachine</MudTd>
+                                <MudTd DataLabel="PID" Class="utools-mono">@context.Pid</MudTd>
+                                <MudTd DataLabel="Подключён">@(context.ConnectedAt ?? "-")</MudTd>
+                            </RowTemplate>
+                        </MudTable>
+
+                        @if (_snapshot.LockedFiles.Count > 0)
+                        {
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Открытые файлы</MudText>
+                            <MudTable T="SmbLockedFileInfo" Items="_snapshot.LockedFiles" Dense="true" Hover="true" Outlined="true" Elevation="0">
+                                <HeaderContent>
+                                    <MudTh>Файл</MudTh>
+                                    <MudTh>Папка</MudTh>
+                                    <MudTh>Режим</MudTh>
+                                    <MudTh>PID</MudTh>
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd DataLabel="Файл" Class="utools-mono">@context.FilePath</MudTd>
+                                    <MudTd DataLabel="Папка" Class="utools-mono">@context.SharePath</MudTd>
+                                    <MudTd DataLabel="Режим">@(context.AccessMode ?? "-")</MudTd>
+                                    <MudTd DataLabel="PID" Class="utools-mono">@(context.Pid ?? "-")</MudTd>
+                                </RowTemplate>
+                            </MudTable>
+                        }
+                    }
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private ShareWorkspaceSnapshot? _snapshot;
+    private bool _loading;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode _errorCode;
+
+    private string _shareSearch = string.Empty;
+    private string _sourceFilter = "all";
+    private string _userSearch = string.Empty;
+    private bool _showSystemUsers;
+    private string _workgroupInput = "WORKGROUP";
+
+    private IReadOnlyList<ShareFolderInfo> FilteredShares
+    {
+        get
+        {
+            if (_snapshot is null)
+            {
+                return [];
+            }
+
+            IEnumerable<ShareFolderInfo> query = _snapshot.Shares;
+            query = _sourceFilter switch
+            {
+                "utools" => query.Where(s => s.Source == ShareSourceKind.UToolsManaged),
+                "smbconf" => query.Where(s => s.Source == ShareSourceKind.SystemSmbConf),
+                "usershare" => query.Where(s => s.Source == ShareSourceKind.UserShare),
+                _ => query
+            };
+
+            if (!string.IsNullOrWhiteSpace(_shareSearch))
+            {
+                string term = _shareSearch.Trim();
+                query = query.Where(s =>
+                    s.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    s.Path.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (s.Comment?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    s.ReadOnlyUsers.Any(u => u.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                    s.ReadWriteUsers.Any(u => u.Contains(term, StringComparison.OrdinalIgnoreCase)));
+            }
+
+            return query.ToList();
+        }
+    }
+
+    private IReadOnlyList<SmbUserInfo> FilteredUsers
+    {
+        get
+        {
+            if (_snapshot is null)
+            {
+                return [];
+            }
+
+            IEnumerable<SmbUserInfo> query = _snapshot.Users;
+            if (!_showSystemUsers)
+            {
+                query = query.Where(u => !u.IsSystemUser || u.HasSmbAccount || u.ReadOnlyShares.Count > 0 || u.ReadWriteShares.Count > 0);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_userSearch))
+            {
+                string term = _userSearch.Trim();
+                query = query.Where(u =>
+                    u.Username.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    u.PrimaryGroup.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+
+            return query.ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadSnapshotAsync();
+    }
+
+    private async Task LoadSnapshotAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _loading = true;
+        _error = null;
+        try
+        {
+            ModuleResult<ShareWorkspaceSnapshot> res = await ShareService.GetWorkspaceSnapshotAsync(session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _errorCode = res.ErrorCode;
+                _error = res.ErrorMessage ?? "Ошибка загрузки состояния общих папок.";
+                return;
+            }
+
+            _snapshot = res.Value;
+            _workgroupInput = res.Value.Status.Workgroup;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OpenAddShareDialogAsync()
+    {
+        var parameters = new DialogParameters<ShareEditDialog>
+        {
+            { x => x.ExistingShare, null },
+            { x => x.AdoptExternal, false },
+            { x => x.Users, _snapshot?.Users ?? [] },
+            { x => x.IsSambaInstalled, _snapshot?.Status.IsSambaInstalled ?? false }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        IDialogReference dialog = await DialogService.ShowAsync<ShareEditDialog>("Добавить общую папку", parameters, options);
+        DialogResult? res = await dialog.Result;
+        if (res is { Canceled: false, Data: ShareMutationResult saved })
+        {
+            Snackbar.Add($"Общая папка «{saved.Share.Name}» сохранена.", Severity.Success);
+            foreach (string w in saved.Warnings)
+            {
+                Snackbar.Add(w, Severity.Warning);
+            }
+
+            await LoadSnapshotAsync();
+        }
+    }
+
+    private async Task OpenEditShareDialogAsync(ShareFolderInfo share, bool adoptExternal)
+    {
+        var parameters = new DialogParameters<ShareEditDialog>
+        {
+            { x => x.ExistingShare, share },
+            { x => x.AdoptExternal, adoptExternal },
+            { x => x.Users, _snapshot?.Users ?? [] },
+            { x => x.IsSambaInstalled, _snapshot?.Status.IsSambaInstalled ?? false }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        string title = adoptExternal
+            ? $"Перевести «{share.Name}» в UTools"
+            : $"Изменить общую папку «{share.Name}»";
+        IDialogReference dialog = await DialogService.ShowAsync<ShareEditDialog>(title, parameters, options);
+        DialogResult? res = await dialog.Result;
+        if (res is { Canceled: false, Data: ShareMutationResult saved })
+        {
+            Snackbar.Add($"Общая папка «{saved.Share.Name}» обновлена.", Severity.Success);
+            foreach (string w in saved.Warnings)
+            {
+                Snackbar.Add(w, Severity.Warning);
+            }
+
+            await LoadSnapshotAsync();
+        }
+    }
+
+    private async Task ToggleShareAsync(ShareFolderInfo share)
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            bool nextEnabled = !share.IsEnabled;
+            ModuleResult res = await ShareService.SetShareEnabledAsync(share.Name, nextEnabled, session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить состояние папки.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(nextEnabled ? $"Папка «{share.Name}» включена." : $"Папка «{share.Name}» отключена.", Severity.Success);
+            await LoadSnapshotAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ConfirmDeleteShareAsync(ShareFolderInfo share)
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, $"Отключить общий доступ для папки «{share.Name}» ({share.Path})? Сама папка и файлы на диске НЕ будут удалены." },
+            { x => x.ButtonText, "Удалить шаринг" },
+            { x => x.Color, Color.Error }
+        };
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Удалить общий доступ", parameters);
+        DialogResult? confirm = await dialog.Result;
+        if (confirm is not { Canceled: false } || SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ModuleResult res = await ShareService.DeleteShareAsync(share.Name, session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось удалить общий доступ.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"Общий доступ для «{share.Name}» удалён. Файлы на диске сохранены.", Severity.Success);
+            await LoadSnapshotAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenSetPasswordDialogAsync(string username)
+    {
+        var parameters = new DialogParameters<SetSmbPasswordDialog>
+        {
+            { x => x.Username, username }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        IDialogReference dialog = await DialogService.ShowAsync<SetSmbPasswordDialog>($"Пароль SMB: {username}", parameters, options);
+        DialogResult? res = await dialog.Result;
+        if (res is { Canceled: false })
+        {
+            Snackbar.Add($"Пароль SMB для «{username}» обновлён.", Severity.Success);
+            await LoadSnapshotAsync();
+        }
+    }
+
+    private async Task ToggleSmbUserAsync(SmbUserInfo user)
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            bool nextEnabled = !user.IsSmbEnabled;
+            ModuleResult res = await ShareService.SetSmbUserEnabledAsync(user.Username, nextEnabled, session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить статус SMB-пользователя.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(nextEnabled ? $"SMB-доступ для «{user.Username}» включён." : $"SMB-доступ для «{user.Username}» отключён.", Severity.Success);
+            await LoadSnapshotAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ConfirmRemoveSmbUserAsync(string username)
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, $"Удалить пользователя «{username}» из базы Samba? Системная учётная запись Linux останется без изменений." },
+            { x => x.ButtonText, "Удалить из SMB" },
+            { x => x.Color, Color.Error }
+        };
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Удалить пользователя из Samba", parameters);
+        DialogResult? confirm = await dialog.Result;
+        if (confirm is not { Canceled: false } || SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ModuleResult res = await ShareService.RemoveSmbUserAsync(username, session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось удалить пользователя из Samba.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"Пользователь «{username}» удалён из базы Samba.", Severity.Success);
+            await LoadSnapshotAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ControlServiceAsync(SambaServiceAction action)
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ModuleResult res = await ShareService.ControlServiceAsync(action, session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Ошибка управления службой smbd.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Команда для службы smbd выполнена.", Severity.Success);
+            await LoadSnapshotAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SaveWorkgroupAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ModuleResult res = await ShareService.SetWorkgroupAsync(_workgroupInput, session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось обновить рабочую группу.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"Рабочая группа изменена на «{_workgroupInput.Trim().ToUpperInvariant()}».", Severity.Success);
+            await LoadSnapshotAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task AllowSambaInFirewallAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ModuleResult res = await ShareService.AllowSambaInFirewallAsync(session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось добавить правило в UFW.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Доступ к Samba разрешён в фаерволе UFW.", Severity.Success);
+            await LoadSnapshotAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task InstallMissingPackagesAsync(IReadOnlyList<string> packages)
+    {
+        if (packages.Count == 0 || SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        string pkgList = string.Join(", ", packages);
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, $"Установить системные пакеты: {pkgList} через менеджер пакетов APT?" },
+            { x => x.ButtonText, "Установить" },
+            { x => x.Color, Color.Primary }
+        };
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Установка пакетов Samba", parameters);
+        DialogResult? confirm = await dialog.Result;
+        if (confirm is not { Canceled: false })
+        {
+            return;
+        }
+
+        ModuleResult<PackageJobSnapshot> startRes = await PackageJobs.StartJobAsync(
+            new PackageJobRequest(PackageJobKind.InstallPackages, Packages: packages, Description: $"Установка {pkgList}"),
+            session);
+
+        if (!startRes.Succeeded)
+        {
+            Snackbar.Add(startRes.ErrorMessage ?? "Не удалось запустить установку пакетов.", Severity.Error);
+        }
+    }
+
+    private async Task OnPackageJobCompletedAsync(PackageJobSnapshot job)
+    {
+        if (job.State == PackageJobState.Succeeded)
+        {
+            await LoadSnapshotAsync();
+        }
+    }
+
+    private async Task CopyTextAsync(string text, string label)
+    {
+        try
+        {
+            bool ok = await JS.InvokeAsync<bool>("utoolsCopyText", text);
+            Snackbar.Add(ok ? $"{label} скопирован: {text}" : $"Не удалось скопировать: {text}", ok ? Severity.Success : Severity.Warning);
+        }
+        catch
+        {
+            Snackbar.Add($"Не удалось скопировать: {text}", Severity.Warning);
+        }
+    }
+}

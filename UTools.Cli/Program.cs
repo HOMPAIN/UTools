@@ -13,6 +13,7 @@ using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
+using UTools.Modules.Shares;
 using UTools.Modules.Users;
 
 ILinuxCommandRunner commandRunner = new LinuxCommandRunner();
@@ -31,6 +32,7 @@ IFirewallManagementService firewallService = new LinuxFirewallManagementService(
 using IFirewallChangeCoordinator firewallChangeCoordinator = new FirewallChangeCoordinator(commandRunner, fileAccessor);
 IBackupManagementService backupService = new LinuxBackupManagementService(commandRunner, fileAccessor);
 using IBackupJobCoordinator backupJobCoordinator = new BackupJobCoordinator(commandRunner, fileAccessor, backupService);
+IShareManagementService shareService = new LinuxShareManagementService(commandRunner, fileAccessor, firewallService);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -63,6 +65,8 @@ try
         "self-test-firewall" => await FirewallCliCommands.HandleSelfTestFirewallAsync(subArgs, commandRunner, fileAccessor, authService, firewallService, firewallChangeCoordinator, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         "backups" => await BackupsCliCommands.HandleBackupsAsync(subArgs, backupService, backupJobCoordinator, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
         "self-test-backups" => await BackupsCliCommands.HandleSelfTestBackupsAsync(subArgs, commandRunner, fileAccessor, authService, backupService, backupJobCoordinator, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
+        "shares" => await SharesCliCommands.HandleSharesAsync(subArgs, shareService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
+        "self-test-shares" => await SharesCliCommands.HandleSelfTestSharesAsync(subArgs, commandRunner, fileAccessor, authService, shareService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -3537,5 +3541,15 @@ static void PrintUsage()
           backups schedule-add --title <t> --kind rsync|archive|system|disk-image [--source <dir>] [--device <dev>] --target <dir> [--compression zstd|gzip|none] [--freq daily|weekly|monthly|custom] [--time HH:mm] [--days Mon,Thu] [--day-of-month N] [--calendar <expr>] [--no-skip-unchanged] [--disabled] [--link-backup <backupId>] [--user <name> --pass-env <VAR>] [--json]
           backups schedule-run|schedule-delete --id <scheduleId> [--user <name> --pass-env <VAR>] [--json]
           self-test-backups [--user <name> --pass-env <VAR>] [--json]
+          shares status|list|users|connections|allow-firewall [--user <name> --pass-env <VAR>] [--json]
+          shares inspect-path --path <dir> [--ro <u1,u2>] [--rw <u1,u2>] [--user <name> --pass-env <VAR>] [--json]
+          shares browse [--path <dir>] [--user <name> --pass-env <VAR>] [--json]
+          shares add|update --name <share> --path <dir> [--original-name <old>] [--comment <text>] [--ro <u1,u2>] [--rw <u1,u2>] [--disabled] [--hidden] [--create-dir] [--no-acl] [--recursive-acl] [--grant-traverse] [--adopt] [--user <name> --pass-env <VAR>] [--json]
+          shares enable|disable|delete --name <share> [--user <name> --pass-env <VAR>] [--json]
+          shares set-user-password --target-user <u> --smb-pass-env <VAR> [--user <name> --pass-env <VAR>] [--json]
+          shares enable-user|disable-user|remove-user --target-user <u> [--user <name> --pass-env <VAR>] [--json]
+          shares service --action start|stop|restart|reload|enable-boot|disable-boot [--user <name> --pass-env <VAR>] [--json]
+          shares set-workgroup --workgroup <NAME> [--user <name> --pass-env <VAR>] [--json]
+          self-test-shares [--user <name> --pass-env <VAR>] [--json]
         """);
 }

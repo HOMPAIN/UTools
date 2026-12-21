@@ -153,12 +153,12 @@ Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: hompain <hompain@gmail.com>
 Depends: libc6, libgcc-s1, libstdc++6, zlib1g, ca-certificates, passwd, sudo, util-linux, libicu80 | libicu78 | libicu76 | libicu74 | libicu72 | libicu70 | libicu67, libssl3t64 | libssl3 | libssl1.1
-Recommends: systemd, ufw, rsync, zstd, smartmontools, parted, iproute2, iputils-ping, dnsutils, cifs-utils, nfs-common, mdadm
+Recommends: systemd, ufw, rsync, zstd, smartmontools, parted, iproute2, iputils-ping, dnsutils, cifs-utils, nfs-common, mdadm, samba, acl
 Description: UTools Linux administration web interface and CLI
  UTools provides a Blazor Server web interface and a companion CLI tool
  (utools-cli) for administering Linux systems: users and groups, APT/dpkg
  packages, networking (NetworkManager/Netplan), disks and RAID, UFW
- firewall, and backups.
+ firewall, Samba network shares, and backups.
  .
  The web service runs as the unprivileged 'utools' system user and
  authenticates sessions via real Linux system accounts using su/sudo.

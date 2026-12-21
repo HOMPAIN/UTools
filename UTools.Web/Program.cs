@@ -11,6 +11,7 @@ using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
+using UTools.Modules.Shares;
 using UTools.Modules.Users;
 using UTools.Web.Components;
 using UTools.Web.Services;
@@ -39,6 +40,7 @@ builder.Services.AddSingleton<IFirewallManagementService, LinuxFirewallManagemen
 builder.Services.AddSingleton<IFirewallChangeCoordinator, FirewallChangeCoordinator>();
 builder.Services.AddSingleton<IBackupManagementService, LinuxBackupManagementService>();
 builder.Services.AddSingleton<IBackupJobCoordinator, BackupJobCoordinator>();
+builder.Services.AddSingleton<IShareManagementService, LinuxShareManagementService>();
 
 // Scoped in Blazor Server == one instance per circuit. Disposing the circuit zeroes the in-memory password.
 builder.Services.AddScoped<WebSessionState>();

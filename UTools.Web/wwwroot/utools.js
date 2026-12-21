@@ -14,3 +14,39 @@ window.utoolsTriggerDownload = function (url) {
     link.click();
     document.body.removeChild(link);
 };
+
+window.utoolsCopyText = async function (text) {
+    if (!text) {
+        return false;
+    }
+
+    if (navigator.clipboard && window.isSecureContext) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            // Fall through to legacy textarea copy for HTTP LAN origins.
+        }
+    }
+
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.left = "-9999px";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+
+    let copied = false;
+    try {
+        copied = document.execCommand("copy");
+    } catch {
+        copied = false;
+    } finally {
+        document.body.removeChild(textarea);
+    }
+
+    return copied;
+};

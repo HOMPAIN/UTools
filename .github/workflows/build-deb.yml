@@ -130,11 +130,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-files/*.deb release-files/SHA256SUMS.txt --clobber
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/*.deb release-files/SHA256SUMS.txt --repo "$REPO" --clobber
           else
             gh release create "$TAG" release-files/*.deb release-files/SHA256SUMS.txt \
+              --repo "$REPO" \
               --title "UTools $TAG" \
               --generate-notes
           fi

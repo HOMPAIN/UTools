@@ -113,3 +113,7 @@ dotnet build UTools.sln -c Release
 ```
 
 Готовый пакет `utools_<version>_<arch>.deb` и файл контрольной суммы `.sha256` появятся в каталоге `dist/`.
+
+## Лицензия
+
+Проект распространяется под лицензией **GNU General Public License v3.0 (GPLv3)** — подробности в файле [LICENSE](LICENSE).

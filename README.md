@@ -43,7 +43,7 @@ UTools объединяет повседневные задачи админис
 
 Поддерживаются дистрибутивы на базе Debian / Ubuntu / Armbian для архитектур `amd64` (`linux-x64`) и `arm64` (`linux-arm64`).
 
-1. Скачайте подходящий `.deb`-пакет со страницы **Releases** (или из артефактов **GitHub Actions**).
+1. Скачайте подходящий `.deb`-пакет со страницы [**Releases**](https://github.com/HOMPAIN/UTools/releases) (или из артефактов [**GitHub Actions**](https://github.com/HOMPAIN/UTools/actions)).
 2. Установите пакет:
 
    ```bash

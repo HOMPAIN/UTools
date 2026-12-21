@@ -1,0 +1,398 @@
+@using System.Globalization
+@implements IDisposable
+@inject IBackupManagementService BackupService
+@inject IBackupJobCoordinator JobCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            @if (SystemDisk is not null)
+            {
+                <MudPaper Outlined="true" Class="pa-2">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Системный диск: <b class="utools-mono">@SystemDisk.PhysicalDiskPath</b>
+                        (@UiText.FormatBytes(SystemDisk.PhysicalDiskSizeBytes)) • Корень <b class="utools-mono">@SystemDisk.RootMountSource</b> (@SystemDisk.RootFilesystem)
+                    </MudText>
+                </MudPaper>
+            }
+
+            <MudRadioGroup T="BackupKind"
+                           @bind-Value="_mode"
+                           Disabled="_busy">
+                <MudRadio T="BackupKind" Value="BackupKind.SystemSnapshot" Color="Color.Warning">
+                    <b>Снимок системы (rsync)</b> — для быстрого отката ОС прямо в UTools
+                </MudRadio>
+                <MudRadio T="BackupKind" Value="BackupKind.SystemDiskImage" Color="Color.Secondary">
+                    <b>Образ всего диска (.img)</b> — для скачивания и записи на другую SD-карту или диск
+                </MudRadio>
+            </MudRadioGroup>
+
+            @if (_mode == BackupKind.SystemSnapshot)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                    Создаётся инкрементальная копия корня <b class="utools-mono">/</b> с автоматическим исключением виртуальных ФС
+                    (<span class="utools-mono">/proc</span>, <span class="utools-mono">/sys</span>, <span class="utools-mono">/dev</span>, <span class="utools-mono">/run</span>, <span class="utools-mono">/tmp</span>, <span class="utools-mono">/mnt</span>, <span class="utools-mono">/media</span>).
+                </MudAlert>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
+                    <b>Важно:</b> целевая папка для файла <span class="utools-mono">.img</span> обязательно должна находиться на
+                    <b>другом физическом диске</b> (например, на внешнем USB-накопителе или сетевом ресурсе), а не на системном диске
+                    <span class="utools-mono">@(SystemDisk?.PhysicalDiskPath ?? "/")</span>!
+                    Готовый образ скачивается на ваш ПК и записывается на носитель внешними программами.
+                </MudAlert>
+
+                <MudSelect T="BackupCompressionKind"
+                           @bind-Value="_compression"
+                           Label="Сжатие образа диска"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Disabled="_busy">
+                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Zstd" Disabled="@(Capabilities is { HasZstd: false })">
+                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd) (.img.zst)@(Capabilities is { HasZstd: false } ? " (не установлено)" : "")
+                    </MudSelectItem>
+                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Gzip" Disabled="@(Capabilities is { HasGzip: false })">
+                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip) (.img.gz)@(Capabilities is { HasGzip: false } ? " (не установлено)" : "")
+                    </MudSelectItem>
+                </MudSelect>
+            }
+
+            <MudTextField T="string"
+                          @bind-Value="_targetDirectory"
+                          Label="Целевая папка хранилища"
+                          Placeholder="/mnt/backup-hdd/system"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField T="string"
+                          @bind-Value="_title"
+                          Label="Название (необязательно)"
+                          Placeholder="@(_mode == BackupKind.SystemSnapshot ? "Снимок системы" : "Образ системного диска")"
+                          Clearable="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy" />
+
+            <MudDivider />
+
+            <MudSwitch T="bool"
+                       @bind-Value="_enableSchedule"
+                       Color="Color.Primary"
+                       Disabled="_busy"
+                       Label="Повторять по расписанию" />
+
+            @if (_enableSchedule)
+            {
+                <MudPaper Outlined="true" Class="pa-3">
+                    <MudStack Spacing="2">
+                        @if (_mode == BackupKind.SystemSnapshot)
+                        {
+                            <MudCheckBox T="bool"
+                                         @bind-Value="_skipIfUnchanged"
+                                         Color="Color.Primary"
+                                         Disabled="_busy"
+                                         Label="Пропускать и не будить целевой диск, если исходные файлы не изменились" />
+                        }
+
+                        <MudSelect T="BackupScheduleFrequency"
+                                   @bind-Value="_frequency"
+                                   Label="Периодичность"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   Disabled="_busy">
+                            <MudSelectItem T="BackupScheduleFrequency" Value="BackupScheduleFrequency.Daily">@UiText.BackupFrequencyName(BackupScheduleFrequency.Daily)</MudSelectItem>
+                            <MudSelectItem T="BackupScheduleFrequency" Value="BackupScheduleFrequency.Weekly">@UiText.BackupFrequencyName(BackupScheduleFrequency.Weekly)</MudSelectItem>
+                            <MudSelectItem T="BackupScheduleFrequency" Value="BackupScheduleFrequency.Monthly">@UiText.BackupFrequencyName(BackupScheduleFrequency.Monthly)</MudSelectItem>
+                            <MudSelectItem T="BackupScheduleFrequency" Value="BackupScheduleFrequency.CustomOnCalendar">@UiText.BackupFrequencyName(BackupScheduleFrequency.CustomOnCalendar)</MudSelectItem>
+                        </MudSelect>
+
+                        @if (_frequency != BackupScheduleFrequency.CustomOnCalendar)
+                        {
+                            <MudTextField T="string"
+                                          @bind-Value="_timeOfDay"
+                                          Label="Время запуска (ЧЧ:ММ)"
+                                          Placeholder="03:00"
+                                          Required="true"
+                                          HelperText="24-часовой формат, например 03:00 или 22:30"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Disabled="_busy"
+                                          Class="utools-mono" />
+                        }
+
+                        @if (_frequency == BackupScheduleFrequency.Weekly)
+                        {
+                            <div>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-1">Дни недели:</MudText>
+                                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                                    @foreach (DayOfWeek day in UiText.DayOfWeekOrder)
+                                    {
+                                        bool selected = _selectedDays.Contains(day);
+                                        <MudButton Size="Size.Small"
+                                                   Variant="@(selected ? Variant.Filled : Variant.Outlined)"
+                                                   Color="@(selected ? Color.Primary : Color.Default)"
+                                                   Disabled="_busy"
+                                                   OnClick="@(() => ToggleDay(day))">
+                                            @UiText.DayOfWeekShortRu(day)
+                                        </MudButton>
+                                    }
+                                </MudStack>
+                            </div>
+                        }
+                        else if (_frequency == BackupScheduleFrequency.Monthly)
+                        {
+                            <MudNumericField T="int?"
+                                             @bind-Value="_dayOfMonth"
+                                             Label="Число месяца (1–28)"
+                                             Min="1"
+                                             Max="28"
+                                             Variant="Variant.Outlined"
+                                             Margin="Margin.Dense"
+                                             Disabled="_busy" />
+                        }
+                        else if (_frequency == BackupScheduleFrequency.CustomOnCalendar)
+                        {
+                            <MudTextField T="string"
+                                          @bind-Value="_customCalendarSpec"
+                                          Label="Выражение systemd OnCalendar"
+                                          Placeholder="Mon,Thu *-*-* 02:30:00"
+                                          Required="true"
+                                          HelperText="Синтаксис systemd.time(7), например: *-*-* 04:00:00 или Sun *-*-* 03:00:00"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Disabled="_busy"
+                                          Class="utools-mono" />
+                        }
+                    </MudStack>
+                </MudPaper>
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось запустить резервное копирование системы" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Запуск…</span>
+            }
+            else
+            {
+                <span>@(_mode == BackupKind.SystemSnapshot ? "Создать снимок" : "Создать образ (.img)")</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly HashSet<DayOfWeek> _selectedDays = [DayOfWeek.Sunday];
+    private BackupKind _mode = BackupKind.SystemSnapshot;
+    private BackupCompressionKind _compression = BackupCompressionKind.Zstd;
+    private string _targetDirectory = string.Empty;
+    private string? _title;
+    private bool _enableSchedule;
+    private bool _skipIfUnchanged = true;
+    private BackupScheduleFrequency _frequency = BackupScheduleFrequency.Weekly;
+    private string _timeOfDay = "03:00";
+    private int? _dayOfMonth = 1;
+    private string? _customCalendarSpec;
+    private BackupScheduleDto? _createdSchedule;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter]
+    public BackupCapabilitiesDto? Capabilities { get; set; }
+
+    [Parameter]
+    public SystemDiskTargetInfoDto? SystemDisk { get; set; }
+
+    [Parameter]
+    public BackupKind InitialMode { get; set; } = BackupKind.SystemSnapshot;
+
+    protected override void OnInitialized()
+    {
+        _mode = InitialMode is BackupKind.SystemDiskImage or BackupKind.SystemSnapshot
+            ? InitialMode
+            : BackupKind.SystemSnapshot;
+
+        if (Capabilities is { HasZstd: false } && Capabilities.HasGzip)
+        {
+            _compression = BackupCompressionKind.Gzip;
+        }
+    }
+
+    private void ToggleDay(DayOfWeek day)
+    {
+        if (!_selectedDays.Add(day))
+        {
+            _selectedDays.Remove(day);
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+
+        if (string.IsNullOrWhiteSpace(_targetDirectory))
+        {
+            _error = "Укажите целевую папку хранилища.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        if (_enableSchedule)
+        {
+            if (_frequency == BackupScheduleFrequency.CustomOnCalendar)
+            {
+                if (string.IsNullOrWhiteSpace(_customCalendarSpec))
+                {
+                    _error = "Укажите выражение systemd OnCalendar.";
+                    _errorCode = ModuleErrorCode.ValidationError;
+                    return;
+                }
+            }
+            else
+            {
+                string trimmedTime = (_timeOfDay ?? string.Empty).Trim();
+                if (!TimeOnly.TryParseExact(trimmedTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) &&
+                    !TimeOnly.TryParseExact(trimmedTime, "H:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                {
+                    _error = "Укажите корректное время запуска в 24-часовом формате ЧЧ:ММ (например, 03:00).";
+                    _errorCode = ModuleErrorCode.ValidationError;
+                    return;
+                }
+
+                if (_frequency == BackupScheduleFrequency.Weekly && _selectedDays.Count == 0)
+                {
+                    _error = "Выберите хотя бы один день недели.";
+                    _errorCode = ModuleErrorCode.ValidationError;
+                    return;
+                }
+
+                if (_frequency == BackupScheduleFrequency.Monthly && (_dayOfMonth is null || _dayOfMonth < 1 || _dayOfMonth > 28))
+                {
+                    _error = "Укажите число месяца от 1 до 28.";
+                    _errorCode = ModuleErrorCode.ValidationError;
+                    return;
+                }
+            }
+        }
+
+        _busy = true;
+        try
+        {
+            string trimmedTarget = _targetDirectory.Trim();
+            BackupScheduleDto? schedule = null;
+
+            if (_enableSchedule)
+            {
+                string scheduleTitle = !string.IsNullOrWhiteSpace(_title)
+                    ? _title.Trim()
+                    : (_mode == BackupKind.SystemSnapshot ? "Снимок системы" : "Образ системного диска");
+
+                IReadOnlyList<DayOfWeek> orderedSelectedDays = UiText.DayOfWeekOrder.Where(_selectedDays.Contains).ToArray();
+                var scheduleReq = new BackupScheduleUpsertRequest(
+                    ScheduleId: _createdSchedule?.ScheduleId,
+                    Title: scheduleTitle,
+                    Enabled: true,
+                    Kind: _mode,
+                    SourcePath: "/",
+                    TargetDirectory: trimmedTarget,
+                    Compression: _mode == BackupKind.SystemDiskImage ? _compression : BackupCompressionKind.None,
+                    ExcludePatterns: [],
+                    SkipIfUnchanged: _mode == BackupKind.SystemSnapshot && _skipIfUnchanged,
+                    Frequency: _frequency,
+                    TimeOfDay: (_timeOfDay ?? "03:00").Trim(),
+                    DaysOfWeek: orderedSelectedDays,
+                    DayOfMonth: _dayOfMonth,
+                    CustomCalendarSpec: string.IsNullOrWhiteSpace(_customCalendarSpec) ? null : _customCalendarSpec.Trim(),
+                    SourceDiskDevice: _mode == BackupKind.SystemDiskImage ? SystemDisk?.PhysicalDiskPath : null);
+
+                ModuleResult<BackupScheduleDto> scheduleRes =
+                    await BackupService.UpsertScheduleAsync(scheduleReq, session, _disposeCts.Token);
+                if (!scheduleRes.Succeeded)
+                {
+                    _error = scheduleRes.ErrorMessage ?? "Не удалось создать расписание.";
+                    _errorCode = scheduleRes.ErrorCode;
+                    return;
+                }
+
+                schedule = scheduleRes.Value;
+                _createdSchedule = schedule;
+            }
+
+            BackupJobRequest req = _mode == BackupKind.SystemSnapshot
+                ? new BackupJobRequest(
+                    Kind: BackupJobKind.CreateSystemSnapshot,
+                    Title: string.IsNullOrWhiteSpace(_title) ? null : _title.Trim(),
+                    BackupKind: BackupKind.SystemSnapshot,
+                    SourcePath: "/",
+                    TargetDirectory: trimmedTarget,
+                    ScheduleId: schedule?.ScheduleId)
+                : new BackupJobRequest(
+                    Kind: BackupJobKind.CreateSystemDiskImage,
+                    Title: string.IsNullOrWhiteSpace(_title) ? null : _title.Trim(),
+                    BackupKind: BackupKind.SystemDiskImage,
+                    SourceDiskDevice: SystemDisk?.PhysicalDiskPath,
+                    TargetDirectory: trimmedTarget,
+                    Compression: _compression,
+                    ScheduleId: schedule?.ScheduleId);
+
+            ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(res.Value));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

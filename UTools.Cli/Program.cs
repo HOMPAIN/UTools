@@ -7,6 +7,7 @@ using UTools.CommandRunner.Execution;
 using UTools.CommandRunner.Files;
 using UTools.CommandRunner.Models;
 using UTools.CommandRunner.Session;
+using UTools.Modules.Backups;
 using UTools.Modules.Common;
 using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
@@ -28,6 +29,8 @@ IDiskManagementService diskService = new LinuxDiskManagementService(commandRunne
 using IDiskJobCoordinator diskJobCoordinator = new DiskJobCoordinator(commandRunner);
 IFirewallManagementService firewallService = new LinuxFirewallManagementService(commandRunner, fileAccessor);
 using IFirewallChangeCoordinator firewallChangeCoordinator = new FirewallChangeCoordinator(commandRunner, fileAccessor);
+IBackupManagementService backupService = new LinuxBackupManagementService(commandRunner, fileAccessor);
+using IBackupJobCoordinator backupJobCoordinator = new BackupJobCoordinator(commandRunner, fileAccessor, backupService);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -58,6 +61,8 @@ try
         "self-test-disks" => await HandleSelfTestDisksAsync(subArgs, commandRunner, authService, diskService, diskJobCoordinator).ConfigureAwait(false),
         "firewall" => await FirewallCliCommands.HandleFirewallAsync(subArgs, firewallService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
         "self-test-firewall" => await FirewallCliCommands.HandleSelfTestFirewallAsync(subArgs, commandRunner, fileAccessor, authService, firewallService, firewallChangeCoordinator, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
+        "backups" => await BackupsCliCommands.HandleBackupsAsync(subArgs, backupService, backupJobCoordinator, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
+        "self-test-backups" => await BackupsCliCommands.HandleSelfTestBackupsAsync(subArgs, commandRunner, fileAccessor, authService, backupService, backupJobCoordinator, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -3521,5 +3526,16 @@ static void PrintUsage()
           firewall delete-rule --index <N> [--allow-critical] [--user <name> --pass-env <VAR>] [--json]
           firewall enable|disable|reload [--auto-allow] [--user <name> --pass-env <VAR>] [--json]
           self-test-firewall [--user <name> --pass-env <VAR>] [--json]
+          backups capabilities|status|scan --target <dir> [--user <name> --pass-env <VAR>] [--json]
+          backups create-folder --source <dir> --target <dir> --mode rsync|archive [--compression zstd|gzip|none] [--skip-unchanged] [--exclude <pat> ...] [--title <t>] [--user <name> --pass-env <VAR>] [--json]
+          backups restore-folder --id <backupId> [--target <dir>] [--delete-extra] [--user <name> --pass-env <VAR>] [--json]
+          backups create-system-snapshot --target <dir> [--source <dir>] [--title <t>] [--user <name> --pass-env <VAR>] [--json]
+          backups create-disk-image --target <dir> [--device <dev>] [--compression zstd|gzip] [--title <t>] [--user <name> --pass-env <VAR>] [--json]
+          backups repeat|overwrite --id <backupId> [--user <name> --pass-env <VAR>] [--json]
+          backups download --id <backupId> --out <localFilePath> [--user <name> --pass-env <VAR>] [--json]
+          backups delete --id <backupId> [--keep-files] [--user <name> --pass-env <VAR>] [--json]
+          backups schedule-add --title <t> --kind rsync|archive|system|disk-image [--source <dir>] [--device <dev>] --target <dir> [--compression zstd|gzip|none] [--freq daily|weekly|monthly|custom] [--time HH:mm] [--days Mon,Thu] [--day-of-month N] [--calendar <expr>] [--no-skip-unchanged] [--disabled] [--link-backup <backupId>] [--user <name> --pass-env <VAR>] [--json]
+          backups schedule-run|schedule-delete --id <scheduleId> [--user <name> --pass-env <VAR>] [--json]
+          self-test-backups [--user <name> --pass-env <VAR>] [--json]
         """);
 }

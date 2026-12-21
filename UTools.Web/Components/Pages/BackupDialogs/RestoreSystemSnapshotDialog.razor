@@ -1,0 +1,135 @@
+@implements IDisposable
+@inject IBackupJobCoordinator JobCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+                <MudText Typo="Typo.subtitle2"><b>Внимание: восстановление корневой файловой системы (/)</b></MudText>
+                <MudText Typo="Typo.body2">
+                    Системные файлы, конфигурации в <span class="utools-mono">/etc</span> и установленные пакеты будут перезаписаны содержимым выбранного снимка.
+                    Прерывание операции или питание устройства во время отката может нарушить загрузку ОС.
+                </MudText>
+            </MudAlert>
+
+            <MudPaper Outlined="true" Class="pa-2">
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.subtitle2"><b>@Item.Title</b></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Дата снимка: @UiText.DateTime(Item.CreatedAtUtc) • Размер: @UiText.FormatBytes(Item.SizeBytes)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
+                        Путь снимка: @Item.ArtifactPath
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_rebootAfterRestore"
+                         Color="Color.Warning"
+                         Disabled="_busy"
+                         Label="Перезагрузить систему автоматически после завершения восстановления" />
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_confirmed"
+                         Color="Color.Error"
+                         Disabled="_busy"
+                         Label="Подтверждаю восстановление системных файлов" />
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось запустить восстановление ОС" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Error"
+                   Variant="Variant.Filled"
+                   Disabled="@(_busy || !_confirmed)">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Запуск…</span>
+            }
+            else
+            {
+                <span>Восстановить ОС</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _rebootAfterRestore;
+    private bool _confirmed;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BackupItemDto Item { get; set; } = null!;
+
+    private async Task SubmitAsync()
+    {
+        if (!_confirmed)
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+        _busy = true;
+        try
+        {
+            var req = new BackupJobRequest(
+                Kind: BackupJobKind.RestoreSystemSnapshot,
+                BackupId: Item.BackupId,
+                RestoreTargetDirectory: "/",
+                RebootAfterRestore: _rebootAfterRestore);
+
+            ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(res.Value));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

@@ -1,0 +1,154 @@
+@implements IDisposable
+@inject IBackupManagementService BackupService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body1">
+                Удалить резервную копию <b>«@Item.Title»</b> из каталога UTools?
+            </MudText>
+
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
+                Путь: @Item.ArtifactPath
+            </MudText>
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_deleteFilesFromDisk"
+                         Color="Color.Error"
+                         Disabled="_busy"
+                         Label="Также удалить файлы копии с диска" />
+
+            @if (_deleteFilesFromDisk)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
+                    Артефакт на диске и его sidecar-файл метаданных будут удалены безвозвратно.
+                </MudAlert>
+            }
+
+            @if (LinkedSchedule is not null)
+            {
+                <MudCheckBox T="bool"
+                             @bind-Value="_deleteLinkedSchedule"
+                             Color="Color.Warning"
+                             Disabled="_busy"
+                             Label="@($"Также удалить связанное расписание «{LinkedSchedule.Title}»")" />
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось удалить резервную копию" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Error"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Удаление…</span>
+            }
+            else
+            {
+                <span>Удалить</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _deleteFilesFromDisk;
+    private bool _deleteLinkedSchedule;
+    private bool _itemDeleted;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BackupItemDto Item { get; set; } = null!;
+
+    [Parameter]
+    public BackupScheduleDto? LinkedSchedule { get; set; }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+        _busy = true;
+        try
+        {
+            if (!_itemDeleted)
+            {
+                ModuleResult res = await BackupService.DeleteBackupItemAsync(
+                    Item.BackupId,
+                    _deleteFilesFromDisk,
+                    session,
+                    _disposeCts.Token);
+
+                if (!res.Succeeded)
+                {
+                    _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                    _errorCode = res.ErrorCode;
+                    return;
+                }
+
+                _itemDeleted = true;
+            }
+
+            bool deletedSchedule = false;
+            if (_deleteLinkedSchedule && LinkedSchedule is not null)
+            {
+                ModuleResult schedRes = await BackupService.DeleteScheduleAsync(
+                    LinkedSchedule.ScheduleId,
+                    session,
+                    _disposeCts.Token);
+
+                if (!schedRes.Succeeded)
+                {
+                    _error = $"Копия удалена, но не удалось удалить расписание: {schedRes.ErrorMessage ?? "Неизвестная ошибка."}";
+                    _errorCode = schedRes.ErrorCode;
+                    return;
+                }
+
+                deletedSchedule = true;
+            }
+
+            MudDialog.Close(DialogResult.Ok((_deleteFilesFromDisk, deletedSchedule)));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

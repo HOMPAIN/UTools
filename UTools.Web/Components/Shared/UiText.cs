@@ -1,6 +1,7 @@
 using System.Globalization;
 using MudBlazor;
 using UTools.CommandRunner.Session;
+using UTools.Modules.Backups;
 using UTools.Modules.Common;
 using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
@@ -852,4 +853,174 @@ public static class UiText
         FirewallAddressFamily.Ipv6Only => "Только IPv6",
         _ => family.ToString()
     };
+
+    // ---------- Backups ----------
+
+    public static string BackupKindName(BackupKind kind) => kind switch
+    {
+        BackupKind.FolderRsync => "Папка (rsync)",
+        BackupKind.FolderArchive => "Архив (.tar)",
+        BackupKind.SystemSnapshot => "Снимок системы",
+        BackupKind.SystemDiskImage => "Образ диска (.img)",
+        _ => kind.ToString()
+    };
+
+    public static Color BackupKindColor(BackupKind kind) => kind switch
+    {
+        BackupKind.FolderRsync => Color.Primary,
+        BackupKind.FolderArchive => Color.Info,
+        BackupKind.SystemSnapshot => Color.Warning,
+        BackupKind.SystemDiskImage => Color.Secondary,
+        _ => Color.Default
+    };
+
+    public static string BackupKindIcon(BackupKind kind) => kind switch
+    {
+        BackupKind.FolderRsync => Icons.Material.Filled.FolderCopy,
+        BackupKind.FolderArchive => Icons.Material.Filled.FolderZip,
+        BackupKind.SystemSnapshot => Icons.Material.Filled.SettingsBackupRestore,
+        BackupKind.SystemDiskImage => Icons.Material.Filled.Album,
+        _ => Icons.Material.Filled.Backup
+    };
+
+    public static string BackupCompressionName(BackupCompressionKind compression) => compression switch
+    {
+        BackupCompressionKind.None => "Без сжатия",
+        BackupCompressionKind.Gzip => "Gzip (.gz)",
+        BackupCompressionKind.Zstd => "Zstandard (.zst)",
+        _ => compression.ToString()
+    };
+
+    public static string BackupOriginName(BackupOriginKind origin) => origin switch
+    {
+        BackupOriginKind.Manual => "Разовый",
+        BackupOriginKind.Scheduled => "Расписание",
+        BackupOriginKind.Imported => "Импортирован",
+        _ => origin.ToString()
+    };
+
+    public static Color BackupOriginColor(BackupOriginKind origin) => origin switch
+    {
+        BackupOriginKind.Manual => Color.Default,
+        BackupOriginKind.Scheduled => Color.Info,
+        BackupOriginKind.Imported => Color.Secondary,
+        _ => Color.Default
+    };
+
+    public static string BackupFrequencyName(BackupScheduleFrequency frequency) => frequency switch
+    {
+        BackupScheduleFrequency.Daily => "Ежедневно",
+        BackupScheduleFrequency.Weekly => "Еженедельно",
+        BackupScheduleFrequency.Monthly => "Ежемесячно",
+        BackupScheduleFrequency.CustomOnCalendar => "Своё (OnCalendar)",
+        _ => frequency.ToString()
+    };
+
+    public static string BackupRunOutcomeName(BackupRunOutcome outcome) => outcome switch
+    {
+        BackupRunOutcome.NeverRun => "Не запускалось",
+        BackupRunOutcome.Succeeded => "Успешно",
+        BackupRunOutcome.SkippedNoChanges => "Без изменений (диск не тронут)",
+        BackupRunOutcome.Failed => "Ошибка",
+        _ => outcome.ToString()
+    };
+
+    public static Color BackupRunOutcomeColor(BackupRunOutcome outcome) => outcome switch
+    {
+        BackupRunOutcome.NeverRun => Color.Default,
+        BackupRunOutcome.Succeeded => Color.Success,
+        BackupRunOutcome.SkippedNoChanges => Color.Info,
+        BackupRunOutcome.Failed => Color.Error,
+        _ => Color.Default
+    };
+
+    public static string BackupJobStateName(BackupJobState state) => state switch
+    {
+        BackupJobState.Pending => "В очереди",
+        BackupJobState.Running => "Выполняется",
+        BackupJobState.Succeeded => "Завершено",
+        BackupJobState.Failed => "Ошибка",
+        BackupJobState.Cancelled => "Отменено",
+        _ => state.ToString()
+    };
+
+    public static Color BackupJobStateColor(BackupJobState state) => state switch
+    {
+        BackupJobState.Pending => Color.Info,
+        BackupJobState.Running => Color.Primary,
+        BackupJobState.Succeeded => Color.Success,
+        BackupJobState.Failed => Color.Error,
+        BackupJobState.Cancelled => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static readonly IReadOnlyList<DayOfWeek> DayOfWeekOrder =
+    [
+        DayOfWeek.Monday,
+        DayOfWeek.Tuesday,
+        DayOfWeek.Wednesday,
+        DayOfWeek.Thursday,
+        DayOfWeek.Friday,
+        DayOfWeek.Saturday,
+        DayOfWeek.Sunday
+    ];
+
+    public static string DayOfWeekShortRu(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Monday => "Пн",
+        DayOfWeek.Tuesday => "Вт",
+        DayOfWeek.Wednesday => "Ср",
+        DayOfWeek.Thursday => "Чт",
+        DayOfWeek.Friday => "Пт",
+        DayOfWeek.Saturday => "Сб",
+        DayOfWeek.Sunday => "Вс",
+        _ => day.ToString()
+    };
+
+    public static string FormatSchedulePeriodRu(BackupScheduleDto schedule)
+    {
+        string shortPeriod = schedule.Frequency switch
+        {
+            BackupScheduleFrequency.Daily => $"ежедневно в {schedule.TimeOfDay}",
+            BackupScheduleFrequency.Weekly => FormatWeeklySchedulePeriodRu(schedule),
+            BackupScheduleFrequency.Monthly => $"ежемесячно ({schedule.DayOfMonth ?? 1}-го, {schedule.TimeOfDay})",
+            BackupScheduleFrequency.CustomOnCalendar => $"{schedule.ResolvedOnCalendar}",
+            _ => schedule.ResolvedOnCalendar
+        };
+
+        return schedule.Enabled
+            ? $"По расписанию: {shortPeriod}"
+            : $"Расписание выкл. ({shortPeriod})";
+    }
+
+    private static string FormatWeeklySchedulePeriodRu(BackupScheduleDto schedule)
+    {
+        HashSet<DayOfWeek> selected = schedule.DaysOfWeek.ToHashSet();
+        string[] ordered = DayOfWeekOrder
+            .Where(selected.Contains)
+            .Select(DayOfWeekShortRu)
+            .ToArray();
+
+        string daysRu = ordered.Length > 0 ? string.Join(", ", ordered) : "—";
+        return $"еженедельно ({daysRu}, {schedule.TimeOfDay})";
+    }
+
+    public static Color FormatScheduleChipColor(BackupScheduleDto? schedule) => schedule switch
+    {
+        null => Color.Default,
+        { Enabled: true } => Color.Info,
+        _ => Color.Warning
+    };
+
+    public static string BackupArtifactLeafName(string? artifactPath)
+    {
+        if (string.IsNullOrWhiteSpace(artifactPath))
+        {
+            return "—";
+        }
+
+        string trimmed = artifactPath.Trim().TrimEnd('/');
+        int idx = trimmed.LastIndexOf('/');
+        return idx >= 0 && idx + 1 < trimmed.Length ? trimmed[(idx + 1)..] : trimmed;
+    }
 }

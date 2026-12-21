@@ -1,0 +1,159 @@
+@implements IDisposable
+@inject IBackupJobCoordinator JobCoordinator
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudPaper Outlined="true" Class="pa-2">
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.subtitle2"><b>@Item.Title</b></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Формат: @UiText.BackupKindName(Item.Kind) • Дата: @UiText.DateTime(Item.CreatedAtUtc) • Размер: @UiText.FormatBytes(Item.SizeBytes)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
+                        Исходный путь: @Item.SourcePath
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
+                        Артефакт: @Item.ArtifactPath
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+
+            <MudRadioGroup T="bool"
+                           @bind-Value="_restoreToOriginal"
+                           Disabled="_busy">
+                <MudRadio T="bool" Value="true" Color="Color.Primary">
+                    Восстановить в исходный каталог (<span class="utools-mono">@Item.SourcePath</span>)
+                </MudRadio>
+                <MudRadio T="bool" Value="false" Color="Color.Info">
+                    Восстановить в другой каталог
+                </MudRadio>
+            </MudRadioGroup>
+
+            @if (!_restoreToOriginal)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_customTargetPath"
+                              Label="Целевой каталог восстановления"
+                              Placeholder="/tmp/restored-folder"
+                              Required="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            <MudCheckBox T="bool"
+                         @bind-Value="_deleteExtraneousFiles"
+                         Color="Color.Warning"
+                         Disabled="_busy"
+                         Label="Удалить в целевом каталоге файлы, отсутствующие в копии (--delete)" />
+
+            @if (_deleteExtraneousFiles)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
+                    Файлы в целевой папке, которых не было на момент создания копии, будут безвозвратно удалены.
+                </MudAlert>
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось запустить восстановление" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Запуск…</span>
+            }
+            else
+            {
+                <span>Восстановить</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _restoreToOriginal = true;
+    private string _customTargetPath = string.Empty;
+    private bool _deleteExtraneousFiles;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BackupItemDto Item { get; set; } = null!;
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+
+        if (!_restoreToOriginal && string.IsNullOrWhiteSpace(_customTargetPath))
+        {
+            _error = "Укажите целевой каталог для восстановления.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var req = new BackupJobRequest(
+                Kind: BackupJobKind.RestoreFolderBackup,
+                BackupId: Item.BackupId,
+                RestoreTargetDirectory: _restoreToOriginal ? null : _customTargetPath.Trim(),
+                DeleteExtraneousFiles: _deleteExtraneousFiles);
+
+            ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(res.Value));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

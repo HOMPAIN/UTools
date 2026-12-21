@@ -1,0 +1,739 @@
+@page "/backups"
+@using UTools.Web.Components.Pages.BackupDialogs
+@implements IDisposable
+@inject IBackupManagementService BackupService
+@inject IBackupJobCoordinator JobCoordinator
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Резервные копии — UTools</PageTitle>
+
+@{
+    bool isAuthenticated = SessionState.IsAuthenticated;
+    bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+    bool jobRunning = IsJobRunning();
+    bool sudoDisabled = !isAuthenticated || !canSudo;
+    bool mutateDisabled = !isAuthenticated || !canSudo || jobRunning;
+
+    string mutateTooltip = !isAuthenticated
+        ? "Выполните вход в систему"
+        : !canSudo
+            ? "Требуются права sudo"
+            : jobRunning
+                ? "Дождитесь завершения текущей операции резервного копирования"
+                : string.Empty;
+
+    string sudoTooltip = !isAuthenticated
+        ? "Выполните вход в систему"
+        : !canSudo
+            ? "Требуются права sudo"
+            : string.Empty;
+
+    BackupCapabilitiesDto? caps = _snapshot?.Capabilities;
+    SystemDiskTargetInfoDto? sysDisk = _snapshot?.SystemDisk;
+    IReadOnlyList<BackupItemDto> systemItems = _snapshot?.Items
+        .Where(i => i.Kind is BackupKind.SystemSnapshot or BackupKind.SystemDiskImage)
+        .ToArray() ?? [];
+    IReadOnlyList<BackupItemDto> folderItems = _snapshot?.Items
+        .Where(i => i.Kind is BackupKind.FolderRsync or BackupKind.FolderArchive)
+        .ToArray() ?? [];
+    IReadOnlyList<BackupScheduleDto> schedules = _snapshot?.Schedules ?? [];
+
+    HashSet<string> matchedSystemScheduleIds = systemItems
+        .Select(ResolveScheduleForItem)
+        .Where(s => s is not null)
+        .Select(s => s!.ScheduleId)
+        .ToHashSet(StringComparer.Ordinal);
+    IReadOnlyList<BackupScheduleDto> orphanSystemSchedules = schedules
+        .Where(s => s.Kind is BackupKind.SystemSnapshot or BackupKind.SystemDiskImage)
+        .Where(s => !matchedSystemScheduleIds.Contains(s.ScheduleId))
+        .ToArray();
+
+    HashSet<string> matchedFolderScheduleIds = folderItems
+        .Select(ResolveScheduleForItem)
+        .Where(s => s is not null)
+        .Select(s => s!.ScheduleId)
+        .ToHashSet(StringComparer.Ordinal);
+    IReadOnlyList<BackupScheduleDto> orphanFolderSchedules = schedules
+        .Where(s => s.Kind is BackupKind.FolderRsync or BackupKind.FolderArchive)
+        .Where(s => !matchedFolderScheduleIds.Contains(s.ScheduleId))
+        .ToArray();
+}
+
+<MudPaper Outlined="true" Class="pa-3 mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+        <MudIcon Icon="@Icons.Material.Filled.Backup" Color="Color.Primary" />
+        <MudText Typo="Typo.subtitle1"><b>Резервные копии</b></MudText>
+
+        @if (caps is not null)
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(caps.HasRsync ? Color.Success : Color.Default)">
+                rsync
+            </MudChip>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(caps.HasTar ? Color.Success : Color.Default)">
+                tar
+            </MudChip>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(caps.HasZstd ? Color.Success : Color.Default)">
+                zstd
+            </MudChip>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(caps.HasSystemctl ? Color.Info : Color.Default)">
+                systemd
+            </MudChip>
+        }
+
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+            Копий: @(_snapshot?.Items.Count ?? 0)
+        </MudChip>
+        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(schedules.Any(s => s.Enabled) ? Color.Info : Color.Default)">
+            Активных расписаний: @schedules.Count(s => s.Enabled)
+        </MudChip>
+
+        <MudSpacer />
+
+        @if (!canSudo)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
+                Режим только чтения (нет sudo)
+            </MudChip>
+        }
+
+        <MudButton Variant="Variant.Outlined"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="LoadWorkspaceAsync"
+                   Disabled="_loading">
+            Обновить
+        </MudButton>
+    </MudStack>
+</MudPaper>
+
+<BackupJobBanner OnJobCompleted="OnJobCompletedAsync" />
+
+@if (_loadError is not null)
+{
+    <ErrorAlert Title="Не удалось загрузить данные резервного копирования" Code="_loadErrorCode" Message="@_loadError" />
+}
+
+@if (_loading && _snapshot is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+}
+else
+{
+    <MudTabs Outlined="true"
+             Rounded="true"
+             TabPanelsClass="pt-4"
+             @bind-ActivePanelIndex="_activeTabIndex">
+
+        @* ===================== TAB 0: SYSTEM DISK ===================== *@
+        <MudTabPanel Text="Системный диск" Icon="@Icons.Material.Filled.Dns">
+            <MudStack Spacing="3">
+                @if (sysDisk is not null)
+                {
+                    double usedPercent = sysDisk.RootTotalBytes > 0
+                        ? Math.Clamp(sysDisk.RootUsedBytes * 100d / sysDisk.RootTotalBytes, 0d, 100d)
+                        : 0d;
+
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudStack Spacing="2">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                                <MudIcon Icon="@Icons.Material.Filled.Storage" Color="Color.Primary" />
+                                <MudText Typo="Typo.subtitle1"><b>Текущий системный диск</b></MudText>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="utools-mono">
+                                    @sysDisk.PhysicalDiskPath
+                                </MudChip>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                    @UiText.FormatBytes(sysDisk.PhysicalDiskSizeBytes)
+                                </MudChip>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="utools-mono">
+                                    @sysDisk.RootFilesystem
+                                </MudChip>
+                            </MudStack>
+
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Корневой раздел <span class="utools-mono"><b>@sysDisk.RootMountSource</b></span> → <span class="utools-mono">/</span> •
+                                Занято: <b>@UiText.FormatBytes(sysDisk.RootUsedBytes)</b> из <b>@UiText.FormatBytes(sysDisk.RootTotalBytes)</b> •
+                                Свободно: <b>@UiText.FormatBytes(sysDisk.RootAvailableBytes)</b>
+                            </MudText>
+
+                            <MudProgressLinear Value="@usedPercent"
+                                               Color="@(usedPercent >= 90 ? Color.Error : usedPercent >= 75 ? Color.Warning : Color.Primary)"
+                                               Rounded="true"
+                                               Size="Size.Medium" />
+                        </MudStack>
+                    </MudPaper>
+                }
+                else
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                        Не удалось определить физическое устройство корневой файловой системы.
+                    </MudAlert>
+                }
+
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.SettingsBackupRestore"
+                                       Disabled="mutateDisabled"
+                                       OnClick="@(() => OpenCreateSystemBackupDialogAsync(BackupKind.SystemSnapshot))">
+                                Создать снимок системы (rsync)
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+
+                    <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Secondary"
+                                       StartIcon="@Icons.Material.Filled.Album"
+                                       Disabled="mutateDisabled"
+                                       OnClick="@(() => OpenCreateSystemBackupDialogAsync(BackupKind.SystemDiskImage))">
+                                Создать образ диска (.img)
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+                </MudStack>
+
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                    Образы <span class="utools-mono">.img</span> предназначены для скачивания на ПК и записи на другую SD-карту или диск внешними утилитами.
+                    Прямая перезапись подключённых блочных устройств в UTools отключена для безопасности.
+                </MudAlert>
+
+                @if (orphanSystemSchedules.Count > 0)
+                {
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudStack Spacing="2">
+                            <MudText Typo="Typo.subtitle2"><b>Расписания без созданных копий</b></MudText>
+                            @foreach (BackupScheduleDto sched in orphanSystemSchedules)
+                            {
+                                <MudPaper Outlined="true"
+                                          Class="pa-2 utools-clickable-row"
+                                          @onclick="@(() => OpenEditScheduleDialogAsync(sched, sudoDisabled, sudoTooltip))">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                                            <MudIcon Icon="@UiText.BackupKindIcon(sched.Kind)" Size="Size.Small" Color="@UiText.BackupKindColor(sched.Kind)" />
+                                            <MudText Typo="Typo.body2"><b>@sched.Title</b></MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
+                                                @(sched.SourceDiskDevice ?? sched.SourcePath) → @sched.TargetDirectory
+                                            </MudText>
+                                        </MudStack>
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Variant="Variant.Filled"
+                                                     Color="@UiText.FormatScheduleChipColor(sched)">
+                                                @UiText.FormatSchedulePeriodRu(sched)
+                                            </MudChip>
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Variant="Variant.Outlined"
+                                                     Color="@UiText.BackupRunOutcomeColor(sched.LastOutcome)">
+                                                @UiText.BackupRunOutcomeName(sched.LastOutcome)
+                                            </MudChip>
+                                        </MudStack>
+                                    </MudStack>
+                                </MudPaper>
+                            }
+                        </MudStack>
+                    </MudPaper>
+                }
+
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, повтор, перезапись, расписание и удаление).
+                </MudText>
+
+                <MudTable T="BackupItemDto"
+                          Items="systemItems"
+                          Dense="true"
+                          Hover="true"
+                          Outlined="true"
+                          Breakpoint="Breakpoint.Sm"
+                          RowClass="utools-clickable-row"
+                          OnRowClick="OnBackupRowClickAsync">
+                    <HeaderContent>
+                        <MudTh>Название</MudTh>
+                        <MudTh>Тип</MudTh>
+                        <MudTh>Расписание</MudTh>
+                        <MudTh>Дата</MudTh>
+                        <MudTh>Размер</MudTh>
+                        <MudTh>Источник</MudTh>
+                        <MudTh>Хранилище</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        @{
+                            BackupScheduleDto? sched = ResolveScheduleForItem(context);
+                        }
+                        <MudTd DataLabel="Название">
+                            <MudText Typo="Typo.body2"><b>@context.Title</b></MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
+                                @UiText.BackupArtifactLeafName(context.ArtifactPath)
+                            </MudText>
+                            @if (!string.IsNullOrWhiteSpace(context.Notes))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Notes</MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Тип">
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Color="@UiText.BackupKindColor(context.Kind)"
+                                     Icon="@UiText.BackupKindIcon(context.Kind)">
+                                @UiText.BackupKindName(context.Kind)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Расписание">
+                            @if (sched is null)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Разовый</MudChip>
+                            }
+                            else
+                            {
+                                <MudTooltip Text="@($"Следующий запуск: {UiText.DateTime(sched.NextRunAtUtc)} • Последний: {UiText.BackupRunOutcomeName(sched.LastOutcome)}")">
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Variant="Variant.Filled"
+                                             Color="@UiText.FormatScheduleChipColor(sched)">
+                                        @UiText.FormatSchedulePeriodRu(sched)
+                                    </MudChip>
+                                </MudTooltip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Дата">@UiText.DateTime(context.CreatedAtUtc)</MudTd>
+                        <MudTd DataLabel="Размер">@UiText.FormatBytes(context.SizeBytes)</MudTd>
+                        <MudTd DataLabel="Источник">
+                            <span class="utools-mono">@(context.SourceDiskDevice ?? context.SourcePath)</span>
+                        </MudTd>
+                        <MudTd DataLabel="Хранилище">
+                            <span class="utools-mono utools-break">@context.ArtifactPath</span>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Системные снимки и образы дисков ещё не создавались.
+                        </MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudStack>
+        </MudTabPanel>
+
+        @* ===================== TAB 1: FOLDERS ===================== *@
+        <MudTabPanel Text="Отдельные папки" Icon="@Icons.Material.Filled.FolderCopy">
+            <MudStack Spacing="3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.CreateNewFolder"
+                                       Disabled="mutateDisabled"
+                                       OnClick="OpenCreateFolderBackupDialogAsync">
+                                Создать копию папки
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+
+                    <MudTooltip Text="@sudoTooltip" Disabled="@(!sudoDisabled)">
+                        <span class="d-inline-block">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Info"
+                                       StartIcon="@Icons.Material.Filled.FolderOpen"
+                                       Disabled="sudoDisabled"
+                                       OnClick="OpenScanStorageDialogAsync">
+                                Сканировать папку хранилища
+                            </MudButton>
+                        </span>
+                    </MudTooltip>
+                </MudStack>
+
+                @if (orphanFolderSchedules.Count > 0)
+                {
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudStack Spacing="2">
+                            <MudText Typo="Typo.subtitle2"><b>Расписания без созданных копий</b></MudText>
+                            @foreach (BackupScheduleDto sched in orphanFolderSchedules)
+                            {
+                                <MudPaper Outlined="true"
+                                          Class="pa-2 utools-clickable-row"
+                                          @onclick="@(() => OpenEditScheduleDialogAsync(sched, sudoDisabled, sudoTooltip))">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                                            <MudIcon Icon="@UiText.BackupKindIcon(sched.Kind)" Size="Size.Small" Color="@UiText.BackupKindColor(sched.Kind)" />
+                                            <MudText Typo="Typo.body2"><b>@sched.Title</b></MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
+                                                @sched.SourcePath → @sched.TargetDirectory
+                                            </MudText>
+                                        </MudStack>
+                                        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Variant="Variant.Filled"
+                                                     Color="@UiText.FormatScheduleChipColor(sched)">
+                                                @UiText.FormatSchedulePeriodRu(sched)
+                                            </MudChip>
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Variant="Variant.Outlined"
+                                                     Color="@UiText.BackupRunOutcomeColor(sched.LastOutcome)">
+                                                @UiText.BackupRunOutcomeName(sched.LastOutcome)
+                                            </MudChip>
+                                        </MudStack>
+                                    </MudStack>
+                                </MudPaper>
+                            }
+                        </MudStack>
+                    </MudPaper>
+                }
+
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, повтор, перезапись, расписание и удаление).
+                </MudText>
+
+                <MudTable T="BackupItemDto"
+                          Items="folderItems"
+                          Dense="true"
+                          Hover="true"
+                          Outlined="true"
+                          Breakpoint="Breakpoint.Sm"
+                          RowClass="utools-clickable-row"
+                          OnRowClick="OnBackupRowClickAsync">
+                    <HeaderContent>
+                        <MudTh>Название</MudTh>
+                        <MudTh>Формат</MudTh>
+                        <MudTh>Расписание</MudTh>
+                        <MudTh>Исходная папка</MudTh>
+                        <MudTh>Дата</MudTh>
+                        <MudTh>Размер</MudTh>
+                        <MudTh>Происхождение</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        @{
+                            BackupScheduleDto? sched = ResolveScheduleForItem(context);
+                        }
+                        <MudTd DataLabel="Название">
+                            <MudText Typo="Typo.body2"><b>@context.Title</b></MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
+                                @UiText.BackupArtifactLeafName(context.ArtifactPath)
+                            </MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Формат">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                                <MudChip T="string"
+                                         Size="Size.Small"
+                                         Color="@UiText.BackupKindColor(context.Kind)"
+                                         Icon="@UiText.BackupKindIcon(context.Kind)">
+                                    @UiText.BackupKindName(context.Kind)
+                                </MudChip>
+                                @if (context.Kind == BackupKind.FolderArchive)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                        @UiText.BackupCompressionName(context.Compression)
+                                    </MudChip>
+                                }
+                                else if (!string.IsNullOrWhiteSpace(context.UsedHardlinkBase))
+                                {
+                                    <MudTooltip Text="@($"Использованы жёсткие ссылки от {context.UsedHardlinkBase}")">
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success">
+                                            --link-dest
+                                        </MudChip>
+                                    </MudTooltip>
+                                }
+                            </MudStack>
+                        </MudTd>
+                        <MudTd DataLabel="Расписание">
+                            @if (sched is null)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Разовый</MudChip>
+                            }
+                            else
+                            {
+                                <MudTooltip Text="@($"Следующий запуск: {UiText.DateTime(sched.NextRunAtUtc)} • Последний: {UiText.BackupRunOutcomeName(sched.LastOutcome)}")">
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Variant="Variant.Filled"
+                                             Color="@UiText.FormatScheduleChipColor(sched)">
+                                        @UiText.FormatSchedulePeriodRu(sched)
+                                    </MudChip>
+                                </MudTooltip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Исходная папка">
+                            <span class="utools-mono utools-break">@context.SourcePath</span>
+                        </MudTd>
+                        <MudTd DataLabel="Дата">@UiText.DateTime(context.CreatedAtUtc)</MudTd>
+                        <MudTd DataLabel="Размер">@UiText.FormatBytes(context.SizeBytes)</MudTd>
+                        <MudTd DataLabel="Происхождение">
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Variant="Variant.Outlined"
+                                     Color="@UiText.BackupOriginColor(context.Origin)">
+                                @UiText.BackupOriginName(context.Origin)
+                            </MudChip>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Резервные копии папок отсутствуют. Вы можете создать новую копию или просканировать существующее хранилище.
+                        </MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudStack>
+        </MudTabPanel>
+    </MudTabs>
+}
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private BackupWorkspaceSnapshotDto? _snapshot;
+    private bool _loading;
+    private int _activeTabIndex;
+    private string? _loadError;
+    private ModuleErrorCode? _loadErrorCode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        SessionState.Changed += OnSessionChanged;
+        JobCoordinator.JobChanged += OnJobChanged;
+        await LoadWorkspaceAsync();
+    }
+
+    private bool IsJobRunning() =>
+        JobCoordinator.CurrentJob is { State: BackupJobState.Pending or BackupJobState.Running };
+
+    private void OnSessionChanged() =>
+        _ = InvokeAsync(async () =>
+        {
+            if (SessionState.IsAuthenticated)
+            {
+                await LoadWorkspaceAsync();
+            }
+            else
+            {
+                _snapshot = null;
+                StateHasChanged();
+            }
+        });
+
+    private void OnJobChanged(BackupJobSnapshot snapshot) => _ = InvokeAsync(StateHasChanged);
+
+    private async Task OnJobCompletedAsync(BackupJobSnapshot snapshot)
+    {
+        if (snapshot.State == BackupJobState.Succeeded)
+        {
+            Snackbar.Add(
+                snapshot.SkippedNoChanges
+                    ? $"Операция «{snapshot.Title}»: изменений нет — целевой диск не затрагивался."
+                    : $"Операция «{snapshot.Title}» успешно завершена.",
+                snapshot.SkippedNoChanges ? Severity.Info : Severity.Success);
+        }
+        else if (snapshot.State == BackupJobState.Failed)
+        {
+            Snackbar.Add(snapshot.ErrorMessage ?? $"Операция «{snapshot.Title}» завершилась с ошибкой.", Severity.Error);
+        }
+
+        await LoadWorkspaceAsync();
+    }
+
+    private async Task LoadWorkspaceAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            return;
+        }
+
+        _loading = true;
+        _loadError = null;
+        _loadErrorCode = null;
+        try
+        {
+            ModuleResult<BackupWorkspaceSnapshotDto> res =
+                await BackupService.GetWorkspaceSnapshotAsync(session, _disposeCts.Token);
+
+            if (!res.Succeeded)
+            {
+                _loadError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _loadErrorCode = res.ErrorCode;
+                return;
+            }
+
+            _snapshot = res.Value;
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private BackupScheduleDto? ResolveScheduleForItem(BackupItemDto item)
+    {
+        IReadOnlyList<BackupScheduleDto>? schedules = _snapshot?.Schedules;
+        if (schedules is null || schedules.Count == 0)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.ScheduleId))
+        {
+            BackupScheduleDto? byId = schedules.FirstOrDefault(
+                s => string.Equals(s.ScheduleId, item.ScheduleId, StringComparison.Ordinal));
+            if (byId is not null)
+            {
+                return byId;
+            }
+        }
+
+        string normSource = NormalizePath(item.SourcePath);
+        string normTarget = NormalizePath(item.TargetDirectory);
+        string itemDisk = (item.SourceDiskDevice ?? string.Empty).Trim();
+
+        return schedules.FirstOrDefault(s =>
+            s.Kind == item.Kind &&
+            string.Equals(NormalizePath(s.SourcePath), normSource, StringComparison.Ordinal) &&
+            string.Equals(NormalizePath(s.TargetDirectory), normTarget, StringComparison.Ordinal) &&
+            (item.Kind != BackupKind.SystemDiskImage ||
+             string.Equals((s.SourceDiskDevice ?? string.Empty).Trim(), itemDisk, StringComparison.Ordinal)));
+    }
+
+    private static string NormalizePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = path.Trim().TrimEnd('/');
+        return trimmed.Length == 0 && path.Trim().StartsWith('/') ? "/" : trimmed;
+    }
+
+    private Task OnBackupRowClickAsync(TableRowClickEventArgs<BackupItemDto> args) =>
+        args.Item is null ? Task.CompletedTask : OpenBackupDetailsDialogAsync(args.Item);
+
+    private async Task OpenBackupDetailsDialogAsync(BackupItemDto item)
+    {
+        var parameters = new DialogParameters<BackupItemDetailsDialog>
+        {
+            { x => x.Item, item },
+            { x => x.LinkedSchedule, ResolveScheduleForItem(item) },
+            { x => x.Capabilities, _snapshot?.Capabilities },
+            { x => x.SystemDisk, _snapshot?.SystemDisk },
+            { x => x.CanSudo, UiText.CanSudo(SessionState.Capabilities) },
+            { x => x.JobRunning, IsJobRunning() }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<BackupItemDetailsDialog>(
+            $"Резервная копия «{item.Title}»",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is not { Canceled: false, Data: "job-started" })
+        {
+            await LoadWorkspaceAsync();
+        }
+    }
+
+    private async Task OpenCreateSystemBackupDialogAsync(BackupKind initialMode)
+    {
+        var parameters = new DialogParameters<CreateSystemBackupDialog>
+        {
+            { x => x.Capabilities, _snapshot?.Capabilities },
+            { x => x.SystemDisk, _snapshot?.SystemDisk },
+            { x => x.InitialMode, initialMode }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        string title = initialMode == BackupKind.SystemDiskImage
+            ? "Создать образ системного диска (.img)"
+            : "Создать снимок системы (rsync)";
+
+        IDialogReference dialog = await DialogService.ShowAsync<CreateSystemBackupDialog>(title, parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Задача резервного копирования системы запущена.", Severity.Info);
+            await LoadWorkspaceAsync();
+        }
+    }
+
+    private async Task OpenCreateFolderBackupDialogAsync()
+    {
+        var parameters = new DialogParameters<CreateFolderBackupDialog>
+        {
+            { x => x.Capabilities, _snapshot?.Capabilities }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<CreateFolderBackupDialog>(
+            "Создать резервную копию папки",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Задача резервного копирования папки запущена.", Severity.Info);
+            await LoadWorkspaceAsync();
+        }
+    }
+
+    private async Task OpenScanStorageDialogAsync()
+    {
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<ScanBackupStorageDialog>(
+            "Сканировать папку хранилища",
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            int count = result.Data is IReadOnlyList<BackupItemDto> items ? items.Count : 0;
+            Snackbar.Add(
+                count > 0
+                    ? $"Сканирование завершено: найдено копий — {count}."
+                    : "Сканирование завершено: новых копий не обнаружено.",
+                Severity.Success);
+            await LoadWorkspaceAsync();
+        }
+    }
+
+    private async Task OpenEditScheduleDialogAsync(BackupScheduleDto existing, bool sudoDisabled, string sudoTooltip)
+    {
+        if (sudoDisabled)
+        {
+            Snackbar.Add(sudoTooltip, Severity.Warning);
+            return;
+        }
+
+        var parameters = new DialogParameters<EditBackupScheduleDialog>
+        {
+            { x => x.Existing, existing },
+            { x => x.Capabilities, _snapshot?.Capabilities },
+            { x => x.SystemDisk, _snapshot?.SystemDisk }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<EditBackupScheduleDialog>(
+            $"Изменить расписание «{existing.Title}»",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Расписание обновлено.", Severity.Success);
+            await LoadWorkspaceAsync();
+        }
+    }
+
+    public void Dispose()
+    {
+        SessionState.Changed -= OnSessionChanged;
+        JobCoordinator.JobChanged -= OnJobChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

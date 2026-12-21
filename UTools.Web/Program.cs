@@ -1,8 +1,12 @@
+using Microsoft.Net.Http.Headers;
 using MudBlazor.Services;
 using UTools.CommandRunner.Abstractions;
 using UTools.CommandRunner.Auth;
 using UTools.CommandRunner.Execution;
 using UTools.CommandRunner.Files;
+using UTools.CommandRunner.Session;
+using UTools.Modules.Backups;
+using UTools.Modules.Common;
 using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
 using UTools.Modules.Network;
@@ -33,10 +37,13 @@ builder.Services.AddSingleton<IDiskManagementService, LinuxDiskManagementService
 builder.Services.AddSingleton<IDiskJobCoordinator, DiskJobCoordinator>();
 builder.Services.AddSingleton<IFirewallManagementService, LinuxFirewallManagementService>();
 builder.Services.AddSingleton<IFirewallChangeCoordinator, FirewallChangeCoordinator>();
+builder.Services.AddSingleton<IBackupManagementService, LinuxBackupManagementService>();
+builder.Services.AddSingleton<IBackupJobCoordinator, BackupJobCoordinator>();
 
 // Scoped in Blazor Server == one instance per circuit. Disposing the circuit zeroes the in-memory password.
 builder.Services.AddScoped<WebSessionState>();
 builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddSingleton<BackupDownloadTicketService>();
 
 var app = builder.Build();
 
@@ -51,5 +58,65 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+app.MapGet("/api/backups/download/{token}", async (
+    string token,
+    BackupDownloadTicketService ticketService,
+    IBackupManagementService backupService,
+    HttpContext context) =>
+{
+    (UserExecutionSession ClonedSession, string BackupId)? ticket = ticketService.ConsumeTicket(token);
+    if (ticket is null)
+    {
+        return Results.NotFound();
+    }
+
+    (UserExecutionSession clonedSession, string backupId) = ticket.Value;
+    try
+    {
+        ModuleResult<BackupDownloadMetadataDto> metaRes = await backupService
+            .GetDownloadMetadataAsync(backupId, clonedSession, context.RequestAborted);
+        if (!metaRes.Succeeded)
+        {
+            string err = metaRes.ErrorMessage ?? "Не удалось подготовить скачивание резервной копии.";
+            return metaRes.ErrorCode switch
+            {
+                ModuleErrorCode.NotFound => Results.Text(err, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound),
+                ModuleErrorCode.PermissionDenied or ModuleErrorCode.AuthenticationFailed =>
+                    Results.Text(err, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden),
+                _ => Results.Text(err, "text/plain; charset=utf-8", statusCode: StatusCodes.Status500InternalServerError)
+            };
+        }
+
+        BackupDownloadMetadataDto meta = metaRes.Value!;
+        context.Response.ContentType = "application/octet-stream";
+
+        var contentDisposition = new ContentDispositionHeaderValue("attachment");
+        contentDisposition.SetHttpFileName(meta.FileName);
+        context.Response.Headers.ContentDisposition = contentDisposition.ToString();
+
+        if (meta.ContentLength is { } contentLength && contentLength >= 0)
+        {
+            context.Response.ContentLength = contentLength;
+        }
+
+        ModuleResult streamRes = await backupService
+            .StreamBackupDownloadAsync(backupId, context.Response.Body, clonedSession, context.RequestAborted);
+        if (!streamRes.Succeeded && !context.Response.HasStarted)
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.ContentType = "text/plain; charset=utf-8";
+            await context.Response.WriteAsync(
+                streamRes.ErrorMessage ?? "Ошибка потоковой передачи резервной копии.",
+                context.RequestAborted);
+        }
+
+        return Results.Empty;
+    }
+    finally
+    {
+        clonedSession.Dispose();
+    }
+});
 
 app.Run();

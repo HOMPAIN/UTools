@@ -1,0 +1,803 @@
+@implements IDisposable
+@inject IBackupManagementService BackupService
+@inject IBackupJobCoordinator JobCoordinator
+@inject BackupDownloadTicketService DownloadTickets
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+@{
+    bool isAuthenticated = SessionState.IsAuthenticated;
+    bool effectiveJobRunning = JobRunning || JobCoordinator.CurrentJob is { State: BackupJobState.Pending or BackupJobState.Running };
+    bool sudoDisabled = !isAuthenticated || !CanSudo || _busy;
+    bool mutateDisabled = !isAuthenticated || !CanSudo || effectiveJobRunning || _busy;
+
+    string sudoTooltip = !isAuthenticated
+        ? "Выполните вход в систему"
+        : !CanSudo
+            ? "Требуются права sudo"
+            : string.Empty;
+
+    string mutateTooltip = !isAuthenticated
+        ? "Выполните вход в систему"
+        : !CanSudo
+            ? "Требуются права sudo"
+            : effectiveJobRunning
+                ? "Дождитесь завершения текущей операции резервного копирования"
+                : string.Empty;
+}
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            @* -------- Metadata Card -------- *@
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Spacing="1">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                        <MudIcon Icon="@UiText.BackupKindIcon(Item.Kind)" Color="@UiText.BackupKindColor(Item.Kind)" />
+                        <MudText Typo="Typo.h6"><b>@Item.Title</b></MudText>
+                    </MudStack>
+
+                    @if (!string.IsNullOrWhiteSpace(Item.Notes))
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@Item.Notes</MudText>
+                    }
+
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1" Class="my-1">
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Color="@UiText.BackupKindColor(Item.Kind)"
+                                 Icon="@UiText.BackupKindIcon(Item.Kind)">
+                            @UiText.BackupKindName(Item.Kind)
+                        </MudChip>
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Variant="Variant.Outlined"
+                                 Color="@UiText.BackupOriginColor(Item.Origin)">
+                            @UiText.BackupOriginName(Item.Origin)
+                        </MudChip>
+                        @if (Item.Kind is BackupKind.FolderArchive or BackupKind.SystemDiskImage)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                @UiText.BackupCompressionName(Item.Compression)
+                            </MudChip>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(Item.UsedHardlinkBase))
+                        {
+                            <MudTooltip Text="@($"Использованы жёсткие ссылки от {Item.UsedHardlinkBase}")">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success">
+                                    --link-dest
+                                </MudChip>
+                            </MudTooltip>
+                        }
+                    </MudStack>
+
+                    <MudSimpleTable Dense="true" Outlined="false" Hover="false">
+                        <tbody>
+                            <tr>
+                                <td class="utools-label">Папка / файл копии</td>
+                                <td class="utools-mono utools-break">@UiText.BackupArtifactLeafName(Item.ArtifactPath)</td>
+                            </tr>
+                            <tr>
+                                <td class="utools-label">Источник</td>
+                                <td class="utools-mono utools-break">@(Item.SourceDiskDevice ?? Item.SourcePath)</td>
+                            </tr>
+                            <tr>
+                                <td class="utools-label">Полный путь</td>
+                                <td class="utools-mono utools-break">@Item.ArtifactPath</td>
+                            </tr>
+                            <tr>
+                                <td class="utools-label">Размер</td>
+                                <td><b>@UiText.FormatBytes(Item.SizeBytes)</b></td>
+                            </tr>
+                            <tr>
+                                <td class="utools-label">Дата создания / обновления</td>
+                                <td>@UiText.DateTime(Item.CreatedAtUtc)</td>
+                            </tr>
+                            @if (Item.ExcludePatterns.Count > 0)
+                            {
+                                <tr>
+                                    <td class="utools-label">Исключения</td>
+                                    <td class="utools-mono utools-break">@string.Join(", ", Item.ExcludePatterns)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </MudStack>
+            </MudPaper>
+
+            @* -------- Section 1: Backup Item Actions -------- *@
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Spacing="2">
+                    <MudText Typo="Typo.subtitle2"><b>Действия с копией</b></MudText>
+
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                        @if (Item.Kind == BackupKind.SystemSnapshot)
+                        {
+                            <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                                <span class="d-inline-block">
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Warning"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.Restore"
+                                               Disabled="mutateDisabled"
+                                               OnClick="OpenRestoreSystemSnapshotDialogAsync">
+                                        Восстановить ОС
+                                    </MudButton>
+                                </span>
+                            </MudTooltip>
+                        }
+                        else if (Item.Kind is BackupKind.FolderRsync or BackupKind.FolderArchive)
+                        {
+                            <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                                <span class="d-inline-block">
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Warning"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.Restore"
+                                               Disabled="mutateDisabled"
+                                               OnClick="OpenRestoreFolderDialogAsync">
+                                        Восстановить папку
+                                    </MudButton>
+                                </span>
+                            </MudTooltip>
+                        }
+
+                        <MudTooltip Text="@(sudoDisabled ? sudoTooltip : "Скачать резервную копию на ПК")">
+                            <span class="d-inline-block">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.Download"
+                                           Disabled="sudoDisabled"
+                                           OnClick="TriggerDownloadAsync">
+                                    Скачать
+                                </MudButton>
+                            </span>
+                        </MudTooltip>
+
+                        <MudTooltip Text="@(mutateDisabled ? mutateTooltip : "Создать новую точку копирования с теми же параметрами")">
+                            <span class="d-inline-block">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Info"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.ContentCopy"
+                                           Disabled="mutateDisabled"
+                                           OnClick="RepeatBackupAsync">
+                                    Повторить (новая копия)
+                                </MudButton>
+                            </span>
+                        </MudTooltip>
+
+                        <MudTooltip Text="@(mutateDisabled ? mutateTooltip : "Заменить содержимое этой копии текущим состоянием источника")">
+                            <span class="d-inline-block">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Secondary"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.PublishedWithChanges"
+                                           Disabled="mutateDisabled"
+                                           OnClick="OverwriteBackupAsync">
+                                    Перезаписать копию
+                                </MudButton>
+                            </span>
+                        </MudTooltip>
+                    </MudStack>
+                </MudStack>
+            </MudPaper>
+
+            @* -------- Section 2: Automatic Schedule -------- *@
+            <MudPaper Outlined="true" Class="pa-3">
+                <MudStack Spacing="2">
+                    <MudText Typo="Typo.subtitle2"><b>Автоматическое расписание</b></MudText>
+
+                    @if (_linkedSchedule is null)
+                    {
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Разовый бэкап (расписание не задано)
+                            </MudText>
+
+                            <MudTooltip Text="@sudoTooltip" Disabled="@(!sudoDisabled)">
+                                <span class="d-inline-block">
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.AddAlarm"
+                                               Disabled="sudoDisabled"
+                                               OnClick="OpenCreateScheduleDialogAsync">
+                                        Создать расписание
+                                    </MudButton>
+                                </span>
+                            </MudTooltip>
+                        </MudStack>
+                    }
+                    else
+                    {
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                                <MudChip T="string"
+                                         Size="Size.Small"
+                                         Variant="Variant.Filled"
+                                         Color="@UiText.FormatScheduleChipColor(_linkedSchedule)">
+                                    @UiText.FormatSchedulePeriodRu(_linkedSchedule)
+                                </MudChip>
+                                @if (_linkedSchedule.SkipIfUnchanged)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                        Пропуск без изменений
+                                    </MudChip>
+                                }
+                            </MudStack>
+
+                            <MudTooltip Text="@sudoTooltip" Disabled="@(!sudoDisabled)">
+                                <span class="d-inline-block">
+                                    <MudSwitch T="bool"
+                                               Value="@_linkedSchedule.Enabled"
+                                               ValueChanged="ToggleScheduleAsync"
+                                               Color="Color.Success"
+                                               Disabled="sudoDisabled"
+                                               Label="Включено" />
+                                </span>
+                            </MudTooltip>
+                        </MudStack>
+
+                        <MudStack Spacing="1">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Следующий запуск: <b>@UiText.DateTime(_linkedSchedule.NextRunAtUtc)</b>
+                                <span class="utools-mono ml-2">(@_linkedSchedule.ResolvedOnCalendar)</span>
+                            </MudText>
+
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Последний запуск:</MudText>
+                                <MudChip T="string"
+                                         Size="Size.Small"
+                                         Color="@UiText.BackupRunOutcomeColor(_linkedSchedule.LastOutcome)">
+                                    @UiText.BackupRunOutcomeName(_linkedSchedule.LastOutcome)
+                                </MudChip>
+                                @if (_linkedSchedule.LastRunAtUtc is not null)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        @UiText.DateTime(_linkedSchedule.LastRunAtUtc)
+                                    </MudText>
+                                }
+                            </MudStack>
+
+                            @if (!string.IsNullOrWhiteSpace(_linkedSchedule.LastMessage))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-break">
+                                    @_linkedSchedule.LastMessage
+                                </MudText>
+                            }
+                        </MudStack>
+
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                            <MudTooltip Text="@sudoTooltip" Disabled="@(!sudoDisabled)">
+                                <span class="d-inline-block">
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Default"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.Edit"
+                                               Disabled="sudoDisabled"
+                                               OnClick="OpenEditScheduleDialogAsync">
+                                        Изменить расписание
+                                    </MudButton>
+                                </span>
+                            </MudTooltip>
+
+                            <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
+                                <span class="d-inline-block">
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.PlayArrow"
+                                               Disabled="mutateDisabled"
+                                               OnClick="RunScheduleNowAsync">
+                                        Запустить сейчас
+                                    </MudButton>
+                                </span>
+                            </MudTooltip>
+
+                            <MudTooltip Text="@sudoTooltip" Disabled="@(!sudoDisabled)">
+                                <span class="d-inline-block">
+                                    <MudButton Variant="Variant.Text"
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.DeleteOutline"
+                                               Disabled="sudoDisabled"
+                                               OnClick="DeleteScheduleAsync">
+                                        Удалить расписание
+                                    </MudButton>
+                                </span>
+                            </MudTooltip>
+                        </MudStack>
+                    }
+                </MudStack>
+            </MudPaper>
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Ошибка операции" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudTooltip Text="@sudoTooltip" Disabled="@(!sudoDisabled)">
+            <span class="d-inline-block">
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           StartIcon="@Icons.Material.Filled.Delete"
+                           Disabled="sudoDisabled"
+                           OnClick="OpenDeleteBackupDialogAsync">
+                    Удалить копию…
+                </MudButton>
+            </span>
+        </MudTooltip>
+        <MudSpacer />
+        <MudButton OnClick="CloseDialog" Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy">
+            Закрыть
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private BackupScheduleDto? _linkedSchedule;
+    private bool _changed;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BackupItemDto Item { get; set; } = null!;
+
+    [Parameter]
+    public BackupScheduleDto? LinkedSchedule { get; set; }
+
+    [Parameter]
+    public BackupCapabilitiesDto? Capabilities { get; set; }
+
+    [Parameter]
+    public SystemDiskTargetInfoDto? SystemDisk { get; set; }
+
+    [Parameter]
+    public bool CanSudo { get; set; }
+
+    [Parameter]
+    public bool JobRunning { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _linkedSchedule = LinkedSchedule;
+        JobCoordinator.JobChanged += OnJobChanged;
+    }
+
+    private void OnJobChanged(BackupJobSnapshot snapshot) => _ = InvokeAsync(StateHasChanged);
+
+    private async Task OpenRestoreSystemSnapshotDialogAsync()
+    {
+        var parameters = new DialogParameters<RestoreSystemSnapshotDialog>
+        {
+            { x => x.Item, Item }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<RestoreSystemSnapshotDialog>(
+            "Восстановление ОС из снимка",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Запущено восстановление системного снимка.", Severity.Warning);
+            MudDialog.Close(DialogResult.Ok("job-started"));
+        }
+    }
+
+    private async Task OpenRestoreFolderDialogAsync()
+    {
+        var parameters = new DialogParameters<RestoreFolderBackupDialog>
+        {
+            { x => x.Item, Item }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<RestoreFolderBackupDialog>(
+            "Восстановить папку из копии",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add($"Запущено восстановление «{Item.Title}».", Severity.Info);
+            MudDialog.Close(DialogResult.Ok("job-started"));
+        }
+    }
+
+    private async Task TriggerDownloadAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            string ticket = DownloadTickets.IssueTicket(session, Item.BackupId);
+            await JS.InvokeVoidAsync("utoolsTriggerDownload", $"/api/backups/download/{ticket}");
+            Snackbar.Add($"Начато скачивание «{Item.Title}».", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Не удалось подготовить скачивание: {ex.Message}";
+        }
+    }
+
+    private async Task RepeatBackupAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+        _busy = true;
+        try
+        {
+            var req = new BackupJobRequest(
+                Kind: BackupJobKind.RepeatBackup,
+                Title: $"Повтор: {Item.Title}",
+                BackupId: Item.BackupId);
+
+            ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            Snackbar.Add($"Запущено повторное копирование «{Item.Title}».", Severity.Info);
+            MudDialog.Close(DialogResult.Ok("job-started"));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OverwriteBackupAsync()
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            {
+                x => x.ContentText,
+                "Перезаписать эту резервную копию текущим состоянием источника? Предыдущая точка восстановления будет заменена актуальным состоянием (для снимков и архивов замена выполняется атомарно)."
+            },
+            { x => x.ButtonText, "Перезаписать копию" },
+            { x => x.Color, Color.Warning }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference confirm = await DialogService.ShowAsync<ConfirmDialog>("Перезаписать резервную копию", parameters, options);
+        DialogResult? confirmResult = await confirm.Result;
+        if (confirmResult is not { Canceled: false })
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+        _busy = true;
+        try
+        {
+            var req = new BackupJobRequest(
+                Kind: BackupJobKind.OverwriteBackup,
+                Title: $"Перезапись: {Item.Title}",
+                BackupId: Item.BackupId);
+
+            ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            Snackbar.Add($"Запущена перезапись копии «{Item.Title}».", Severity.Warning);
+            MudDialog.Close(DialogResult.Ok("job-started"));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenCreateScheduleDialogAsync()
+    {
+        var parameters = new DialogParameters<EditBackupScheduleDialog>
+        {
+            { x => x.TemplateItem, Item },
+            { x => x.Capabilities, Capabilities },
+            { x => x.SystemDisk, SystemDisk }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<EditBackupScheduleDialog>(
+            $"Создать расписание для «{Item.Title}»",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false, Data: BackupScheduleDto created })
+        {
+            _linkedSchedule = created;
+            _changed = true;
+            Snackbar.Add("Расписание создано и привязано к копии.", Severity.Success);
+        }
+    }
+
+    private async Task OpenEditScheduleDialogAsync()
+    {
+        if (_linkedSchedule is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<EditBackupScheduleDialog>
+        {
+            { x => x.Existing, _linkedSchedule },
+            { x => x.Capabilities, Capabilities },
+            { x => x.SystemDisk, SystemDisk }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<EditBackupScheduleDialog>(
+            $"Изменить расписание «{_linkedSchedule.Title}»",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false, Data: BackupScheduleDto updated })
+        {
+            _linkedSchedule = updated;
+            _changed = true;
+            Snackbar.Add("Расписание обновлено.", Severity.Success);
+        }
+    }
+
+    private async Task ToggleScheduleAsync(bool enabled)
+    {
+        if (_linkedSchedule is null)
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+        _busy = true;
+        try
+        {
+            ModuleResult<BackupScheduleDto> res =
+                await BackupService.SetScheduleEnabledAsync(_linkedSchedule.ScheduleId, enabled, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Не удалось изменить состояние расписания.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            _linkedSchedule = res.Value;
+            _changed = true;
+            Snackbar.Add(
+                enabled
+                    ? $"Расписание «{_linkedSchedule!.Title}» включено."
+                    : $"Расписание «{_linkedSchedule!.Title}» выключено.",
+                Severity.Success);
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RunScheduleNowAsync()
+    {
+        if (_linkedSchedule is null)
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+        _busy = true;
+        try
+        {
+            var req = new BackupJobRequest(
+                Kind: BackupJobKind.RunScheduleNow,
+                Title: $"Запуск расписания: {_linkedSchedule.Title}",
+                ScheduleId: _linkedSchedule.ScheduleId);
+
+            ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Не удалось запустить расписание.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            Snackbar.Add($"Запущено выполнение расписания «{_linkedSchedule.Title}».", Severity.Info);
+            MudDialog.Close(DialogResult.Ok("job-started"));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteScheduleAsync()
+    {
+        if (_linkedSchedule is null)
+        {
+            return;
+        }
+
+        BackupScheduleDto target = _linkedSchedule;
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, $"Удалить расписание «{target.Title}» и его systemd-таймер? Ранее созданные резервные копии на диске останутся нетронутыми." },
+            { x => x.ButtonText, "Удалить расписание" },
+            { x => x.Color, Color.Error }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Удаление расписания", parameters, options);
+        DialogResult? confirmResult = await dialog.Result;
+        if (confirmResult is not { Canceled: false })
+        {
+            return;
+        }
+
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+        _busy = true;
+        try
+        {
+            ModuleResult res = await BackupService.DeleteScheduleAsync(target.ScheduleId, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Не удалось удалить расписание.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            _linkedSchedule = null;
+            _changed = true;
+            Snackbar.Add($"Расписание «{target.Title}» удалено.", Severity.Success);
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenDeleteBackupDialogAsync()
+    {
+        var parameters = new DialogParameters<DeleteBackupItemDialog>
+        {
+            { x => x.Item, Item },
+            { x => x.LinkedSchedule, _linkedSchedule }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<DeleteBackupItemDialog>(
+            "Удалить резервную копию",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            (bool deletedFiles, bool deletedSchedule) = result.Data is ValueTuple<bool, bool> tuple
+                ? tuple
+                : (result.Data is true, false);
+
+            string msg = (deletedFiles, deletedSchedule) switch
+            {
+                (true, true) => $"Копия «{Item.Title}», её файлы на диске и связанное расписание удалены.",
+                (true, false) => $"Копия «{Item.Title}» и её файлы на диске удалены.",
+                (false, true) => $"Запись «{Item.Title}» и связанное расписание удалены.",
+                (false, false) => $"Запись «{Item.Title}» удалена из каталога."
+            };
+            Snackbar.Add(msg, Severity.Success);
+            MudDialog.Close(DialogResult.Ok("deleted"));
+        }
+    }
+
+    private void CloseDialog()
+    {
+        if (_changed)
+        {
+            MudDialog.Close(DialogResult.Ok("changed"));
+        }
+        else
+        {
+            MudDialog.Cancel();
+        }
+    }
+
+    public void Dispose()
+    {
+        JobCoordinator.JobChanged -= OnJobChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

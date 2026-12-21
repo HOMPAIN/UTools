@@ -1,0 +1,7 @@
+* text=auto
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+packaging/deb/DEBIAN/* text eol=lf
+packaging/deb/etc/** text eol=lf
+packaging/deb/systemd/** text eol=lf

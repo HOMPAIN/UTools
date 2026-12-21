@@ -25,3 +25,9 @@ project.fragment.lock.json
 # Защита от случайного попадания секретов
 *.secret
 *password*.txt
+
+# Пакеты и выходные артефакты сборки
+dist/
+*.deb
+*.pem
+*.key

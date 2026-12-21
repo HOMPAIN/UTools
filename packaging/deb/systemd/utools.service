@@ -1,0 +1,25 @@
+[Unit]
+Description=UTools Linux Administration Web Interface
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=utools
+Group=utools
+WorkingDirectory=/usr/lib/utools
+Environment=HOME=/var/lib/utools
+Environment=DOTNET_CLI_HOME=/var/lib/utools
+Environment=DOTNET_EnableDiagnostics=0
+Environment=ASPNETCORE_CONTENTROOT=/usr/lib/utools
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://0.0.0.0:5080
+EnvironmentFile=-/etc/default/utools
+ExecStart=/usr/lib/utools/UTools.Web
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+SyslogIdentifier=utools
+
+[Install]
+WantedBy=multi-user.target

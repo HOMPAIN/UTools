@@ -1,0 +1,3 @@
+# UTools web service configuration
+ASPNETCORE_URLS=http://0.0.0.0:5080
+ASPNETCORE_ENVIRONMENT=Production

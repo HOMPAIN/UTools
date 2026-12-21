@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    configure)
+        if ! getent group utools >/dev/null 2>&1; then
+            groupadd --system utools
+        fi
+
+        if ! getent passwd utools >/dev/null 2>&1; then
+            useradd --system \
+                --gid utools \
+                --home-dir /var/lib/utools \
+                --no-create-home \
+                --shell /usr/sbin/nologin \
+                utools
+        fi
+
+        mkdir -p /var/lib/utools
+        chown utools:utools /var/lib/utools
+        chmod 0750 /var/lib/utools
+
+        if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload || true
+            systemctl enable utools.service >/dev/null 2>&1 || true
+            systemctl restart utools.service || true
+        fi
+        ;;
+esac
+
+exit 0

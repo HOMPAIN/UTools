@@ -197,11 +197,6 @@ else
                     </MudTooltip>
                 </MudStack>
 
-                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                    Образы <span class="utools-mono">.img</span> предназначены для скачивания на ПК и записи на другую SD-карту или диск внешними утилитами.
-                    Прямая перезапись подключённых блочных устройств в UTools отключена для безопасности.
-                </MudAlert>
-
                 @if (orphanSystemSchedules.Count > 0)
                 {
                     <MudPaper Outlined="true" Class="pa-3">
@@ -241,10 +236,6 @@ else
                     </MudPaper>
                 }
 
-                <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, повтор, перезапись, расписание и удаление).
-                </MudText>
-
                 <MudTable T="BackupItemDto"
                           Items="systemItems"
                           Dense="true"
@@ -271,10 +262,6 @@ else
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
                                 @UiText.BackupArtifactLeafName(context.ArtifactPath)
                             </MudText>
-                            @if (!string.IsNullOrWhiteSpace(context.Notes))
-                            {
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Notes</MudText>
-                            }
                         </MudTd>
                         <MudTd DataLabel="Тип">
                             <MudChip T="string"
@@ -316,6 +303,15 @@ else
                         </MudText>
                     </NoRecordsContent>
                 </MudTable>
+
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                    Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, редактирование, перезапись, расписание и удаление).
+                </MudAlert>
+
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                    Образы <span class="utools-mono">.img</span> предназначены для скачивания на ПК и записи на другую SD-карту или диск внешними утилитами.
+                    Прямая перезапись подключённых блочных устройств в UTools отключена для безопасности.
+                </MudAlert>
             </MudStack>
         </MudTabPanel>
 
@@ -386,10 +382,6 @@ else
                         </MudStack>
                     </MudPaper>
                 }
-
-                <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, повтор, перезапись, расписание и удаление).
-                </MudText>
 
                 <MudTable T="BackupItemDto"
                           Items="folderItems"
@@ -479,6 +471,10 @@ else
                         </MudText>
                     </NoRecordsContent>
                 </MudTable>
+
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                    Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, редактирование, перезапись, расписание и удаление).
+                </MudAlert>
             </MudStack>
         </MudTabPanel>
     </MudTabs>

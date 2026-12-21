@@ -1568,23 +1568,35 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
         BackupItemDto updatedItem;
         string sidecarPath;
         string targetDir = item.TargetDirectory.TrimEnd('/');
+        string? oldArtifactToCleanup = null;
+        string? oldSidecarToCleanup = null;
 
         switch (item.Kind)
         {
             case BackupKind.FolderRsync:
             case BackupKind.SystemSnapshot:
             {
+                string leafDir = Path.GetFileName(item.ArtifactPath.TrimEnd('/'));
+                if (string.IsNullOrWhiteSpace(leafDir))
+                {
+                    leafDir = item.BackupId;
+                }
+
+                string desiredArtifactPath = BackupValidators.IsSameOrNestedPath(item.ArtifactPath, item.TargetDirectory)
+                    ? item.ArtifactPath
+                    : $"{targetDir}/{leafDir}";
+
                 FileWriteResult ensureArtifact = await _fileAccessor
-                    .EnsureDirectoryAsync(item.ArtifactPath, "0755", null, null, session, CommandPrivilegeMode.RequireSudo, ct)
+                    .EnsureDirectoryAsync(desiredArtifactPath, "0755", null, null, session, CommandPrivilegeMode.RequireSudo, ct)
                     .ConfigureAwait(false);
                 if (!ensureArtifact.Success)
                 {
-                    CompleteJobFailed(job, ensureArtifact.ErrorMessage ?? $"Не удалось подготовить каталог '{item.ArtifactPath}'.");
+                    CompleteJobFailed(job, ensureArtifact.ErrorMessage ?? $"Не удалось подготовить каталог '{desiredArtifactPath}'.");
                     return;
                 }
 
                 string sourceSlash = item.SourcePath == "/" ? "/" : item.SourcePath.TrimEnd('/') + "/";
-                string destSlash = item.ArtifactPath.TrimEnd('/') + "/";
+                string destSlash = desiredArtifactPath.TrimEnd('/') + "/";
                 IReadOnlyList<string> baseExcludes = item.Kind == BackupKind.SystemSnapshot
                     ? plan.SystemExcludes
                     : (item.ExcludePatterns ?? Array.Empty<string>());
@@ -1593,7 +1605,7 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
                     .Distinct(StringComparer.Ordinal)
                     .ToArray();
 
-                AppendSystemLog(job, $"Перезапись снимка '{item.ArtifactPath}' из '{sourceSlash}'...");
+                AppendSystemLog(job, $"Перезапись снимка '{desiredArtifactPath}' из '{sourceSlash}'...");
                 UpdateProgress(job, 15, "Синхронизация файлов (rsync)...", canCancel: true);
 
                 CommandResult res = await RunRsyncWithNoAclFallbackAsync(
@@ -1619,10 +1631,16 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
                     return;
                 }
 
-                long sizeBytes = await MeasurePathSizeBytesAsync(item.ArtifactPath, isDirectory: true, session, ct).ConfigureAwait(false);
-                sidecarPath = $"{item.ArtifactPath.TrimEnd('/')}/.utools-backup.json";
+                long sizeBytes = await MeasurePathSizeBytesAsync(desiredArtifactPath, isDirectory: true, session, ct).ConfigureAwait(false);
+                sidecarPath = $"{desiredArtifactPath.TrimEnd('/')}/.utools-backup.json";
+                if (!string.Equals(desiredArtifactPath, item.ArtifactPath, StringComparison.Ordinal))
+                {
+                    oldArtifactToCleanup = item.ArtifactPath;
+                }
+
                 updatedItem = item with
                 {
+                    ArtifactPath = desiredArtifactPath,
                     CreatedAtUtc = DateTimeOffset.UtcNow,
                     SizeBytes = sizeBytes,
                     UsedHardlinkBase = null
@@ -1633,6 +1651,12 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
             case BackupKind.FolderArchive:
             {
                 string ext = ResolveTarExtension(item.Compression);
+                bool keepExistingPath =
+                    BackupValidators.IsSameOrNestedPath(item.ArtifactPath, item.TargetDirectory) &&
+                    item.ArtifactPath.EndsWith(ext, StringComparison.OrdinalIgnoreCase);
+                string desiredArtifactPath = keepExistingPath ? item.ArtifactPath : $"{targetDir}/{item.BackupId}{ext}";
+                string desiredDownloadName = keepExistingPath ? item.DownloadFileName : $"{item.BackupId}{ext}";
+
                 string workFile = $"{targetDir}/.tmp-overwrite-{item.BackupId}{ext}";
                 IReadOnlyList<string> excludes = item.ExcludePatterns ?? Array.Empty<string>();
 
@@ -1640,7 +1664,7 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
                     job: job,
                     sourcePath: item.SourcePath,
                     workFile: workFile,
-                    finalDisplayPath: item.ArtifactPath,
+                    finalDisplayPath: desiredArtifactPath,
                     compression: item.Compression,
                     excludes: excludes,
                     session: session,
@@ -1650,15 +1674,23 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
                     return;
                 }
 
-                if (!await MoveTempArtifactAsync(job, workFile, item.ArtifactPath, "Не удалось переместить архив в целевой каталог.", session, ct).ConfigureAwait(false))
+                if (!await MoveTempArtifactAsync(job, workFile, desiredArtifactPath, "Не удалось переместить архив в целевой каталог.", session, ct).ConfigureAwait(false))
                 {
                     return;
                 }
 
-                long sizeBytes = await MeasurePathSizeBytesAsync(item.ArtifactPath, isDirectory: false, session, ct).ConfigureAwait(false);
-                sidecarPath = $"{item.ArtifactPath}.utools.json";
+                long sizeBytes = await MeasurePathSizeBytesAsync(desiredArtifactPath, isDirectory: false, session, ct).ConfigureAwait(false);
+                sidecarPath = $"{desiredArtifactPath}.utools.json";
+                if (!string.Equals(desiredArtifactPath, item.ArtifactPath, StringComparison.Ordinal))
+                {
+                    oldArtifactToCleanup = item.ArtifactPath;
+                    oldSidecarToCleanup = $"{item.ArtifactPath}.utools.json";
+                }
+
                 updatedItem = item with
                 {
+                    ArtifactPath = desiredArtifactPath,
+                    DownloadFileName = desiredDownloadName,
                     CreatedAtUtc = DateTimeOffset.UtcNow,
                     SizeBytes = sizeBytes
                 };
@@ -1679,6 +1711,12 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
 
                 string? sfdiskNotes = await CaptureSfdiskNotesAsync(diskDevice, session, ct).ConfigureAwait(false);
                 string ext = ResolveDiskImageExtension(item.Compression);
+                bool keepExistingPath =
+                    BackupValidators.IsSameOrNestedPath(item.ArtifactPath, item.TargetDirectory) &&
+                    item.ArtifactPath.EndsWith(ext, StringComparison.OrdinalIgnoreCase);
+                string desiredArtifactPath = keepExistingPath ? item.ArtifactPath : $"{targetDir}/{item.BackupId}{ext}";
+                string desiredDownloadName = keepExistingPath ? item.DownloadFileName : $"{item.BackupId}{ext}";
+
                 string workFile = $"{targetDir}/.tmp-overwrite-{item.BackupId}{ext}";
                 string ddRcFile = $"{targetDir}/.tmp-overwrite-{item.BackupId}.ddrc";
 
@@ -1688,7 +1726,7 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
                     diskSizeBytes: plan.ResolvedDiskSizeBytes,
                     workFile: workFile,
                     ddRcFile: ddRcFile,
-                    finalDisplayPath: item.ArtifactPath,
+                    finalDisplayPath: desiredArtifactPath,
                     compression: item.Compression,
                     session: session,
                     ct: ct).ConfigureAwait(false);
@@ -1697,15 +1735,23 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
                     return;
                 }
 
-                if (!await MoveTempArtifactAsync(job, workFile, item.ArtifactPath, "Не удалось переместить образ диска в целевой файл.", session, ct).ConfigureAwait(false))
+                if (!await MoveTempArtifactAsync(job, workFile, desiredArtifactPath, "Не удалось переместить образ диска в целевой файл.", session, ct).ConfigureAwait(false))
                 {
                     return;
                 }
 
-                long sizeBytes = await MeasurePathSizeBytesAsync(item.ArtifactPath, isDirectory: false, session, ct).ConfigureAwait(false);
-                sidecarPath = $"{item.ArtifactPath}.utools.json";
+                long sizeBytes = await MeasurePathSizeBytesAsync(desiredArtifactPath, isDirectory: false, session, ct).ConfigureAwait(false);
+                sidecarPath = $"{desiredArtifactPath}.utools.json";
+                if (!string.Equals(desiredArtifactPath, item.ArtifactPath, StringComparison.Ordinal))
+                {
+                    oldArtifactToCleanup = item.ArtifactPath;
+                    oldSidecarToCleanup = $"{item.ArtifactPath}.utools.json";
+                }
+
                 updatedItem = item with
                 {
+                    ArtifactPath = desiredArtifactPath,
+                    DownloadFileName = desiredDownloadName,
                     CreatedAtUtc = DateTimeOffset.UtcNow,
                     SizeBytes = sizeBytes,
                     Notes = sfdiskNotes ?? item.Notes
@@ -1723,6 +1769,37 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
         {
             CompleteJobFailed(job, writeMetaRes.ErrorMessage!);
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(oldArtifactToCleanup) &&
+            !BackupValidators.IsProtectedDeletePath(oldArtifactToCleanup) &&
+            !BackupValidators.IsVirtualSystemPath(oldArtifactToCleanup))
+        {
+            try
+            {
+                await _commandRunner.ExecuteAsync(
+                    new CommandRequest
+                    {
+                        Executable = "rm",
+                        Arguments = ["-rf", "--", oldArtifactToCleanup],
+                        PrivilegeMode = CommandPrivilegeMode.RequireSudo,
+                        ForceEnglishLocale = true,
+                        Timeout = TimeSpan.FromMinutes(10)
+                    },
+                    session,
+                    CancellationToken.None).ConfigureAwait(false);
+
+                if (!string.IsNullOrWhiteSpace(oldSidecarToCleanup))
+                {
+                    await _fileAccessor
+                        .DeleteFileAsync(oldSidecarToCleanup, session, CommandPrivilegeMode.RequireSudo, CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup of the previous artifact path after metadata was updated.
+            }
         }
 
         lock (_sync)
@@ -2717,13 +2794,26 @@ public sealed partial class BackupJobCoordinator : IBackupJobCoordinator
 
     private static string? ResolveTarCompressionFlag(BackupCompressionKind compression, string artifactPath)
     {
+        if (artifactPath.EndsWith(".zst", StringComparison.OrdinalIgnoreCase))
+        {
+            return "--zstd";
+        }
+
+        if (artifactPath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ||
+            artifactPath.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase))
+        {
+            return "-z";
+        }
+
+        if (artifactPath.EndsWith(".tar", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
         return compression switch
         {
             BackupCompressionKind.Zstd => "--zstd",
             BackupCompressionKind.Gzip => "-z",
-            BackupCompressionKind.None when artifactPath.EndsWith(".zst", StringComparison.OrdinalIgnoreCase) => "--zstd",
-            BackupCompressionKind.None when artifactPath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ||
-                                              artifactPath.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase) => "-z",
             _ => null
         };
     }

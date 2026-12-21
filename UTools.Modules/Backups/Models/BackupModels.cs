@@ -149,6 +149,26 @@ public sealed record BackupScheduleUpsertRequest(
     string? LinkBackupId = null);
 
 /// <summary>
+/// Request payload to update editable metadata/settings of an existing cataloged backup item.
+/// </summary>
+public sealed record BackupItemUpdateRequest(
+    string BackupId,
+    string Title,
+    string? SourcePath = null,
+    string? TargetDirectory = null,
+    BackupCompressionKind? Compression = null,
+    IReadOnlyList<string>? ExcludePatterns = null,
+    bool? SkipIfUnchanged = null,
+    string? LinkedScheduleId = null);
+
+/// <summary>
+/// Result of updating a backup item, including the synchronized schedule when one is linked.
+/// </summary>
+public sealed record BackupItemUpdateResultDto(
+    BackupItemDto Item,
+    BackupScheduleDto? UpdatedSchedule);
+
+/// <summary>
 /// Request payload to start a background backup, restore, or scheduled run job.
 /// </summary>
 public sealed record BackupJobRequest(

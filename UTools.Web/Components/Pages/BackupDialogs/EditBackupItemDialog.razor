@@ -1,0 +1,298 @@
+@implements IDisposable
+@inject IBackupManagementService BackupService
+@inject WebSessionState SessionState
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            @{
+                bool isSystemDiskImage = Item.Kind == BackupKind.SystemDiskImage;
+                bool isSystemSnapshot = Item.Kind == BackupKind.SystemSnapshot;
+                bool isFolder = Item.Kind is BackupKind.FolderRsync or BackupKind.FolderArchive;
+                string? effectiveDisk = Item.SourceDiskDevice ?? SystemDisk?.PhysicalDiskPath;
+            }
+
+            <MudPaper Outlined="true" Class="pa-2">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                    <MudIcon Icon="@UiText.BackupKindIcon(Item.Kind)" Size="Size.Small" Color="@UiText.BackupKindColor(Item.Kind)" />
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Тип: <b>@UiText.BackupKindName(Item.Kind)</b>
+                        @if (isSystemDiskImage && !string.IsNullOrWhiteSpace(effectiveDisk))
+                        {
+                            <span> • Диск: <b class="utools-mono">@effectiveDisk</b></span>
+                        }
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+
+            <MudTextField T="string"
+                          @bind-Value="_title"
+                          Label="Название копии"
+                          Required="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy" />
+
+            @if (isFolder)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_sourcePath"
+                              Label="Исходная папка"
+                              Placeholder="/home/user/data"
+                              Required="true"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+            }
+
+            <MudTextField T="string"
+                          @bind-Value="_targetDirectory"
+                          Label="Целевая папка хранилища"
+                          Placeholder="/mnt/backup-hdd/backups"
+                          Required="true"
+                          HelperText="При изменении папки новые файлы будут сохраняться туда после перезаписи или запуска по расписанию."
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Disabled="_busy"
+                          Class="utools-mono" />
+
+            @if (isSystemDiskImage)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
+                    <b>Важно:</b> целевая папка для файла <span class="utools-mono">.img</span> обязательно должна находиться на
+                    <b>другом физическом диске</b>, отличном от системного диска
+                    <span class="utools-mono">@(effectiveDisk ?? "/")</span>.
+                </MudAlert>
+
+                <MudSelect T="BackupCompressionKind"
+                           @bind-Value="_compression"
+                           Label="Сжатие образа диска"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Disabled="_busy">
+                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Zstd" Disabled="@(Capabilities is { HasZstd: false })">
+                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd) (.img.zst)@(Capabilities is { HasZstd: false } ? " (не установлено)" : "")
+                    </MudSelectItem>
+                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Gzip" Disabled="@(Capabilities is { HasGzip: false })">
+                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip) (.img.gz)@(Capabilities is { HasGzip: false } ? " (не установлено)" : "")
+                    </MudSelectItem>
+                </MudSelect>
+            }
+            else if (Item.Kind == BackupKind.FolderArchive)
+            {
+                <MudSelect T="BackupCompressionKind"
+                           @bind-Value="_compression"
+                           Label="Сжатие архива"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Disabled="_busy">
+                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Zstd" Disabled="@(Capabilities is { HasZstd: false })">
+                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd)@(Capabilities is { HasZstd: false } ? " (не установлено)" : "")
+                    </MudSelectItem>
+                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Gzip" Disabled="@(Capabilities is { HasGzip: false })">
+                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip)@(Capabilities is { HasGzip: false } ? " (не установлено)" : "")
+                    </MudSelectItem>
+                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.None">
+                        @UiText.BackupCompressionName(BackupCompressionKind.None)
+                    </MudSelectItem>
+                </MudSelect>
+            }
+
+            @if (!isSystemDiskImage)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_excludeText"
+                              Label="Исключения (по одному шаблону на строку, необязательно)"
+                              Placeholder="*.tmp&#10;node_modules/&#10;.cache/"
+                              Lines="3"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="_busy"
+                              Class="utools-mono" />
+
+                @if (LinkedSchedule is not null)
+                {
+                    <MudCheckBox T="bool"
+                                 @bind-Value="_skipIfUnchanged"
+                                 Color="Color.Primary"
+                                 Disabled="_busy"
+                                 Label="Пропускать и не будить целевой диск, если исходные файлы не изменились" />
+                }
+            }
+
+            @if (LinkedSchedule is not null)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                    Связанное расписание будет обновлено автоматически с новыми параметрами копии.
+                </MudAlert>
+            }
+
+            @if (_error is not null)
+            {
+                <ErrorAlert Title="Не удалось сохранить изменения копии" Code="_errorCode" Message="@_error" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="SubmitAsync"
+                   Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   Disabled="_busy">
+            @if (_busy)
+            {
+                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                <span>Сохранение…</span>
+            }
+            else
+            {
+                <span>Сохранить</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private string _title = string.Empty;
+    private string _sourcePath = string.Empty;
+    private string _targetDirectory = string.Empty;
+    private BackupCompressionKind _compression = BackupCompressionKind.Zstd;
+    private string? _excludeText;
+    private bool _skipIfUnchanged = true;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public BackupItemDto Item { get; set; } = null!;
+
+    [Parameter]
+    public BackupScheduleDto? LinkedSchedule { get; set; }
+
+    [Parameter]
+    public BackupCapabilitiesDto? Capabilities { get; set; }
+
+    [Parameter]
+    public SystemDiskTargetInfoDto? SystemDisk { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _title = Item.Title;
+        _sourcePath = Item.SourcePath;
+        _targetDirectory = Item.TargetDirectory;
+        _compression = Item.Compression;
+        _excludeText = Item.ExcludePatterns.Count > 0
+            ? string.Join(Environment.NewLine, Item.ExcludePatterns)
+            : null;
+        _skipIfUnchanged = LinkedSchedule?.SkipIfUnchanged ?? true;
+
+        if (Item.Kind == BackupKind.SystemDiskImage && _compression == BackupCompressionKind.None)
+        {
+            _compression = Capabilities is { HasZstd: false, HasGzip: true }
+                ? BackupCompressionKind.Gzip
+                : BackupCompressionKind.Zstd;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        UserExecutionSession? session = SessionState.Session;
+        if (session is null)
+        {
+            _error = "Сессия пользователя не активна.";
+            return;
+        }
+
+        _error = null;
+        _errorCode = null;
+
+        if (string.IsNullOrWhiteSpace(_title))
+        {
+            _error = "Укажите название копии.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        bool isFolder = Item.Kind is BackupKind.FolderRsync or BackupKind.FolderArchive;
+        if (isFolder && string.IsNullOrWhiteSpace(_sourcePath))
+        {
+            _error = "Укажите исходную папку.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_targetDirectory))
+        {
+            _error = "Укажите целевую папку хранилища.";
+            _errorCode = ModuleErrorCode.ValidationError;
+            return;
+        }
+
+        string[]? excludes = Item.Kind == BackupKind.SystemDiskImage
+            ? null
+            : string.IsNullOrWhiteSpace(_excludeText)
+                ? []
+                : _excludeText
+                    .Replace("\r\n", "\n", StringComparison.Ordinal)
+                    .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim())
+                    .Where(x => x.Length > 0)
+                    .ToArray();
+
+        BackupCompressionKind? compression = Item.Kind is BackupKind.FolderArchive or BackupKind.SystemDiskImage
+            ? _compression
+            : null;
+
+        _busy = true;
+        try
+        {
+            var req = new BackupItemUpdateRequest(
+                BackupId: Item.BackupId,
+                Title: _title.Trim(),
+                SourcePath: isFolder ? _sourcePath.Trim() : null,
+                TargetDirectory: _targetDirectory.Trim(),
+                Compression: compression,
+                ExcludePatterns: excludes,
+                SkipIfUnchanged: Item.Kind != BackupKind.SystemDiskImage && LinkedSchedule is not null
+                    ? _skipIfUnchanged
+                    : null,
+                LinkedScheduleId: LinkedSchedule?.ScheduleId);
+
+            ModuleResult<BackupItemUpdateResultDto> res =
+                await BackupService.UpdateBackupItemAsync(req, session, _disposeCts.Token);
+            if (!res.Succeeded)
+            {
+                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _errorCode = res.ErrorCode;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(res.Value));
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

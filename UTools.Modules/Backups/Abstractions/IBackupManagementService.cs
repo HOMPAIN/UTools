@@ -29,6 +29,11 @@ public interface IBackupManagementService
         UserExecutionSession session,
         CancellationToken ct = default);
 
+    Task<ModuleResult<BackupItemUpdateResultDto>> UpdateBackupItemAsync(
+        BackupItemUpdateRequest request,
+        UserExecutionSession session,
+        CancellationToken ct = default);
+
     Task<ModuleResult<BackupScheduleDto>> UpsertScheduleAsync(
         BackupScheduleUpsertRequest request,
         UserExecutionSession session,

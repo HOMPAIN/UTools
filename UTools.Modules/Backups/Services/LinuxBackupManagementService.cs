@@ -401,9 +401,19 @@ public sealed class LinuxBackupManagementService : IBackupManagementService
                     $"Путь '{normArtifact}' защищён от удаления.");
             }
 
-            if (!BackupValidators.NormalizeAndValidateAbsolutePath(item.TargetDirectory, "TargetDirectory", out string normTarget, out _) ||
-                normArtifact == normTarget ||
-                !BackupValidators.IsSameOrNestedPath(normArtifact, normTarget))
+            bool normTargetValid = BackupValidators.NormalizeAndValidateAbsolutePath(item.TargetDirectory, "TargetDirectory", out string normTarget, out _);
+            bool withinTarget = normTargetValid &&
+                                normArtifact != normTarget &&
+                                BackupValidators.IsSameOrNestedPath(normArtifact, normTarget);
+
+            string artifactParent = Path.GetDirectoryName(normArtifact)?.Replace('\\', '/') ?? string.Empty;
+            string artifactLeaf = Path.GetFileName(normArtifact);
+            bool matchesMovedBackupArtifact =
+                !string.IsNullOrEmpty(artifactParent) &&
+                artifactParent != "/" &&
+                artifactLeaf.StartsWith(item.BackupId, StringComparison.Ordinal);
+
+            if (!withinTarget && !matchesMovedBackupArtifact)
             {
                 return ModuleResult.Fail(
                     ModuleErrorCode.ProtectedResource,
@@ -440,6 +450,289 @@ public sealed class LinuxBackupManagementService : IBackupManagementService
         return delCatalog.Success
             ? ModuleResult.Ok()
             : ModuleResult.FromFileWriteResult(delCatalog, $"Не удалось удалить запись каталога '{normId}'.");
+    }
+
+    public async Task<ModuleResult<BackupItemUpdateResultDto>> UpdateBackupItemAsync(
+        BackupItemUpdateRequest request,
+        UserExecutionSession session,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(session);
+
+        if (!BackupValidators.CanAttemptSudoForMutation(session))
+        {
+            return ModuleResult<BackupItemUpdateResultDto>.Fail(
+                ModuleErrorCode.PermissionDenied,
+                $"У пользователя '{session.Username}' отсутствуют права sudo для редактирования резервной копии.");
+        }
+
+        if (!BackupValidators.ValidateId(request.BackupId, "BackupId", out string normId, out string? idErr))
+        {
+            return ModuleResult<BackupItemUpdateResultDto>.Fail(ModuleErrorCode.ValidationError, idErr!);
+        }
+
+        ModuleResult<BackupItemDto> existingRes =
+            await ReadCatalogItemAsync(normId, session, CommandPrivilegeMode.RequireSudo, ct).ConfigureAwait(false);
+        if (!existingRes.Succeeded || existingRes.Value is null)
+        {
+            return ModuleResult<BackupItemUpdateResultDto>.Fail(
+                existingRes.ErrorCode,
+                existingRes.ErrorMessage ?? $"Резервная копия '{normId}' не найдена.");
+        }
+
+        BackupItemDto existing = existingRes.Value;
+        string rawTarget = request.TargetDirectory ?? existing.TargetDirectory;
+        if (!BackupValidators.NormalizeAndValidateAbsolutePath(rawTarget, "Целевой каталог", out string normTarget, out string? dstErr))
+        {
+            return ModuleResult<BackupItemUpdateResultDto>.Fail(ModuleErrorCode.ValidationError, dstErr!);
+        }
+
+        if (normTarget == "/" || BackupValidators.IsVirtualSystemPath(normTarget) || BackupValidators.IsProtectedDeletePath(normTarget))
+        {
+            return ModuleResult<BackupItemUpdateResultDto>.Fail(
+                ModuleErrorCode.ValidationError,
+                $"Каталог '{normTarget}' не может использоваться как место хранения резервных копий.");
+        }
+
+        string title = BackupValidators.ValidateTitle(request.Title, existing.Title);
+        string normSource;
+        string? resolvedDisk;
+        BackupCompressionKind effectiveCompression;
+        IReadOnlyList<string> cleanExcludes;
+
+        switch (existing.Kind)
+        {
+            case BackupKind.SystemDiskImage:
+            {
+                normSource = "/";
+                string? rawDisk = string.IsNullOrWhiteSpace(existing.SourceDiskDevice)
+                    ? (await GetSystemDiskTargetInfoAsync(session, ct).ConfigureAwait(false))?.PhysicalDiskPath
+                    : existing.SourceDiskDevice;
+
+                if (!string.IsNullOrWhiteSpace(rawDisk))
+                {
+                    if (!BackupValidators.ValidateDevicePath(rawDisk, out string validatedDisk, out string? devErr))
+                    {
+                        return ModuleResult<BackupItemUpdateResultDto>.Fail(ModuleErrorCode.ValidationError, devErr!);
+                    }
+
+                    ModuleResult sameDiskRes = await BackupSystemTools
+                        .EnsureTargetIsNotOnSourceDiskAsync(_commandRunner, normTarget, validatedDisk, session, ct)
+                        .ConfigureAwait(false);
+                    if (!sameDiskRes.Succeeded)
+                    {
+                        return ModuleResult<BackupItemUpdateResultDto>.FromFailure(sameDiskRes);
+                    }
+
+                    resolvedDisk = validatedDisk;
+                }
+                else
+                {
+                    resolvedDisk = null;
+                }
+
+                effectiveCompression = request.Compression ?? existing.Compression;
+                if (effectiveCompression == BackupCompressionKind.None)
+                {
+                    return ModuleResult<BackupItemUpdateResultDto>.Fail(
+                        ModuleErrorCode.ValidationError,
+                        "Для образа системного диска требуется сжатие Zstd или Gzip.");
+                }
+
+                cleanExcludes = Array.Empty<string>();
+                break;
+            }
+
+            case BackupKind.SystemSnapshot:
+            {
+                normSource = "/";
+                resolvedDisk = null;
+                effectiveCompression = BackupCompressionKind.None;
+
+                if (request.ExcludePatterns is not null)
+                {
+                    if (!BackupValidators.ValidateExcludePatterns(request.ExcludePatterns, out cleanExcludes, out string? exclErr))
+                    {
+                        return ModuleResult<BackupItemUpdateResultDto>.Fail(ModuleErrorCode.ValidationError, exclErr!);
+                    }
+                }
+                else
+                {
+                    cleanExcludes = existing.ExcludePatterns;
+                }
+
+                break;
+            }
+
+            case BackupKind.FolderRsync:
+            case BackupKind.FolderArchive:
+            {
+                string rawSource = request.SourcePath ?? existing.SourcePath;
+                if (!BackupValidators.NormalizeAndValidateAbsolutePath(rawSource, "Исходный каталог", out normSource, out string? srcErr))
+                {
+                    return ModuleResult<BackupItemUpdateResultDto>.Fail(ModuleErrorCode.ValidationError, srcErr!);
+                }
+
+                if (BackupValidators.IsVirtualSystemPath(normSource))
+                {
+                    return ModuleResult<BackupItemUpdateResultDto>.Fail(
+                        ModuleErrorCode.ValidationError,
+                        $"Виртуальная файловая система '{normSource}' не может быть источником резервной копии.");
+                }
+
+                if (normSource != "/" && BackupValidators.IsSameOrNestedPath(normTarget, normSource))
+                {
+                    return ModuleResult<BackupItemUpdateResultDto>.Fail(
+                        ModuleErrorCode.ValidationError,
+                        "Целевой каталог не может совпадать с исходным или находиться внутри него.");
+                }
+
+                resolvedDisk = null;
+                effectiveCompression = existing.Kind == BackupKind.FolderArchive
+                    ? (request.Compression ?? existing.Compression)
+                    : BackupCompressionKind.None;
+
+                if (request.ExcludePatterns is not null)
+                {
+                    if (!BackupValidators.ValidateExcludePatterns(request.ExcludePatterns, out cleanExcludes, out string? exclErr))
+                    {
+                        return ModuleResult<BackupItemUpdateResultDto>.Fail(ModuleErrorCode.ValidationError, exclErr!);
+                    }
+                }
+                else
+                {
+                    cleanExcludes = existing.ExcludePatterns;
+                }
+
+                break;
+            }
+
+            default:
+                return ModuleResult<BackupItemUpdateResultDto>.Fail(
+                    ModuleErrorCode.ValidationError,
+                    $"Неподдерживаемый тип резервной копии '{existing.Kind}'.");
+        }
+
+        BackupItemDto updatedItem = existing with
+        {
+            Title = title,
+            SourcePath = normSource,
+            SourceDiskDevice = resolvedDisk,
+            TargetDirectory = normTarget,
+            Compression = effectiveCompression,
+            ExcludePatterns = cleanExcludes
+        };
+
+        ModuleResult dirsRes = await EnsureStorageDirectoriesAsync(session, ct).ConfigureAwait(false);
+        if (!dirsRes.Succeeded)
+        {
+            return ModuleResult<BackupItemUpdateResultDto>.FromFailure(dirsRes);
+        }
+
+        string serializedItem = JsonSerializer.Serialize(updatedItem, BackupJson.Options);
+        FileWriteResult writeCatalogRes = await _fileAccessor.WriteTextFileAtomicAsync(
+            new AtomicFileWriteRequest(
+                TargetPath: StoragePaths.GetItemJsonPath(updatedItem.BackupId),
+                Content: serializedItem,
+                OctalPermissions: "0644",
+                PrivilegeMode: CommandPrivilegeMode.RequireSudo),
+            session,
+            ct).ConfigureAwait(false);
+
+        if (!writeCatalogRes.Success)
+        {
+            return ModuleResult<BackupItemUpdateResultDto>.FromFileWriteResult(
+                writeCatalogRes,
+                $"Не удалось сохранить изменения копии '{updatedItem.BackupId}'.");
+        }
+
+        // Best-effort sidecar update if the artifact is currently accessible on disk.
+        try
+        {
+            LinuxPathMetadata artifactMeta = await _fileAccessor
+                .GetPathMetadataAsync(existing.ArtifactPath, session, CommandPrivilegeMode.RequireSudo, ct)
+                .ConfigureAwait(false);
+            if (artifactMeta.Exists)
+            {
+                string sidecarPath = existing.Kind is BackupKind.FolderRsync or BackupKind.SystemSnapshot
+                    ? $"{existing.ArtifactPath.TrimEnd('/')}/.utools-backup.json"
+                    : $"{existing.ArtifactPath}.utools.json";
+
+                await _fileAccessor.WriteTextFileAtomicAsync(
+                    new AtomicFileWriteRequest(
+                        TargetPath: sidecarPath,
+                        Content: serializedItem,
+                        OctalPermissions: "0644",
+                        PrivilegeMode: CommandPrivilegeMode.RequireSudo),
+                    session,
+                    ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Ignore sidecar write failures (e.g. external backup drive currently disconnected).
+        }
+
+        BackupScheduleDto? updatedSchedule = null;
+        string? candidateSchedId = !string.IsNullOrWhiteSpace(request.LinkedScheduleId)
+            ? request.LinkedScheduleId.Trim()
+            : existing.ScheduleId;
+
+        if (!string.IsNullOrWhiteSpace(candidateSchedId) &&
+            BackupValidators.ValidateScheduleId(candidateSchedId, "LinkedScheduleId", out string normSchedId, out _))
+        {
+            BackupScheduleDto? existingSched = null;
+            try
+            {
+                string? schedJson = await _fileAccessor
+                    .ReadTextFileAsync(StoragePaths.GetScheduleJsonPath(normSchedId), session, CommandPrivilegeMode.RequireSudo, ct)
+                    .ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(schedJson))
+                {
+                    existingSched = JsonSerializer.Deserialize<BackupScheduleDto>(schedJson, BackupJson.Options);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Treat unreadable schedule as missing.
+            }
+
+            if (existingSched is not null)
+            {
+                var schedReq = new BackupScheduleUpsertRequest(
+                    ScheduleId: existingSched.ScheduleId,
+                    Title: updatedItem.Title,
+                    Enabled: existingSched.Enabled,
+                    Kind: updatedItem.Kind,
+                    SourcePath: updatedItem.SourcePath,
+                    TargetDirectory: updatedItem.TargetDirectory,
+                    Compression: updatedItem.Compression,
+                    ExcludePatterns: updatedItem.ExcludePatterns,
+                    SkipIfUnchanged: updatedItem.Kind != BackupKind.SystemDiskImage &&
+                                     (request.SkipIfUnchanged ?? existingSched.SkipIfUnchanged),
+                    Frequency: existingSched.Frequency,
+                    TimeOfDay: existingSched.TimeOfDay,
+                    DaysOfWeek: existingSched.DaysOfWeek,
+                    DayOfMonth: existingSched.DayOfMonth,
+                    CustomCalendarSpec: existingSched.CustomCalendarSpec,
+                    SourceDiskDevice: updatedItem.SourceDiskDevice,
+                    LinkBackupId: null);
+
+                ModuleResult<BackupScheduleDto> schedRes =
+                    await UpsertScheduleAsync(schedReq, session, ct).ConfigureAwait(false);
+                if (!schedRes.Succeeded)
+                {
+                    return ModuleResult<BackupItemUpdateResultDto>.Fail(
+                        schedRes.ErrorCode,
+                        schedRes.ErrorMessage ?? "Не удалось синхронизировать связанное расписание.");
+                }
+
+                updatedSchedule = schedRes.Value;
+            }
+        }
+
+        return ModuleResult<BackupItemUpdateResultDto>.Ok(new BackupItemUpdateResultDto(updatedItem, updatedSchedule));
     }
 
     public async Task<ModuleResult<BackupScheduleDto>> UpsertScheduleAsync(

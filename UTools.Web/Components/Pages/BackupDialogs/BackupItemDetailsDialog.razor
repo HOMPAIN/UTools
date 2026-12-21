@@ -35,37 +35,32 @@
             <MudPaper Outlined="true" Class="pa-3">
                 <MudStack Spacing="1">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
-                        <MudIcon Icon="@UiText.BackupKindIcon(Item.Kind)" Color="@UiText.BackupKindColor(Item.Kind)" />
-                        <MudText Typo="Typo.h6"><b>@Item.Title</b></MudText>
+                        <MudIcon Icon="@UiText.BackupKindIcon(_item.Kind)" Color="@UiText.BackupKindColor(_item.Kind)" />
+                        <MudText Typo="Typo.h6"><b>@_item.Title</b></MudText>
                     </MudStack>
-
-                    @if (!string.IsNullOrWhiteSpace(Item.Notes))
-                    {
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">@Item.Notes</MudText>
-                    }
 
                     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1" Class="my-1">
                         <MudChip T="string"
                                  Size="Size.Small"
-                                 Color="@UiText.BackupKindColor(Item.Kind)"
-                                 Icon="@UiText.BackupKindIcon(Item.Kind)">
-                            @UiText.BackupKindName(Item.Kind)
+                                 Color="@UiText.BackupKindColor(_item.Kind)"
+                                 Icon="@UiText.BackupKindIcon(_item.Kind)">
+                            @UiText.BackupKindName(_item.Kind)
                         </MudChip>
                         <MudChip T="string"
                                  Size="Size.Small"
                                  Variant="Variant.Outlined"
-                                 Color="@UiText.BackupOriginColor(Item.Origin)">
-                            @UiText.BackupOriginName(Item.Origin)
+                                 Color="@UiText.BackupOriginColor(_item.Origin)">
+                            @UiText.BackupOriginName(_item.Origin)
                         </MudChip>
-                        @if (Item.Kind is BackupKind.FolderArchive or BackupKind.SystemDiskImage)
+                        @if (_item.Kind is BackupKind.FolderArchive or BackupKind.SystemDiskImage)
                         {
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
-                                @UiText.BackupCompressionName(Item.Compression)
+                                @UiText.BackupCompressionName(_item.Compression)
                             </MudChip>
                         }
-                        else if (!string.IsNullOrWhiteSpace(Item.UsedHardlinkBase))
+                        else if (!string.IsNullOrWhiteSpace(_item.UsedHardlinkBase))
                         {
-                            <MudTooltip Text="@($"Использованы жёсткие ссылки от {Item.UsedHardlinkBase}")">
+                            <MudTooltip Text="@($"Использованы жёсткие ссылки от {_item.UsedHardlinkBase}")">
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success">
                                     --link-dest
                                 </MudChip>
@@ -73,33 +68,54 @@
                         }
                     </MudStack>
 
+                    @{
+                        string artifactParent = System.IO.Path.GetDirectoryName(_item.ArtifactPath.TrimEnd('/'))?.Replace('\\', '/') ?? string.Empty;
+                        string normTargetDir = _item.TargetDirectory.TrimEnd('/');
+                        bool targetChanged = !string.IsNullOrEmpty(artifactParent) &&
+                                             !string.Equals(artifactParent.TrimEnd('/'), normTargetDir, StringComparison.Ordinal);
+                    }
+
                     <MudSimpleTable Dense="true" Outlined="false" Hover="false">
                         <tbody>
                             <tr>
                                 <td class="utools-label">Папка / файл копии</td>
-                                <td class="utools-mono utools-break">@UiText.BackupArtifactLeafName(Item.ArtifactPath)</td>
+                                <td class="utools-mono utools-break">@UiText.BackupArtifactLeafName(_item.ArtifactPath)</td>
                             </tr>
                             <tr>
                                 <td class="utools-label">Источник</td>
-                                <td class="utools-mono utools-break">@(Item.SourceDiskDevice ?? Item.SourcePath)</td>
+                                <td class="utools-mono utools-break">@(_item.SourceDiskDevice ?? _item.SourcePath)</td>
                             </tr>
                             <tr>
                                 <td class="utools-label">Полный путь</td>
-                                <td class="utools-mono utools-break">@Item.ArtifactPath</td>
+                                <td class="utools-mono utools-break">@_item.ArtifactPath</td>
                             </tr>
+                            @if (targetChanged)
+                            {
+                                <tr>
+                                    <td class="utools-label">Новая папка хранилища</td>
+                                    <td class="utools-mono utools-break">@_item.TargetDirectory</td>
+                                </tr>
+                            }
                             <tr>
                                 <td class="utools-label">Размер</td>
-                                <td><b>@UiText.FormatBytes(Item.SizeBytes)</b></td>
+                                <td><b>@UiText.FormatBytes(_item.SizeBytes)</b></td>
                             </tr>
                             <tr>
                                 <td class="utools-label">Дата создания / обновления</td>
-                                <td>@UiText.DateTime(Item.CreatedAtUtc)</td>
+                                <td>@UiText.DateTime(_item.CreatedAtUtc)</td>
                             </tr>
-                            @if (Item.ExcludePatterns.Count > 0)
+                            @if (_item.ExcludePatterns.Count > 0)
                             {
                                 <tr>
                                     <td class="utools-label">Исключения</td>
-                                    <td class="utools-mono utools-break">@string.Join(", ", Item.ExcludePatterns)</td>
+                                    <td class="utools-mono utools-break">@string.Join(", ", _item.ExcludePatterns)</td>
+                                </tr>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_item.Notes))
+                            {
+                                <tr>
+                                    <td class="utools-label">Примечание</td>
+                                    <td class="utools-mono utools-break" style="white-space: pre-wrap;">@_item.Notes</td>
                                 </tr>
                             }
                         </tbody>
@@ -113,7 +129,7 @@
                     <MudText Typo="Typo.subtitle2"><b>Действия с копией</b></MudText>
 
                     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
-                        @if (Item.Kind == BackupKind.SystemSnapshot)
+                        @if (_item.Kind == BackupKind.SystemSnapshot)
                         {
                             <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
                                 <span class="d-inline-block">
@@ -128,7 +144,7 @@
                                 </span>
                             </MudTooltip>
                         }
-                        else if (Item.Kind is BackupKind.FolderRsync or BackupKind.FolderArchive)
+                        else if (_item.Kind is BackupKind.FolderRsync or BackupKind.FolderArchive)
                         {
                             <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
                                 <span class="d-inline-block">
@@ -157,15 +173,15 @@
                             </span>
                         </MudTooltip>
 
-                        <MudTooltip Text="@(mutateDisabled ? mutateTooltip : "Создать новую точку копирования с теми же параметрами")">
+                        <MudTooltip Text="@(mutateDisabled ? mutateTooltip : "Изменить параметры резервной копии")">
                             <span class="d-inline-block">
                                 <MudButton Variant="Variant.Outlined"
-                                           Color="Color.Info"
+                                           Color="Color.Default"
                                            Size="Size.Small"
-                                           StartIcon="@Icons.Material.Filled.ContentCopy"
+                                           StartIcon="@Icons.Material.Filled.Edit"
                                            Disabled="mutateDisabled"
-                                           OnClick="RepeatBackupAsync">
-                                    Повторить (новая копия)
+                                           OnClick="OpenEditBackupDialogAsync">
+                                    Редактировать
                                 </MudButton>
                             </span>
                         </MudTooltip>
@@ -342,6 +358,7 @@
 
 @code {
     private readonly CancellationTokenSource _disposeCts = new();
+    private BackupItemDto _item = null!;
     private BackupScheduleDto? _linkedSchedule;
     private bool _changed;
     private bool _busy;
@@ -371,17 +388,46 @@
 
     protected override void OnInitialized()
     {
+        _item = Item;
         _linkedSchedule = LinkedSchedule;
         JobCoordinator.JobChanged += OnJobChanged;
     }
 
     private void OnJobChanged(BackupJobSnapshot snapshot) => _ = InvokeAsync(StateHasChanged);
 
+    private async Task OpenEditBackupDialogAsync()
+    {
+        var parameters = new DialogParameters<EditBackupItemDialog>
+        {
+            { x => x.Item, _item },
+            { x => x.LinkedSchedule, _linkedSchedule },
+            { x => x.Capabilities, Capabilities },
+            { x => x.SystemDisk, SystemDisk }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+        IDialogReference dialog = await DialogService.ShowAsync<EditBackupItemDialog>(
+            $"Редактировать копию «{_item.Title}»",
+            parameters,
+            options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false, Data: BackupItemUpdateResultDto updated })
+        {
+            _item = updated.Item;
+            if (updated.UpdatedSchedule is not null)
+            {
+                _linkedSchedule = updated.UpdatedSchedule;
+            }
+
+            _changed = true;
+            Snackbar.Add("Параметры резервной копии обновлены.", Severity.Success);
+        }
+    }
+
     private async Task OpenRestoreSystemSnapshotDialogAsync()
     {
         var parameters = new DialogParameters<RestoreSystemSnapshotDialog>
         {
-            { x => x.Item, Item }
+            { x => x.Item, _item }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
         IDialogReference dialog = await DialogService.ShowAsync<RestoreSystemSnapshotDialog>(
@@ -400,7 +446,7 @@
     {
         var parameters = new DialogParameters<RestoreFolderBackupDialog>
         {
-            { x => x.Item, Item }
+            { x => x.Item, _item }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
         IDialogReference dialog = await DialogService.ShowAsync<RestoreFolderBackupDialog>(
@@ -410,7 +456,7 @@
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Запущено восстановление «{Item.Title}».", Severity.Info);
+            Snackbar.Add($"Запущено восстановление «{_item.Title}».", Severity.Info);
             MudDialog.Close(DialogResult.Ok("job-started"));
         }
     }
@@ -428,57 +474,13 @@
         _errorCode = null;
         try
         {
-            string ticket = DownloadTickets.IssueTicket(session, Item.BackupId);
+            string ticket = DownloadTickets.IssueTicket(session, _item.BackupId);
             await JS.InvokeVoidAsync("utoolsTriggerDownload", $"/api/backups/download/{ticket}");
-            Snackbar.Add($"Начато скачивание «{Item.Title}».", Severity.Info);
+            Snackbar.Add($"Начато скачивание «{_item.Title}».", Severity.Info);
         }
         catch (Exception ex)
         {
             _error = $"Не удалось подготовить скачивание: {ex.Message}";
-        }
-    }
-
-    private async Task RepeatBackupAsync()
-    {
-        UserExecutionSession? session = SessionState.Session;
-        if (session is null)
-        {
-            _error = "Сессия пользователя не активна.";
-            return;
-        }
-
-        _error = null;
-        _errorCode = null;
-        _busy = true;
-        try
-        {
-            var req = new BackupJobRequest(
-                Kind: BackupJobKind.RepeatBackup,
-                Title: $"Повтор: {Item.Title}",
-                BackupId: Item.BackupId);
-
-            ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
-            if (!res.Succeeded)
-            {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
-                _errorCode = res.ErrorCode;
-                return;
-            }
-
-            Snackbar.Add($"Запущено повторное копирование «{Item.Title}».", Severity.Info);
-            MudDialog.Close(DialogResult.Ok("job-started"));
-        }
-        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
-        {
-            // Disposed.
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _busy = false;
         }
     }
 
@@ -515,8 +517,8 @@
         {
             var req = new BackupJobRequest(
                 Kind: BackupJobKind.OverwriteBackup,
-                Title: $"Перезапись: {Item.Title}",
-                BackupId: Item.BackupId);
+                Title: $"Перезапись: {_item.Title}",
+                BackupId: _item.BackupId);
 
             ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
@@ -526,7 +528,7 @@
                 return;
             }
 
-            Snackbar.Add($"Запущена перезапись копии «{Item.Title}».", Severity.Warning);
+            Snackbar.Add($"Запущена перезапись копии «{_item.Title}».", Severity.Warning);
             MudDialog.Close(DialogResult.Ok("job-started"));
         }
         catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
@@ -547,13 +549,13 @@
     {
         var parameters = new DialogParameters<EditBackupScheduleDialog>
         {
-            { x => x.TemplateItem, Item },
+            { x => x.TemplateItem, _item },
             { x => x.Capabilities, Capabilities },
             { x => x.SystemDisk, SystemDisk }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
         IDialogReference dialog = await DialogService.ShowAsync<EditBackupScheduleDialog>(
-            $"Создать расписание для «{Item.Title}»",
+            $"Создать расписание для «{_item.Title}»",
             parameters,
             options);
         DialogResult? result = await dialog.Result;
@@ -755,7 +757,7 @@
     {
         var parameters = new DialogParameters<DeleteBackupItemDialog>
         {
-            { x => x.Item, Item },
+            { x => x.Item, _item },
             { x => x.LinkedSchedule, _linkedSchedule }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
@@ -772,10 +774,10 @@
 
             string msg = (deletedFiles, deletedSchedule) switch
             {
-                (true, true) => $"Копия «{Item.Title}», её файлы на диске и связанное расписание удалены.",
-                (true, false) => $"Копия «{Item.Title}» и её файлы на диске удалены.",
-                (false, true) => $"Запись «{Item.Title}» и связанное расписание удалены.",
-                (false, false) => $"Запись «{Item.Title}» удалена из каталога."
+                (true, true) => $"Копия «{_item.Title}», её файлы на диске и связанное расписание удалены.",
+                (true, false) => $"Копия «{_item.Title}» и её файлы на диске удалены.",
+                (false, true) => $"Запись «{_item.Title}» и связанное расписание удалены.",
+                (false, false) => $"Запись «{_item.Title}» удалена из каталога."
             };
             Snackbar.Add(msg, Severity.Success);
             MudDialog.Close(DialogResult.Ok("deleted"));

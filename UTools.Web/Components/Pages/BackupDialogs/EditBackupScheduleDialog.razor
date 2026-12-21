@@ -6,133 +6,11 @@
 <MudDialog>
     <DialogContent>
         <MudStack Spacing="2">
-            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                <MudTextField T="string"
-                              @bind-Value="_title"
-                              Label="Название расписания"
-                              Placeholder="Ночной бэкап проектов"
-                              Required="true"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              Disabled="_busy"
-                              Style="flex: 1;" />
-                <MudSwitch T="bool"
-                           @bind-Value="_enabled"
-                           Color="Color.Success"
-                           Disabled="_busy"
-                           Label="Включено" />
-            </MudStack>
-
-            @{
-                bool isTemplateLocked = Existing is null && TemplateItem is not null;
-                bool isSystemKind = _kind is BackupKind.SystemSnapshot or BackupKind.SystemDiskImage;
-                string sourceHelperText = _kind switch
-                {
-                    BackupKind.SystemSnapshot => "Для системного снимка автоматически используется корень /.",
-                    BackupKind.SystemDiskImage => "Для образа системного диска автоматически используется корень / и устройство системного диска.",
-                    _ => string.Empty
-                };
-            }
-
-            <MudSelect T="BackupKind"
-                       Value="_kind"
-                       ValueChanged="OnKindChanged"
-                       Label="Тип резервного копирования"
-                       Variant="Variant.Outlined"
-                       Margin="Margin.Dense"
-                       Disabled="@(_busy || isTemplateLocked)">
-                <MudSelectItem T="BackupKind" Value="BackupKind.FolderRsync">@UiText.BackupKindName(BackupKind.FolderRsync)</MudSelectItem>
-                <MudSelectItem T="BackupKind" Value="BackupKind.FolderArchive">@UiText.BackupKindName(BackupKind.FolderArchive)</MudSelectItem>
-                <MudSelectItem T="BackupKind" Value="BackupKind.SystemSnapshot">@UiText.BackupKindName(BackupKind.SystemSnapshot)</MudSelectItem>
-                <MudSelectItem T="BackupKind" Value="BackupKind.SystemDiskImage">@UiText.BackupKindName(BackupKind.SystemDiskImage)</MudSelectItem>
-            </MudSelect>
-
-            <MudTextField T="string"
-                          @bind-Value="_sourcePath"
-                          Label="Исходный путь"
-                          Placeholder="/home/user/data"
-                          Required="true"
-                          Variant="Variant.Outlined"
-                          Margin="Margin.Dense"
-                          Disabled="@(_busy || isTemplateLocked || isSystemKind)"
-                          HelperText="@sourceHelperText"
-                          Class="utools-mono" />
-
-            @if (_kind == BackupKind.SystemDiskImage)
-            {
-                <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
-                    <b>Важно:</b> целевая папка хранилища для образа <span class="utools-mono">.img</span> должна находиться на
-                    <b>другом физическом диске</b>, а не на системном диске
-                    <span class="utools-mono">@(_sourceDiskDevice ?? SystemDisk?.PhysicalDiskPath ?? "/")</span>.
-                </MudAlert>
-            }
-
-            <MudTextField T="string"
-                          @bind-Value="_targetDirectory"
-                          Label="Целевая папка хранилища"
-                          Placeholder="/mnt/backup-hdd/scheduled"
-                          Required="true"
-                          Variant="Variant.Outlined"
-                          Margin="Margin.Dense"
-                          Disabled="_busy"
-                          Class="utools-mono" />
-
-            @if (_kind == BackupKind.FolderArchive)
-            {
-                <MudSelect T="BackupCompressionKind"
-                           @bind-Value="_compression"
-                           Label="Сжатие архива"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Disabled="_busy">
-                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Zstd" Disabled="@(Capabilities is { HasZstd: false })">
-                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd)@(Capabilities is { HasZstd: false } ? " (не установлено)" : "")
-                    </MudSelectItem>
-                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Gzip" Disabled="@(Capabilities is { HasGzip: false })">
-                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip)@(Capabilities is { HasGzip: false } ? " (не установлено)" : "")
-                    </MudSelectItem>
-                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.None">
-                        @UiText.BackupCompressionName(BackupCompressionKind.None)
-                    </MudSelectItem>
-                </MudSelect>
-            }
-            else if (_kind == BackupKind.SystemDiskImage)
-            {
-                <MudSelect T="BackupCompressionKind"
-                           @bind-Value="_compression"
-                           Label="Сжатие образа диска"
-                           Variant="Variant.Outlined"
-                           Margin="Margin.Dense"
-                           Disabled="_busy">
-                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Zstd" Disabled="@(Capabilities is { HasZstd: false })">
-                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd) (.img.zst)@(Capabilities is { HasZstd: false } ? " (не установлено)" : "")
-                    </MudSelectItem>
-                    <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Gzip" Disabled="@(Capabilities is { HasGzip: false })">
-                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip) (.img.gz)@(Capabilities is { HasGzip: false } ? " (не установлено)" : "")
-                    </MudSelectItem>
-                </MudSelect>
-            }
-
-            <MudTextField T="string"
-                          @bind-Value="_excludeText"
-                          Label="Исключения (по одному шаблону на строку, необязательно)"
-                          Placeholder="*.tmp&#10;.cache/"
-                          Lines="2"
-                          Variant="Variant.Outlined"
-                          Margin="Margin.Dense"
-                          Disabled="_busy"
-                          Class="utools-mono" />
-
-            @if (_kind != BackupKind.SystemDiskImage)
-            {
-                <MudCheckBox T="bool"
-                             @bind-Value="_skipIfUnchanged"
-                             Color="Color.Primary"
-                             Disabled="_busy"
-                             Label="Пропускать и не будить целевой диск, если исходные файлы не изменились" />
-            }
-
-            <MudDivider />
+            <MudSwitch T="bool"
+                       @bind-Value="_enabled"
+                       Color="Color.Success"
+                       Disabled="_busy"
+                       Label="Включено" />
 
             <MudSelect T="BackupScheduleFrequency"
                        @bind-Value="_frequency"
@@ -237,11 +115,10 @@
     private bool _enabled = true;
     private BackupKind _kind = BackupKind.FolderRsync;
     private string _sourcePath = string.Empty;
-    private string _savedFolderSourcePath = string.Empty;
     private string? _sourceDiskDevice;
     private string _targetDirectory = string.Empty;
     private BackupCompressionKind _compression = BackupCompressionKind.Zstd;
-    private string? _excludeText;
+    private IReadOnlyList<string> _excludePatterns = [];
     private bool _skipIfUnchanged = true;
     private BackupScheduleFrequency _frequency = BackupScheduleFrequency.Weekly;
     private string _timeOfDay = "03:00";
@@ -280,13 +157,12 @@
             _kind = Existing.Kind;
             bool isSys = _kind is BackupKind.SystemSnapshot or BackupKind.SystemDiskImage;
             _sourcePath = isSys ? "/" : Existing.SourcePath;
-            _savedFolderSourcePath = isSys ? string.Empty : Existing.SourcePath;
             _sourceDiskDevice = Existing.SourceDiskDevice ?? (_kind == BackupKind.SystemDiskImage ? SystemDisk?.PhysicalDiskPath : null);
             _targetDirectory = Existing.TargetDirectory;
             _compression = Existing.Compression;
-            _excludeText = Existing.ExcludePatterns.Count > 0
-                ? string.Join(Environment.NewLine, Existing.ExcludePatterns)
-                : null;
+            _excludePatterns = Existing.ExcludePatterns.Count > 0
+                ? Existing.ExcludePatterns.ToArray()
+                : [];
             _skipIfUnchanged = _kind != BackupKind.SystemDiskImage && Existing.SkipIfUnchanged;
             _frequency = Existing.Frequency;
             _timeOfDay = string.IsNullOrWhiteSpace(Existing.TimeOfDay) ? "03:00" : Existing.TimeOfDay;
@@ -310,13 +186,12 @@
             _kind = TemplateItem.Kind;
             bool isSys = _kind is BackupKind.SystemSnapshot or BackupKind.SystemDiskImage;
             _sourcePath = isSys ? "/" : TemplateItem.SourcePath;
-            _savedFolderSourcePath = isSys ? string.Empty : TemplateItem.SourcePath;
             _sourceDiskDevice = TemplateItem.SourceDiskDevice ?? SystemDisk?.PhysicalDiskPath;
             _targetDirectory = TemplateItem.TargetDirectory;
             _compression = TemplateItem.Compression;
-            _excludeText = TemplateItem.ExcludePatterns.Count > 0
-                ? string.Join(Environment.NewLine, TemplateItem.ExcludePatterns)
-                : null;
+            _excludePatterns = TemplateItem.ExcludePatterns.Count > 0
+                ? TemplateItem.ExcludePatterns.ToArray()
+                : [];
             _skipIfUnchanged = _kind != BackupKind.SystemDiskImage;
         }
 
@@ -325,34 +200,6 @@
             _compression = Capabilities is { HasZstd: false, HasGzip: true }
                 ? BackupCompressionKind.Gzip
                 : BackupCompressionKind.Zstd;
-        }
-    }
-
-    private void OnKindChanged(BackupKind next)
-    {
-        if (_kind == next)
-        {
-            return;
-        }
-
-        if (_kind is not (BackupKind.SystemSnapshot or BackupKind.SystemDiskImage))
-        {
-            _savedFolderSourcePath = _sourcePath;
-        }
-
-        _kind = next;
-        _sourcePath = next is BackupKind.SystemSnapshot or BackupKind.SystemDiskImage ? "/" : _savedFolderSourcePath;
-
-        if (next == BackupKind.SystemDiskImage)
-        {
-            _skipIfUnchanged = false;
-            _sourceDiskDevice ??= SystemDisk?.PhysicalDiskPath;
-            if (_compression == BackupCompressionKind.None)
-            {
-                _compression = Capabilities is { HasZstd: false, HasGzip: true }
-                    ? BackupCompressionKind.Gzip
-                    : BackupCompressionKind.Zstd;
-            }
         }
     }
 
@@ -435,15 +282,6 @@
             }
         }
 
-        string[] excludes = string.IsNullOrWhiteSpace(_excludeText)
-            ? []
-            : _excludeText
-                .Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(x => x.Trim())
-                .Where(x => x.Length > 0)
-                .ToArray();
-
         IReadOnlyList<DayOfWeek> orderedSelectedDays = UiText.DayOfWeekOrder.Where(_selectedDays.Contains).ToArray();
         BackupCompressionKind effectiveCompression = _kind is BackupKind.FolderArchive or BackupKind.SystemDiskImage
             ? _compression
@@ -460,7 +298,7 @@
                 SourcePath: effectiveSource,
                 TargetDirectory: _targetDirectory.Trim(),
                 Compression: effectiveCompression,
-                ExcludePatterns: excludes,
+                ExcludePatterns: _excludePatterns,
                 SkipIfUnchanged: _kind != BackupKind.SystemDiskImage && _skipIfUnchanged,
                 Frequency: _frequency,
                 TimeOfDay: (_timeOfDay ?? "03:00").Trim(),

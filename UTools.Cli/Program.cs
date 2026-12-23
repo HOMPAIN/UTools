@@ -14,6 +14,7 @@ using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Shares;
+using UTools.Modules.SystemInfo;
 using UTools.Modules.SystemSettings;
 using UTools.Modules.Users;
 
@@ -35,6 +36,7 @@ IBackupManagementService backupService = new LinuxBackupManagementService(comman
 using IBackupJobCoordinator backupJobCoordinator = new BackupJobCoordinator(commandRunner, fileAccessor, backupService);
 IShareManagementService shareService = new LinuxShareManagementService(commandRunner, fileAccessor, firewallService);
 ISystemSettingsService systemService = new LinuxSystemSettingsService(commandRunner, fileAccessor);
+ISystemInfoService systemInfoService = new LinuxSystemInfoService(commandRunner, fileAccessor);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -71,6 +73,8 @@ try
         "self-test-shares" => await SharesCliCommands.HandleSelfTestSharesAsync(subArgs, commandRunner, fileAccessor, authService, shareService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         "system" => await SystemCliCommands.HandleSystemAsync(subArgs, systemService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
         "self-test-system" => await SystemCliCommands.HandleSelfTestSystemAsync(subArgs, commandRunner, fileAccessor, authService, systemService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
+        "about" => await AboutCliCommands.HandleAboutAsync(subArgs, systemInfoService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
+        "self-test-about" => await AboutCliCommands.HandleSelfTestAboutAsync(subArgs, authService, systemInfoService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -3565,5 +3569,7 @@ static void PrintUsage()
           system utools-config [--bind <ip>] [--port <N>] [--https|--http] [--mode service|manual|oneshot] [--apply] [--user <name> --pass-env <VAR>] [--json]
           system power --action reboot|poweroff|cancel [--user <name> --pass-env <VAR>] [--json]
           self-test-system [--user <name> --pass-env <VAR>] [--json]
+          about [status] [--refresh] [--user <name> --pass-env <VAR>] [--json]
+          self-test-about [--user <name> --pass-env <VAR>] [--json]
         """);
 }

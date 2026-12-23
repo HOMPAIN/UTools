@@ -1166,4 +1166,35 @@ public static class UiText
 
         return $"{ts.Minutes} м {ts.Seconds} с";
     }
+
+    // ---------- System Info (About) ----------
+
+    public static string FormatFrequencyMhz(int? mhz)
+    {
+        if (mhz is null or <= 0)
+        {
+            return "—";
+        }
+
+        if (mhz.Value >= 1000)
+        {
+            return $"{(mhz.Value / 1000.0).ToString("0.00", CultureInfo.InvariantCulture)} ГГц";
+        }
+
+        return $"{mhz.Value} МГц";
+    }
+
+    public static Color UsagePercentColor(double percent) => percent switch
+    {
+        >= 90 => Color.Error,
+        >= 70 => Color.Warning,
+        _ => Color.Success
+    };
+
+    public static Color CpuTemperatureColor(double tempC) => tempC switch
+    {
+        >= 80 => Color.Error,
+        >= 65 => Color.Warning,
+        _ => Color.Success
+    };
 }

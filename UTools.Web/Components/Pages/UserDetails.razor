@@ -88,13 +88,11 @@
                 <MudItem xs="12" md="6">
                     <MudText Typo="Typo.subtitle1" Class="mb-2">Домашняя папка</MudText>
                     <MudStack Spacing="2" Class="mb-3">
-                        <MudTextField @bind-Value="_editHomePath"
-                                      Label="Путь к домашней папке"
-                                      Variant="Variant.Outlined"
-                                      Margin="Margin.Dense"
-                                      Immediate="true"
-                                      Disabled="@(!CanSudo || _busy)"
-                                      Class="utools-mono" />
+                        <ServerFolderPathField @bind-Value="_editHomePath"
+                                               Label="Путь к домашней папке"
+                                               DefaultBrowsePath="/home"
+                                               Immediate="true"
+                                               Disabled="@(!CanSudo || _busy)" />
 
                         @{
                             bool homePathChanged = !string.Equals(_editHomePath?.Trim(), d.Profile.HomePath, StringComparison.Ordinal);

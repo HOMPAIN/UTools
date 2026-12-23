@@ -1,0 +1,97 @@
+@inject IDialogService DialogService
+
+<MudTextField T="string"
+              Value="@Value"
+              ValueChanged="OnTextChangedAsync"
+              Label="@Label"
+              Placeholder="@Placeholder"
+              HelperText="@HelperText"
+              Required="@Required"
+              Disabled="@Disabled"
+              Immediate="@Immediate"
+              Clearable="@Clearable"
+              Variant="@Variant"
+              Margin="@Margin"
+              Class="@EffectiveClass"
+              Adornment="Adornment.End"
+              AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+              AdornmentColor="Color.Primary"
+              AdornmentAriaLabel="@BrowseAriaLabel"
+              OnAdornmentClick="OpenBrowserAsync" />
+
+@code {
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    [Parameter] public string? HelperText { get; set; }
+
+    [Parameter] public bool Required { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public bool Immediate { get; set; }
+
+    [Parameter] public bool Clearable { get; set; }
+
+    [Parameter] public Variant Variant { get; set; } = Variant.Outlined;
+
+    [Parameter] public Margin Margin { get; set; } = Margin.Dense;
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public string DefaultBrowsePath { get; set; } = "/";
+
+    [Parameter] public string DialogTitle { get; set; } = "Выбор папки на сервере";
+
+    [Parameter] public bool AllowRoot { get; set; }
+
+    [Parameter] public string BrowseAriaLabel { get; set; } = "Выбрать папку на сервере";
+
+    private string EffectiveClass =>
+        string.IsNullOrWhiteSpace(Class) ? "utools-mono" : $"utools-mono {Class}";
+
+    private Task OnTextChangedAsync(string? next) =>
+        ValueChanged.InvokeAsync(next ?? string.Empty);
+
+    private async Task OpenBrowserAsync()
+    {
+        if (Disabled)
+        {
+            return;
+        }
+
+        string? trimmedValue = Value?.Trim();
+        string initialPath;
+        if (!string.IsNullOrEmpty(trimmedValue) && trimmedValue.StartsWith('/'))
+        {
+            string normalized = trimmedValue.TrimEnd('/');
+            initialPath = normalized.Length == 0 ? "/" : normalized;
+        }
+        else if (!string.IsNullOrWhiteSpace(DefaultBrowsePath) && DefaultBrowsePath.Trim().StartsWith('/'))
+        {
+            initialPath = DefaultBrowsePath.Trim();
+        }
+        else
+        {
+            initialPath = "/";
+        }
+
+        var parameters = new DialogParameters<BrowseServerDirectoryDialog>
+        {
+            { x => x.InitialPath, initialPath },
+            { x => x.AllowRoot, AllowRoot }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        IDialogReference dialog = await DialogService.ShowAsync<BrowseServerDirectoryDialog>(DialogTitle, parameters, options);
+        DialogResult? result = await dialog.Result;
+        if (result is { Canceled: false, Data: string selectedPath })
+        {
+            await ValueChanged.InvokeAsync(selectedPath);
+        }
+    }
+}

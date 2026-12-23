@@ -27,15 +27,12 @@
 
             @if (_mountAutomatically)
             {
-                <MudTextField T="string"
-                              @bind-Value="_preferredMountPoint"
-                              Label="Точка монтирования (необязательно)"
-                              Placeholder="/mnt/iso-image (оставьте пустым для автовыбора)"
-                              Clearable="true"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              Disabled="_busy"
-                              Class="utools-mono" />
+                <ServerFolderPathField @bind-Value="_preferredMountPoint"
+                                       Label="Точка монтирования (необязательно)"
+                                       Placeholder="/mnt/iso-image (оставьте пустым для автовыбора)"
+                                       DefaultBrowsePath="/mnt"
+                                       Clearable="true"
+                                       Disabled="_busy" />
             }
 
             @if (_error is not null)

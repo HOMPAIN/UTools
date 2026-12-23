@@ -15,27 +15,14 @@
             }
 
             <MudGrid Spacing="2">
-                <MudItem xs="12" sm="8">
-                    <MudTextField T="string"
-                                  Value="_path"
-                                  ValueChanged="OnPathChanged"
-                                  Label="Путь к папке на сервере"
-                                  Placeholder="/srv/shares/media"
-                                  Variant="Variant.Outlined"
-                                  Margin="Margin.Dense"
-                                  Required="true"
-                                  Disabled="_saving"
-                                  Class="utools-mono" />
-                </MudItem>
-                <MudItem xs="12" sm="4" Class="d-flex align-center">
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Primary"
-                               StartIcon="@Icons.Material.Filled.FolderOpen"
-                               FullWidth="true"
-                               Disabled="_saving"
-                               OnClick="OpenBrowserAsync">
-                        Обзор…
-                    </MudButton>
+                <MudItem xs="12">
+                    <ServerFolderPathField Value="@_path"
+                                           ValueChanged="OnPathChanged"
+                                           Label="Путь к папке на сервере"
+                                           Placeholder="/srv/shares/media"
+                                           DefaultBrowsePath="/srv"
+                                           Required="true"
+                                           Disabled="_saving" />
                 </MudItem>
 
                 <MudItem xs="12" sm="6">
@@ -336,21 +323,6 @@
         }
 
         await InspectCurrentPathAsync();
-    }
-
-    private async Task OpenBrowserAsync()
-    {
-        var parameters = new DialogParameters<BrowseServerDirectoryDialog>
-        {
-            { x => x.InitialPath, string.IsNullOrWhiteSpace(_path) ? "/srv" : _path.TrimEnd('/') }
-        };
-        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
-        IDialogReference dialog = await DialogService.ShowAsync<BrowseServerDirectoryDialog>("Выбор папки на сервере", parameters, options);
-        DialogResult? res = await dialog.Result;
-        if (res is { Canceled: false, Data: string selectedPath })
-        {
-            await OnPathChanged(selectedPath);
-        }
     }
 
     private async Task OpenSetPasswordDialogAsync(string username)

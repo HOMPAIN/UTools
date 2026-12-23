@@ -14,15 +14,12 @@
                 }
             </MudText>
 
-            <MudTextField T="string"
-                          @bind-Value="_mountPoint"
-                          Label="Точка монтирования"
-                          Placeholder="/mnt/data"
-                          Required="true"
-                          Variant="Variant.Outlined"
-                          Margin="Margin.Dense"
-                          Disabled="_busy"
-                          Class="utools-mono" />
+            <ServerFolderPathField @bind-Value="_mountPoint"
+                                   Label="Точка монтирования"
+                                   Placeholder="/mnt/data"
+                                   DefaultBrowsePath="/mnt"
+                                   Required="true"
+                                   Disabled="_busy" />
 
             <MudCheckBox T="bool"
                          @bind-Value="_allowRegularUserWrite"

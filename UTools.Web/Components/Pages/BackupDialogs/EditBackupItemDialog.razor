@@ -35,27 +35,21 @@
 
             @if (isFolder)
             {
-                <MudTextField T="string"
-                              @bind-Value="_sourcePath"
-                              Label="Исходная папка"
-                              Placeholder="/home/user/data"
-                              Required="true"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              Disabled="_busy"
-                              Class="utools-mono" />
+                <ServerFolderPathField @bind-Value="_sourcePath"
+                                       Label="Исходная папка"
+                                       Placeholder="/home/user/data"
+                                       DefaultBrowsePath="/home"
+                                       Required="true"
+                                       Disabled="_busy" />
             }
 
-            <MudTextField T="string"
-                          @bind-Value="_targetDirectory"
-                          Label="Целевая папка хранилища"
-                          Placeholder="/mnt/backup-hdd/backups"
-                          Required="true"
-                          HelperText="При изменении папки новые файлы будут сохраняться туда после перезаписи или запуска по расписанию."
-                          Variant="Variant.Outlined"
-                          Margin="Margin.Dense"
-                          Disabled="_busy"
-                          Class="utools-mono" />
+            <ServerFolderPathField @bind-Value="_targetDirectory"
+                                   Label="Целевая папка хранилища"
+                                   Placeholder="/mnt/backup-hdd/backups"
+                                   DefaultBrowsePath="/mnt"
+                                   Required="true"
+                                   HelperText="При изменении папки новые файлы будут сохраняться туда после перезаписи или запуска по расписанию."
+                                   Disabled="_busy" />
 
             @if (isSystemDiskImage)
             {

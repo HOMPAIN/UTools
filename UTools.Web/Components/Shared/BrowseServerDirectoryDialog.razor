@@ -26,9 +26,11 @@
                                title="Вверх" />
                 <MudTextField T="string"
                               @bind-Value="_pathInput"
+                              Immediate="true"
+                              OnKeyDown="OnPathKeyDownAsync"
                               Margin="Margin.Dense"
                               Variant="Variant.Outlined"
-                              Placeholder="/srv/shares"
+                              Placeholder="/mnt/data"
                               Disabled="_loading"
                               Class="utools-mono flex-grow-1" />
                 <MudButton Size="Size.Small"
@@ -50,6 +52,8 @@
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                         <MudTextField T="string"
                                       @bind-Value="_newDirName"
+                                      Immediate="true"
+                                      OnKeyDown="OnNewDirKeyDownAsync"
                                       Label="Имя новой папки"
                                       Margin="Margin.Dense"
                                       Variant="Variant.Outlined"
@@ -134,7 +138,7 @@
         <MudButton Variant="Variant.Text" OnClick="Cancel">Отмена</MudButton>
         <MudButton Variant="Variant.Filled"
                    Color="Color.Primary"
-                   Disabled="@(_loading || _currentPath == "/")"
+                   Disabled="@(_loading || (!AllowRoot && _currentPath == "/"))"
                    OnClick="SelectCurrent">
             Выбрать эту папку
         </MudButton>
@@ -142,13 +146,16 @@
 </MudDialog>
 
 @code {
-    private static readonly string[] QuickPaths = ["/srv", "/mnt", "/media", "/home", "/"];
+    private static readonly string[] QuickPaths = ["/srv", "/mnt", "/media", "/home", "/tmp", "/"];
 
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = null!;
 
     [Parameter]
-    public string InitialPath { get; set; } = "/srv";
+    public string InitialPath { get; set; } = "/";
+
+    [Parameter]
+    public bool AllowRoot { get; set; }
 
     private string _currentPath = "/";
     private string? _parentPath;
@@ -163,11 +170,27 @@
 
     protected override async Task OnInitializedAsync()
     {
-        string start = string.IsNullOrWhiteSpace(InitialPath) ? "/srv" : InitialPath.Trim();
-        await NavigateAsync(start, fallbackToRoot: true);
+        string start = string.IsNullOrWhiteSpace(InitialPath) ? "/" : InitialPath.Trim();
+        await NavigateAsync(start, fallbackToAncestor: true);
     }
 
-    private async Task NavigateAsync(string path, bool fallbackToRoot = false)
+    private async Task OnPathKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !_loading)
+        {
+            await NavigateAsync(_pathInput);
+        }
+    }
+
+    private async Task OnNewDirKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !_creating && !string.IsNullOrWhiteSpace(_newDirName))
+        {
+            await CreateDirectoryAsync();
+        }
+    }
+
+    private async Task NavigateAsync(string path, bool fallbackToAncestor = false)
     {
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
@@ -179,10 +202,19 @@
         _error = null;
         try
         {
-            ModuleResult<ShareBrowserListingInfo> res = await ShareService.BrowseDirectoriesAsync(path, session);
-            if (!res.Succeeded && fallbackToRoot && path != "/")
+            string candidate = string.IsNullOrWhiteSpace(path) ? "/" : path.Trim();
+            ModuleResult<ShareBrowserListingInfo> res = await ShareService.BrowseDirectoriesAsync(candidate, session);
+
+            while (!res.Succeeded && fallbackToAncestor)
             {
-                res = await ShareService.BrowseDirectoriesAsync("/", session);
+                string? parent = GetParentPath(candidate);
+                if (parent is null || string.Equals(parent, candidate, StringComparison.Ordinal))
+                {
+                    break;
+                }
+
+                candidate = parent;
+                res = await ShareService.BrowseDirectoriesAsync(candidate, session);
             }
 
             if (!res.Succeeded || res.Value is null)
@@ -201,6 +233,18 @@
         {
             _loading = false;
         }
+    }
+
+    private static string? GetParentPath(string path)
+    {
+        string trimmed = path.Trim().TrimEnd('/');
+        if (trimmed.Length == 0)
+        {
+            return null;
+        }
+
+        int idx = trimmed.LastIndexOf('/');
+        return idx <= 0 ? "/" : trimmed[..idx];
     }
 
     private async Task CreateDirectoryAsync()

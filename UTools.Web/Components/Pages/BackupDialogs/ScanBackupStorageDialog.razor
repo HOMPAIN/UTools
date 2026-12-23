@@ -11,15 +11,12 @@
                 (<span class="utools-mono">*.utools.json</span>) и импортировать их в каталог.
             </MudAlert>
 
-            <MudTextField T="string"
-                          @bind-Value="_targetDirectory"
-                          Label="Папка хранилища на диске"
-                          Placeholder="/mnt/backup-hdd/backups"
-                          Required="true"
-                          Variant="Variant.Outlined"
-                          Margin="Margin.Dense"
-                          Disabled="_busy"
-                          Class="utools-mono" />
+            <ServerFolderPathField @bind-Value="_targetDirectory"
+                                   Label="Папка хранилища на диске"
+                                   Placeholder="/mnt/backup-hdd/backups"
+                                   DefaultBrowsePath="/mnt"
+                                   Required="true"
+                                   Disabled="_busy" />
 
             @if (_error is not null)
             {

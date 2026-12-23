@@ -33,15 +33,12 @@
 
             @if (!_restoreToOriginal)
             {
-                <MudTextField T="string"
-                              @bind-Value="_customTargetPath"
-                              Label="Целевой каталог восстановления"
-                              Placeholder="/tmp/restored-folder"
-                              Required="true"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              Disabled="_busy"
-                              Class="utools-mono" />
+                <ServerFolderPathField @bind-Value="_customTargetPath"
+                                       Label="Целевой каталог восстановления"
+                                       Placeholder="/tmp/restored-folder"
+                                       DefaultBrowsePath="/tmp"
+                                       Required="true"
+                                       Disabled="_busy" />
             }
 
             <MudCheckBox T="bool"

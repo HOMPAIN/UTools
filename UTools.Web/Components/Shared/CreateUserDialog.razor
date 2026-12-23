@@ -52,13 +52,11 @@
                                      Color="Color.Primary"
                                      Disabled="_busy" />
 
-                        <MudTextField @bind-Value="_homePath"
-                                      Label="Путь к домашней папке"
-                                      Placeholder="/home/username"
-                                      Variant="Variant.Outlined"
-                                      Margin="Margin.Dense"
-                                      Disabled="_busy"
-                                      Class="utools-mono" />
+                        <ServerFolderPathField @bind-Value="_homePath"
+                                               Label="Путь к домашней папке"
+                                               Placeholder="/home/username"
+                                               DefaultBrowsePath="/home"
+                                               Disabled="_busy" />
 
                         <MudSelect T="string"
                                    @bind-Value="_shell"

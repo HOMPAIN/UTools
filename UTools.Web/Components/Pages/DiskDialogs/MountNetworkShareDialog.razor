@@ -61,16 +61,13 @@
                           Disabled="_busy"
                           Class="utools-mono" />
 
-            <MudTextField T="string"
-                          Value="_mountPoint"
-                          ValueChanged="OnMountPointChanged"
-                          Label="Точка монтирования"
-                          Placeholder="/mnt/net-share"
-                          Required="true"
-                          Variant="Variant.Outlined"
-                          Margin="Margin.Dense"
-                          Disabled="_busy"
-                          Class="utools-mono" />
+            <ServerFolderPathField Value="@_mountPoint"
+                                   ValueChanged="OnMountPointChanged"
+                                   Label="Точка монтирования"
+                                   Placeholder="/mnt/net-share"
+                                   DefaultBrowsePath="/mnt"
+                                   Required="true"
+                                   Disabled="_busy" />
 
             @if (_protocol == NetworkShareProtocol.Smb)
             {

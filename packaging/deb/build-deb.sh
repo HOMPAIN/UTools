@@ -8,7 +8,8 @@ OUTPUT_DIR="dist"
 
 usage() {
     cat <<'EOF'
-Usage: build-deb.sh --arch <amd64|arm64> --version <deb-version> [--dotnet-version <semver>] [--output <dir>]
+Usage: build-deb.sh --arch <amd64|arm64> [--version <deb-version>] [--dotnet-version <semver>] [--output <dir>]
+If --version is omitted, <Version> is read from Directory.Build.props.
 EOF
 }
 
@@ -42,9 +43,25 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-if [ -z "$ARCH" ] || [ -z "$DEB_VERSION" ]; then
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+APP_VERSION=""
+if [ -f "$REPO_ROOT/Directory.Build.props" ]; then
+    APP_VERSION="$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' "$REPO_ROOT/Directory.Build.props" | head -n 1 | tr -d '[:space:]')"
+fi
+
+if [ -z "$ARCH" ]; then
     usage >&2
     exit 1
+fi
+
+if [ -z "$DEB_VERSION" ]; then
+    if [ -n "$APP_VERSION" ]; then
+        DEB_VERSION="$APP_VERSION"
+    else
+        echo "Error: --version was not provided and <Version> could not be read from Directory.Build.props" >&2
+        exit 1
+    fi
 fi
 
 case "$ARCH" in
@@ -63,12 +80,15 @@ esac
 if [ -z "$DOTNET_VERSION" ]; then
     DOTNET_VERSION="$(printf '%s' "$DEB_VERSION" | grep -oE '^[0-9]+(\.[0-9]+){1,3}' || true)"
     if [ -z "$DOTNET_VERSION" ]; then
-        DOTNET_VERSION="0.1.0"
+        if [ -n "$APP_VERSION" ]; then
+            DOTNET_VERSION="$APP_VERSION"
+        else
+            echo "Error: could not determine DOTNET_VERSION from DEB_VERSION or Directory.Build.props" >&2
+            exit 1
+        fi
     fi
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 mkdir -p "$OUTPUT_DIR"
 OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 

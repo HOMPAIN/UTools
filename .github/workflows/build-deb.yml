@@ -47,26 +47,37 @@ jobs:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           GITHUB_SHA: ${{ github.sha }}
         run: |
+          APP_VERSION="$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' Directory.Build.props | head -n 1 | tr -d '[:space:]')"
+          if [ -z "$APP_VERSION" ]; then
+            echo "Failed to read <Version> from Directory.Build.props" >&2
+            exit 1
+          fi
+          BASE_DOTNET_VERSION="$(printf '%s' "$APP_VERSION" | grep -oE '^[0-9]+(\.[0-9]+){1,2}' || echo "$APP_VERSION")"
           SHORT_SHA="${GITHUB_SHA::7}"
           if [ -n "$INPUT_VERSION" ]; then
             DEB_VERSION="${INPUT_VERSION#v}"
             DOTNET_VERSION="$(printf '%s' "$DEB_VERSION" | grep -oE '^[0-9]+(\.[0-9]+){1,3}' || true)"
             if [ -z "$DOTNET_VERSION" ]; then
-              DOTNET_VERSION="0.1.0"
+              DOTNET_VERSION="$APP_VERSION"
             fi
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            DEB_VERSION="${GITHUB_REF_NAME#v}"
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$APP_VERSION" ]; then
+              echo "Release tag '$GITHUB_REF_NAME' (version '$TAG_VERSION') does not match <Version>$APP_VERSION</Version> in Directory.Build.props" >&2
+              exit 1
+            fi
+            DEB_VERSION="$APP_VERSION"
             DOTNET_VERSION="$(printf '%s' "$DEB_VERSION" | grep -oE '^[0-9]+(\.[0-9]+){1,3}' || true)"
             if [ -z "$DOTNET_VERSION" ]; then
-              DOTNET_VERSION="0.1.0"
+              DOTNET_VERSION="$APP_VERSION"
             fi
           else
-            DEB_VERSION="0.1.0+git${GITHUB_RUN_NUMBER}.${SHORT_SHA}"
-            DOTNET_VERSION="0.1.0.${GITHUB_RUN_NUMBER}"
+            DEB_VERSION="${APP_VERSION}+git${GITHUB_RUN_NUMBER}.${SHORT_SHA}"
+            DOTNET_VERSION="${BASE_DOTNET_VERSION}.${GITHUB_RUN_NUMBER}"
           fi
           echo "deb_version=${DEB_VERSION}" >> "$GITHUB_OUTPUT"
           echo "dotnet_version=${DOTNET_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Using DEB_VERSION=${DEB_VERSION}, DOTNET_VERSION=${DOTNET_VERSION}"
+          echo "Using APP_VERSION=${APP_VERSION}, DEB_VERSION=${DEB_VERSION}, DOTNET_VERSION=${DOTNET_VERSION}"
 
       - name: Restore dependencies
         run: dotnet restore UTools.sln

@@ -106,6 +106,7 @@ mkdir -p \
     "$STAGE/usr/bin" \
     "$STAGE/etc/default" \
     "$STAGE/lib/systemd/system" \
+    "$STAGE/usr/share/applications" \
     "$STAGE/usr/share/pixmaps" \
     "$STAGE/usr/share/doc/utools"
 
@@ -118,12 +119,14 @@ rm -f \
 
 ln -s /usr/lib/utools/utools-cli "$STAGE/usr/bin/utools-cli"
 
+install -m 0755 "$SCRIPT_DIR/launcher/utools" "$STAGE/usr/bin/utools"
+install -m 0644 "$SCRIPT_DIR/applications/utools.desktop" "$STAGE/usr/share/applications/utools.desktop"
 install -m 0644 "$SCRIPT_DIR/etc/default/utools" "$STAGE/etc/default/utools"
 install -m 0644 "$SCRIPT_DIR/systemd/utools.service" "$STAGE/lib/systemd/system/utools.service"
 install -m 0644 "$REPO_ROOT/UTools.Web/wwwroot/icon.png" "$STAGE/usr/share/pixmaps/utools.png"
 install -m 0644 "$SCRIPT_DIR/copyright" "$STAGE/usr/share/doc/utools/copyright"
 
-chmod 0755 "$STAGE/usr/lib/utools/UTools.Web" "$STAGE/usr/lib/utools/utools-cli"
+chmod 0755 "$STAGE/usr/lib/utools/UTools.Web" "$STAGE/usr/lib/utools/utools-cli" "$STAGE/usr/bin/utools"
 
 cp "$SCRIPT_DIR/DEBIAN/conffiles" "$STAGE/DEBIAN/conffiles"
 cp "$SCRIPT_DIR/DEBIAN/postinst" "$STAGE/DEBIAN/postinst"
@@ -131,6 +134,8 @@ cp "$SCRIPT_DIR/DEBIAN/prerm" "$STAGE/DEBIAN/prerm"
 cp "$SCRIPT_DIR/DEBIAN/postrm" "$STAGE/DEBIAN/postrm"
 
 sed -i 's/\r$//' \
+    "$STAGE/usr/bin/utools" \
+    "$STAGE/usr/share/applications/utools.desktop" \
     "$STAGE/etc/default/utools" \
     "$STAGE/lib/systemd/system/utools.service" \
     "$STAGE/usr/share/doc/utools/copyright" \
@@ -158,7 +163,9 @@ Description: UTools Linux administration web interface and CLI
  UTools provides a Blazor Server web interface and a companion CLI tool
  (utools-cli) for administering Linux systems: users and groups, APT/dpkg
  packages, networking (NetworkManager/Netplan), disks and RAID, UFW
- firewall, Samba network shares, and backups.
+ firewall, Samba network shares, backups, and system settings (SSH,
+ console locale, date/time and NTP, swap, journald/coredump limits,
+ power actions, HTTPS, and service/manual/one-shot runtime modes).
  .
  The web service runs as the unprivileged 'utools' system user and
  authenticates sessions via real Linux system accounts using su/sudo.

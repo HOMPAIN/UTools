@@ -14,6 +14,7 @@ using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Shares;
+using UTools.Modules.SystemSettings;
 using UTools.Modules.Users;
 
 ILinuxCommandRunner commandRunner = new LinuxCommandRunner();
@@ -33,6 +34,7 @@ using IFirewallChangeCoordinator firewallChangeCoordinator = new FirewallChangeC
 IBackupManagementService backupService = new LinuxBackupManagementService(commandRunner, fileAccessor);
 using IBackupJobCoordinator backupJobCoordinator = new BackupJobCoordinator(commandRunner, fileAccessor, backupService);
 IShareManagementService shareService = new LinuxShareManagementService(commandRunner, fileAccessor, firewallService);
+ISystemSettingsService systemService = new LinuxSystemSettingsService(commandRunner, fileAccessor);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -67,6 +69,8 @@ try
         "self-test-backups" => await BackupsCliCommands.HandleSelfTestBackupsAsync(subArgs, commandRunner, fileAccessor, authService, backupService, backupJobCoordinator, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         "shares" => await SharesCliCommands.HandleSharesAsync(subArgs, shareService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
         "self-test-shares" => await SharesCliCommands.HandleSelfTestSharesAsync(subArgs, commandRunner, fileAccessor, authService, shareService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
+        "system" => await SystemCliCommands.HandleSystemAsync(subArgs, systemService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
+        "self-test-system" => await SystemCliCommands.HandleSelfTestSystemAsync(subArgs, commandRunner, fileAccessor, authService, systemService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -3551,5 +3555,15 @@ static void PrintUsage()
           shares service --action start|stop|restart|reload|enable-boot|disable-boot [--user <name> --pass-env <VAR>] [--json]
           shares set-workgroup --workgroup <NAME> [--user <name> --pass-env <VAR>] [--json]
           self-test-shares [--user <name> --pass-env <VAR>] [--json]
+          system status [--user <name> --pass-env <VAR>] [--json]
+          system ssh [--enable|--disable] [--auth-mode password|key-only] [--root-login no|key-only|yes] [--port <N>] [--force-no-keys] [--open-ufw] [--user <name> --pass-env <VAR>] [--json]
+          system locale --lang <LOCALE> [--generate <l1,l2>] [--user <name> --pass-env <VAR>] [--json]
+          system time [--timezone <TZ>] [--enable|--disable] [--servers <s1,s2>] [--datetime "YYYY-MM-DD HH:MM:SS"] [--user <name> --pass-env <VAR>] [--json]
+          system swap [--mount <dir> --size-mb <N>] [--swappiness <0..100>] [--user <name> --pass-env <VAR>] [--json]
+          system logs [--storage auto|persistent|volatile] [--max-mb <N>] [--runtime-max-mb <N>] [--retention-days <N>] [--vacuum] [--user <name> --pass-env <VAR>] [--json]
+          system coredump [--enable|--disable] [--max-mb <N>] [--vacuum] [--user <name> --pass-env <VAR>] [--json]
+          system utools-config [--bind <ip>] [--port <N>] [--https|--http] [--mode service|manual|oneshot] [--apply] [--user <name> --pass-env <VAR>] [--json]
+          system power --action reboot|poweroff|cancel [--user <name> --pass-env <VAR>] [--json]
+          self-test-system [--user <name> --pass-env <VAR>] [--json]
         """);
 }

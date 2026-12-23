@@ -8,6 +8,7 @@ using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Shares;
+using UTools.Modules.SystemSettings;
 using UTools.Modules.Users;
 
 namespace UTools.Web.Components.Shared;
@@ -1103,4 +1104,66 @@ public static class UiText
         ShareUserAccessLevel.ReadWrite => "Чтение и запись",
         _ => level.ToString()
     };
+
+    // ---------- System Settings ----------
+
+    public static string SshAuthModeName(SshAuthMode mode) => mode switch
+    {
+        SshAuthMode.PasswordAndKey => "Пароль и SSH-ключ",
+        SshAuthMode.KeyOnly => "Только по SSH-ключу",
+        _ => mode.ToString()
+    };
+
+    public static string SshRootLoginPolicyName(SshRootLoginPolicy policy) => policy switch
+    {
+        SshRootLoginPolicy.Disabled => "Запрещён",
+        SshRootLoginPolicy.KeyOnly => "Только по ключу",
+        SshRootLoginPolicy.Allowed => "Разрешён (пароль и ключ)",
+        _ => policy.ToString()
+    };
+
+    public static string JournalStorageModeName(JournalStorageMode mode) => mode switch
+    {
+        JournalStorageMode.Auto => "Авто (как в системе)",
+        JournalStorageMode.Persistent => "На диске (persistent)",
+        JournalStorageMode.Volatile => "Только в ОЗУ (volatile)",
+        _ => mode.ToString()
+    };
+
+    public static string UToolsOperatingModeName(UToolsOperatingMode mode) => mode switch
+    {
+        UToolsOperatingMode.Service => "Служба (автозапуск)",
+        UToolsOperatingMode.Manual => "Обычное приложение",
+        UToolsOperatingMode.OneShot => "Разовый запуск",
+        _ => mode.ToString()
+    };
+
+    public static Color UToolsOperatingModeColor(UToolsOperatingMode mode) => mode switch
+    {
+        UToolsOperatingMode.Service => Color.Success,
+        UToolsOperatingMode.Manual => Color.Info,
+        UToolsOperatingMode.OneShot => Color.Warning,
+        _ => Color.Default
+    };
+
+    public static string FormatUptime(long uptimeSeconds)
+    {
+        if (uptimeSeconds < 0)
+        {
+            uptimeSeconds = 0;
+        }
+
+        TimeSpan ts = TimeSpan.FromSeconds(uptimeSeconds);
+        if (ts.TotalDays >= 1)
+        {
+            return $"{(int)ts.TotalDays} д {ts.Hours} ч {ts.Minutes} м";
+        }
+
+        if (ts.TotalHours >= 1)
+        {
+            return $"{ts.Hours} ч {ts.Minutes} м";
+        }
+
+        return $"{ts.Minutes} м {ts.Seconds} с";
+    }
 }

@@ -1,3 +1,7 @@
 # UTools web service configuration
+UTOOLS_BIND_ADDRESS=0.0.0.0
+UTOOLS_PORT=5080
+UTOOLS_HTTPS=false
+UTOOLS_MODE=service
 ASPNETCORE_URLS=http://0.0.0.0:5080
 ASPNETCORE_ENVIRONMENT=Production

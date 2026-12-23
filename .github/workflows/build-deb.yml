@@ -95,6 +95,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./dist/utools_*.deb
           utools-cli --help
+          test -x /usr/bin/utools
+          /usr/bin/utools --help
+          test -f /usr/share/applications/utools.desktop
           test -x /usr/lib/utools/UTools.Web
           id utools
           test -f /etc/default/utools

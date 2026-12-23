@@ -1,0 +1,254 @@
+#!/bin/sh
+set -eu
+
+CONFIG_FILE="/etc/default/utools"
+WEB_BIN="/usr/lib/utools/UTools.Web"
+SERVICE_NAME="utools.service"
+
+UTOOLS_BIND_ADDRESS="0.0.0.0"
+UTOOLS_PORT="5080"
+UTOOLS_HTTPS="false"
+UTOOLS_MODE="manual"
+ASPNETCORE_URLS=""
+ASPNETCORE_ENVIRONMENT="Production"
+
+read_kv_file() {
+    if [ ! -r "$CONFIG_FILE" ]; then
+        return
+    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            ''|'#'*) continue ;;
+        esac
+        key="${line%%=*}"
+        val="${line#*=}"
+        key="$(printf '%s' "$key" | tr -d ' \t\r')"
+        val="$(printf '%s' "$val" | tr -d '\r')"
+        case "$val" in
+            \"*\") val="${val#\"}"; val="${val%\"}" ;;
+            \'*\') val="${val#\'}"; val="${val%\'}" ;;
+        esac
+        case "$key" in
+            UTOOLS_BIND_ADDRESS) UTOOLS_BIND_ADDRESS="$val" ;;
+            UTOOLS_PORT) UTOOLS_PORT="$val" ;;
+            UTOOLS_HTTPS) UTOOLS_HTTPS="$val" ;;
+            UTOOLS_MODE) UTOOLS_MODE="$val" ;;
+            ASPNETCORE_URLS) ASPNETCORE_URLS="$val" ;;
+            ASPNETCORE_ENVIRONMENT) ASPNETCORE_ENVIRONMENT="$val" ;;
+        esac
+    done < "$CONFIG_FILE"
+}
+
+compute_url() {
+    if [ -n "$ASPNETCORE_URLS" ]; then
+        printf '%s' "${ASPNETCORE_URLS%%;*}"
+        return
+    fi
+    scheme="http"
+    case "$(printf '%s' "$UTOOLS_HTTPS" | tr '[:upper:]' '[:lower:]')" in
+        true|yes|1) scheme="https" ;;
+    esac
+    host="$UTOOLS_BIND_ADDRESS"
+    case "$host" in
+        *:*)
+            case "$host" in
+                \[*\]) ;;
+                *) host="[$host]" ;;
+            esac
+            ;;
+    esac
+    printf '%s://%s:%s' "$scheme" "$host" "$UTOOLS_PORT"
+}
+
+browser_url() {
+    url="$1"
+    printf '%s' "$url" | sed -e 's|//0\.0\.0\.0:|//127.0.0.1:|' -e 's|//\[::\]:|//127.0.0.1:|'
+}
+
+UID_NUM="$(id -u)"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+PID_FILE="$RUNTIME_DIR/utools-$UID_NUM.pid"
+STATE_DIR="${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/utools"
+if mkdir -p "$STATE_DIR" 2>/dev/null && [ -w "$STATE_DIR" ]; then
+    LOG_FILE="$STATE_DIR/utools-web.log"
+else
+    LOG_FILE="/tmp/utools-web-$UID_NUM.log"
+fi
+
+is_service_active() {
+    command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null
+}
+
+read_pid() {
+    if [ -r "$PID_FILE" ]; then
+        pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+        case "$pid" in
+            ''|*[!0-9]*) return 1 ;;
+        esac
+        if kill -0 "$pid" 2>/dev/null; then
+            printf '%s' "$pid"
+            return 0
+        fi
+        rm -f "$PID_FILE" 2>/dev/null || true
+    fi
+    return 1
+}
+
+open_browser_if_requested() {
+    open_flag="$1"
+    target_url="$2"
+    if [ "$open_flag" != "1" ]; then
+        return
+    fi
+    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null 2>&1; then
+        nohup xdg-open "$(browser_url "$target_url")" >/dev/null 2>&1 </dev/null &
+    fi
+}
+
+usage() {
+    cat <<'EOF'
+Usage: utools [start|stop|restart|status|run] [--open|--no-open]
+
+Commands:
+  start [--open|--no-open]   Start UTools in the background (default command)
+  stop                       Stop a manually launched UTools process
+  restart [--no-open]        Restart a manually launched UTools process
+  status                     Show whether UTools is running and its URL
+  run                        Run UTools in the foreground
+  -h, --help                 Show this help message
+EOF
+}
+
+read_kv_file
+TARGET_URL="$(compute_url)"
+
+CMD="${1:-start}"
+if [ "$#" -gt 0 ]; then
+    shift
+fi
+
+OPEN_BROWSER="0"
+for arg in "$@"; do
+    case "$arg" in
+        --open) OPEN_BROWSER="1" ;;
+        --no-open) OPEN_BROWSER="0" ;;
+        -h|--help) usage; exit 0 ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+case "$CMD" in
+    -h|--help|help)
+        usage
+        exit 0
+        ;;
+    status)
+        if is_service_active; then
+            echo "UTools is running as systemd service ($SERVICE_NAME)."
+            echo "Mode: service | URL: $TARGET_URL"
+            exit 0
+        fi
+        if pid="$(read_pid)"; then
+            echo "UTools is running (PID $pid)."
+            echo "Mode: $UTOOLS_MODE | URL: $TARGET_URL"
+            exit 0
+        fi
+        echo "UTools is not running."
+        echo "Configured mode: $UTOOLS_MODE | URL: $TARGET_URL"
+        exit 3
+        ;;
+    stop)
+        if is_service_active; then
+            echo "UTools is running as systemd service ($SERVICE_NAME)." >&2
+            echo "Use 'sudo systemctl stop $SERVICE_NAME' to stop the service." >&2
+            exit 1
+        fi
+        if pid="$(read_pid)"; then
+            kill "$pid" 2>/dev/null || true
+            i=0
+            while [ "$i" -lt 20 ] && kill -0 "$pid" 2>/dev/null; do
+                sleep 0.25
+                i=$((i + 1))
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+                kill -9 "$pid" 2>/dev/null || true
+            fi
+            rm -f "$PID_FILE" 2>/dev/null || true
+            echo "UTools stopped."
+            exit 0
+        fi
+        echo "UTools is not running."
+        exit 0
+        ;;
+    run)
+        if [ ! -x "$WEB_BIN" ]; then
+            echo "UTools binary not found: $WEB_BIN" >&2
+            exit 1
+        fi
+        export UTOOLS_BIND_ADDRESS UTOOLS_PORT UTOOLS_HTTPS UTOOLS_MODE ASPNETCORE_ENVIRONMENT
+        export ASPNETCORE_URLS="$TARGET_URL"
+        export ASPNETCORE_CONTENTROOT="/usr/lib/utools"
+        cd /usr/lib/utools
+        exec "$WEB_BIN"
+        ;;
+    start)
+        if is_service_active; then
+            echo "UTools service ($SERVICE_NAME) is already running at $TARGET_URL"
+            open_browser_if_requested "$OPEN_BROWSER" "$TARGET_URL"
+            exit 0
+        fi
+        if pid="$(read_pid)"; then
+            echo "UTools is already running (PID $pid) at $TARGET_URL"
+            open_browser_if_requested "$OPEN_BROWSER" "$TARGET_URL"
+            exit 0
+        fi
+        if [ ! -x "$WEB_BIN" ]; then
+            echo "UTools binary not found: $WEB_BIN" >&2
+            exit 1
+        fi
+        (
+            cd /usr/lib/utools
+            export UTOOLS_BIND_ADDRESS UTOOLS_PORT UTOOLS_HTTPS UTOOLS_MODE ASPNETCORE_ENVIRONMENT
+            export ASPNETCORE_URLS="$TARGET_URL"
+            export ASPNETCORE_CONTENTROOT="/usr/lib/utools"
+            nohup "$WEB_BIN" >>"$LOG_FILE" 2>&1 </dev/null &
+            echo $! > "$PID_FILE"
+        )
+        new_pid="$(cat "$PID_FILE")"
+        i=0
+        while [ "$i" -lt 40 ]; do
+            if ! kill -0 "$new_pid" 2>/dev/null; then
+                echo "UTools exited unexpectedly. Check log: $LOG_FILE" >&2
+                rm -f "$PID_FILE" 2>/dev/null || true
+                exit 1
+            fi
+            if grep -q "Now listening on:" "$LOG_FILE" 2>/dev/null; then
+                break
+            fi
+            sleep 0.25
+            i=$((i + 1))
+        done
+        echo "UTools started (PID $new_pid, mode: $UTOOLS_MODE)."
+        echo "URL: $TARGET_URL"
+        echo "Log: $LOG_FILE"
+        open_browser_if_requested "$OPEN_BROWSER" "$TARGET_URL"
+        exit 0
+        ;;
+    restart)
+        "$0" stop || true
+        if [ "$OPEN_BROWSER" = "1" ]; then
+            exec "$0" start --open
+        else
+            exec "$0" start --no-open
+        fi
+        ;;
+    *)
+        echo "Unknown command: $CMD" >&2
+        usage >&2
+        exit 2
+        ;;
+esac

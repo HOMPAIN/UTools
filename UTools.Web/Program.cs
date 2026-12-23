@@ -1,3 +1,5 @@
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.Net.Http.Headers;
 using MudBlazor.Services;
 using UTools.CommandRunner.Abstractions;
@@ -12,11 +14,29 @@ using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Shares;
+using UTools.Modules.SystemSettings;
 using UTools.Modules.Users;
 using UTools.Web.Components;
 using UTools.Web.Services;
 
+UToolsStartupConfig startupConfig = UToolsHostBootstrap.ResolveStartupConfig(args);
+X509Certificate2? selfSignedCert = null;
+
 var builder = WebApplication.CreateBuilder(args);
+
+if (startupConfig.UseHttps)
+{
+    selfSignedCert = UToolsHostBootstrap.LoadOrCreateSelfSignedCertificate(startupConfig.BindAddress);
+    builder.WebHost.ConfigureKestrel(kestrel =>
+    {
+        kestrel.ConfigureHttpsDefaults(https =>
+        {
+            https.ServerCertificate = selfSignedCert;
+        });
+    });
+}
+
+builder.WebHost.UseUrls(startupConfig.Url);
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
@@ -24,6 +44,7 @@ builder.Services.AddRazorComponents()
 builder.Services.AddMudServices();
 
 // Linux execution layer and domain services are stateless: all per-user state travels in UserExecutionSession.
+builder.Services.AddSingleton(startupConfig);
 builder.Services.AddSingleton<ILinuxCommandRunner, LinuxCommandRunner>();
 builder.Services.AddSingleton<ILinuxAuthService, LinuxAuthService>();
 builder.Services.AddSingleton<ILinuxFileAccessor, LinuxFileAccessor>();
@@ -41,13 +62,23 @@ builder.Services.AddSingleton<IFirewallChangeCoordinator, FirewallChangeCoordina
 builder.Services.AddSingleton<IBackupManagementService, LinuxBackupManagementService>();
 builder.Services.AddSingleton<IBackupJobCoordinator, BackupJobCoordinator>();
 builder.Services.AddSingleton<IShareManagementService, LinuxShareManagementService>();
+builder.Services.AddSingleton<LinuxSystemSettingsService>();
+builder.Services.AddSingleton<ISystemSettingsService>(sp => sp.GetRequiredService<LinuxSystemSettingsService>());
+builder.Services.AddSingleton<ISystemBackgroundActivityTracker>(sp => sp.GetRequiredService<LinuxSystemSettingsService>());
 
 // Scoped in Blazor Server == one instance per circuit. Disposing the circuit zeroes the in-memory password.
 builder.Services.AddScoped<WebSessionState>();
+builder.Services.AddScoped<CircuitHandler, UToolsCircuitHandler>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<BackupDownloadTicketService>();
+builder.Services.AddSingleton<UToolsLifecycleMonitor>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<UToolsLifecycleMonitor>());
 
 var app = builder.Build();
+if (selfSignedCert is not null)
+{
+    app.Lifetime.ApplicationStopped.Register(() => selfSignedCert.Dispose());
+}
 
 if (!app.Environment.IsDevelopment())
 {
@@ -74,6 +105,7 @@ app.MapGet("/api/backups/download/{token}", async (
     }
 
     (UserExecutionSession clonedSession, string backupId) = ticket.Value;
+    using IDisposable downloadScope = ticketService.BeginDownloadScope();
     try
     {
         ModuleResult<BackupDownloadMetadataDto> metaRes = await backupService

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=UTools
+GenericName=Linux System Administration
+GenericName[ru]=Администрирование Linux
+Comment=Start UTools web administration panel
+Comment[ru]=Запуск веб-панели администрирования UTools
+Exec=/usr/bin/utools start --open
+Icon=utools
+Terminal=false
+Categories=System;Settings;
+Keywords=linux;admin;utools;settings;system;

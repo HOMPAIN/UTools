@@ -13,7 +13,16 @@ public sealed class BackupDownloadTicketService : IDisposable
 
     private readonly Lock _sync = new();
     private readonly Dictionary<string, TicketEntry> _tickets = new(StringComparer.Ordinal);
+    private int _activeDownloadsCount;
     private bool _disposed;
+
+    public int ActiveDownloadsCount => Volatile.Read(ref _activeDownloadsCount);
+
+    public IDisposable BeginDownloadScope()
+    {
+        Interlocked.Increment(ref _activeDownloadsCount);
+        return new DownloadScope(this);
+    }
 
     /// <summary>
     /// Issues a single-use download ticket for the given backup item and clones the caller's execution session.
@@ -170,6 +179,19 @@ public sealed class BackupDownloadTicketService : IDisposable
         foreach (UserExecutionSession session in sessions)
         {
             session.Dispose();
+        }
+    }
+
+    private sealed class DownloadScope(BackupDownloadTicketService owner) : IDisposable
+    {
+        private int _disposedFlag;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposedFlag, 1) == 0)
+            {
+                Interlocked.Decrement(ref owner._activeDownloadsCount);
+            }
         }
     }
 

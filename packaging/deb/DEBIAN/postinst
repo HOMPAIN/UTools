@@ -16,14 +16,30 @@ case "$1" in
                 utools
         fi
 
-        mkdir -p /var/lib/utools
-        chown utools:utools /var/lib/utools
+        mkdir -p /var/lib/utools /var/lib/utools/tls
+        chown -R utools:utools /var/lib/utools
         chmod 0750 /var/lib/utools
+        chmod 0700 /var/lib/utools/tls
+
+        MODE="service"
+        if [ -r /etc/default/utools ]; then
+            PARSED_MODE="$(grep -E '^UTOOLS_MODE=' /etc/default/utools | tail -n 1 | cut -d= -f2- | tr -d ' \t\r\"'"'" | tr '[:upper:]' '[:lower:]' || true)"
+            if [ -n "$PARSED_MODE" ]; then
+                MODE="$PARSED_MODE"
+            fi
+        fi
 
         if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
             systemctl daemon-reload || true
-            systemctl enable utools.service >/dev/null 2>&1 || true
-            systemctl restart utools.service || true
+            case "$MODE" in
+                manual|oneshot|one-shot|app|application|single)
+                    systemctl disable utools.service >/dev/null 2>&1 || true
+                    ;;
+                *)
+                    systemctl enable utools.service >/dev/null 2>&1 || true
+                    systemctl restart utools.service || true
+                    ;;
+            esac
         fi
         ;;
 esac

@@ -97,6 +97,29 @@ h1:focus {
         content: "Произошла ошибка."
     }
 
+/* ---------- Card & Surface Separation ---------- */
+
+.mud-paper-outlined,
+.mud-table,
+.mud-table-outlined {
+    border: 1px solid var(--mud-palette-lines-default);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.mud-paper-outlined .mud-paper-outlined,
+.mud-paper-outlined .mud-table,
+.mud-paper-outlined .mud-table-outlined,
+.mud-dialog .mud-paper-outlined,
+.mud-dialog .mud-table,
+.mud-dialog .mud-table-outlined {
+    box-shadow: none;
+}
+
+.utools-tabs-card,
+.utools-tabs-card .mud-tabs-panels {
+    background-color: var(--mud-palette-surface);
+}
+
 /* ---------- Disk Management ---------- */
 
 .utools-disks-layout {
@@ -120,6 +143,7 @@ h1:focus {
     border-radius: var(--mud-default-borderradius, 4px);
     overflow: hidden;
     background-color: var(--mud-palette-background-gray);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .utools-disk-card {

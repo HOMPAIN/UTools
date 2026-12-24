@@ -13,6 +13,7 @@ using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
+using UTools.Modules.Services;
 using UTools.Modules.Shares;
 using UTools.Modules.SystemInfo;
 using UTools.Modules.SystemSettings;
@@ -37,6 +38,7 @@ using IBackupJobCoordinator backupJobCoordinator = new BackupJobCoordinator(comm
 IShareManagementService shareService = new LinuxShareManagementService(commandRunner, fileAccessor, firewallService);
 ISystemSettingsService systemService = new LinuxSystemSettingsService(commandRunner, fileAccessor);
 ISystemInfoService systemInfoService = new LinuxSystemInfoService(commandRunner, fileAccessor);
+IServiceManagementService serviceManagementService = new LinuxServiceManagementService(commandRunner, fileAccessor);
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 {
@@ -75,6 +77,8 @@ try
         "self-test-system" => await SystemCliCommands.HandleSelfTestSystemAsync(subArgs, commandRunner, fileAccessor, authService, systemService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         "about" => await AboutCliCommands.HandleAboutAsync(subArgs, systemInfoService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
         "self-test-about" => await AboutCliCommands.HandleSelfTestAboutAsync(subArgs, authService, systemInfoService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
+        "services" => await ServicesCliCommands.HandleServicesAsync(subArgs, serviceManagementService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
+        "self-test-services" => await ServicesCliCommands.HandleSelfTestServicesAsync(subArgs, commandRunner, fileAccessor, authService, serviceManagementService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         _ => WriteUsageError($"Unknown command '{subcommand}'.", subArgs.Contains("--json"))
     };
 }
@@ -3571,5 +3575,14 @@ static void PrintUsage()
           self-test-system [--user <name> --pass-env <VAR>] [--json]
           about [status] [--refresh] [--user <name> --pass-env <VAR>] [--json]
           self-test-about [--user <name> --pass-env <VAR>] [--json]
+          services list [--all-templates] [--sample-cpu] [--user <name> --pass-env <VAR>] [--json]
+          services details <unit> [--user <name> --pass-env <VAR>] [--json]
+          services logs <unit> [--lines <N>] [--priority all|info|warning|error] [--all-boots] [--search <text>] [--user <name> --pass-env <VAR>] [--json]
+          services timers|boot [--user <name> --pass-env <VAR>] [--json]
+          services control <unit> <start|stop|restart|reload|enable|enable-now|disable|disable-now|mask|unmask|reset-failed|daemon-reload> [--confirm-critical] [--user <name> --pass-env <VAR>] [--json]
+          services override-get <unit> [--user <name> --pass-env <VAR>] [--json]
+          services override-clear <unit> [--restart] [--user <name> --pass-env <VAR>] [--json]
+          services delete-custom <unit> [--user <name> --pass-env <VAR>] [--json]
+          self-test-services [--user <name> --pass-env <VAR>] [--json]
         """);
 }

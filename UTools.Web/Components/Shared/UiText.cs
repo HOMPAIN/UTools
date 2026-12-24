@@ -7,6 +7,7 @@ using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
+using UTools.Modules.Services;
 using UTools.Modules.Shares;
 using UTools.Modules.SystemSettings;
 using UTools.Modules.Users;
@@ -1197,4 +1198,94 @@ public static class UiText
         >= 65 => Color.Warning,
         _ => Color.Success
     };
+
+    // ---------- Services (systemd) ----------
+
+    public static string ServiceActiveName(ServiceActiveCategory cat) => cat switch
+    {
+        ServiceActiveCategory.ActiveRunning => "Работает",
+        ServiceActiveCategory.ActiveExited => "Завершена (exited)",
+        ServiceActiveCategory.ReloadingOrTransitioning => "Переход",
+        ServiceActiveCategory.Failed => "Ошибка",
+        ServiceActiveCategory.Inactive => "Остановлена",
+        _ => "Неизвестно"
+    };
+
+    public static Color ServiceActiveColor(ServiceActiveCategory cat) => cat switch
+    {
+        ServiceActiveCategory.ActiveRunning => Color.Success,
+        ServiceActiveCategory.ActiveExited => Color.Info,
+        ServiceActiveCategory.ReloadingOrTransitioning => Color.Warning,
+        ServiceActiveCategory.Failed => Color.Error,
+        _ => Color.Default
+    };
+
+    public static string ServiceEnablementName(ServiceEnablementCategory cat) => cat switch
+    {
+        ServiceEnablementCategory.Enabled => "Включён",
+        ServiceEnablementCategory.Disabled => "Отключён",
+        ServiceEnablementCategory.Static => "Статическая",
+        ServiceEnablementCategory.Masked => "Заблокирована",
+        ServiceEnablementCategory.Indirect => "Косвенный",
+        ServiceEnablementCategory.Generated => "Сгенерирована",
+        _ => "Другое"
+    };
+
+    public static Color ServiceEnablementColor(ServiceEnablementCategory cat) => cat switch
+    {
+        ServiceEnablementCategory.Enabled => Color.Success,
+        ServiceEnablementCategory.Masked => Color.Error,
+        ServiceEnablementCategory.Disabled => Color.Default,
+        _ => Color.Info
+    };
+
+    public static string ServiceRestartPolicyName(ServiceRestartPolicy policy) => policy switch
+    {
+        ServiceRestartPolicy.Unspecified => "Не задано (по умолчанию)",
+        ServiceRestartPolicy.No => "Не перезапускать (no)",
+        ServiceRestartPolicy.OnFailure => "При ошибке (on-failure)",
+        ServiceRestartPolicy.Always => "Всегда (always)",
+        ServiceRestartPolicy.OnAbnormal => "При сбое (on-abnormal)",
+        _ => policy.ToString()
+    };
+
+    public static string CustomServiceTypeName(CustomServiceType type) => type switch
+    {
+        CustomServiceType.Simple => "simple (обычный процесс)",
+        CustomServiceType.Oneshot => "oneshot (разовая задача)",
+        CustomServiceType.Forking => "forking (демон с fork)",
+        CustomServiceType.Notify => "notify (с sd_notify)",
+        _ => type.ToString()
+    };
+
+    public static string TimerOriginName(TimerOriginKind origin) => origin switch
+    {
+        TimerOriginKind.UToolsService => "UTools",
+        TimerOriginKind.UToolsBackup => "Бэкап UTools",
+        _ => "Системный"
+    };
+
+    public static Color TimerOriginColor(TimerOriginKind origin) => origin switch
+    {
+        TimerOriginKind.UToolsService => Color.Primary,
+        TimerOriginKind.UToolsBackup => Color.Secondary,
+        _ => Color.Default
+    };
+
+    public static string FormatBytesCompact(long? bytes)
+    {
+        if (bytes is null or < 0)
+        {
+            return "—";
+        }
+
+        double val = bytes.Value;
+        if (val < 1024) return $"{val:0} Б";
+        if (val < 1024 * 1024) return $"{(val / 1024.0).ToString("0.0", CultureInfo.InvariantCulture)} КиБ";
+        if (val < 1024L * 1024L * 1024L) return $"{(val / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)} МиБ";
+        return $"{(val / (1024.0 * 1024.0 * 1024.0)).ToString("0.00", CultureInfo.InvariantCulture)} ГиБ";
+    }
+
+    public static string BuildServiceGoogleSearchUrl(string unitName) =>
+        "https://www.google.com/search?q=" + Uri.EscapeDataString($"linux systemd {unitName} что за служба");
 }

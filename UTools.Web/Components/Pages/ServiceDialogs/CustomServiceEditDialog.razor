@@ -1,0 +1,347 @@
+@inject IServiceManagementService ServiceManager
+@inject WebSessionState SessionState
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@(IsEditMode ? Icons.Material.Filled.Edit : Icons.Material.Filled.AddCircle)" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">@(IsEditMode ? $"Изменить службу: {ExistingUnitName}" : "Создать пользовательскую службу")</MudText>
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <ErrorAlert Title="Не удалось сохранить службу" Code="_errorCode" Message="@_error" />
+        }
+
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string"
+                              @bind-Value="_slug"
+                              Label="Имя службы (slug)"
+                              Placeholder="my-worker"
+                              HelperText="Без .service: строчные латинские буквы, цифры, '-' или '_'"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Disabled="IsEditMode"
+                              Required="true"
+                              Class="utools-mono" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="CustomServiceType" @bind-Value="_serviceType" Label="Тип службы (Type)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (CustomServiceType t in Enum.GetValues<CustomServiceType>())
+                    {
+                        <MudSelectItem T="CustomServiceType" Value="t">@UiText.CustomServiceTypeName(t)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudTextField T="string"
+                              @bind-Value="_description"
+                              Label="Описание"
+                              Placeholder="Например: Фоновый скрипт синхронизации"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense" />
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudTextField T="string"
+                              @bind-Value="_execStart"
+                              Label="Команда запуска (ExecStart)"
+                              Placeholder="/usr/bin/python3 /opt/myapp/run.py"
+                              HelperText="Обязательно с абсолютным путём к исполняемому файлу"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Required="true"
+                              Class="utools-mono" />
+            </MudItem>
+
+            <MudItem xs="12">
+                <ServerFolderPathField @bind-Value="_workingDirectory"
+                                       Label="Рабочая папка"
+                                       AllowRoot="true"
+                                       Clearable="true"
+                                       HelperText="Локальный каталог запуска службы (необязательно)" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string"
+                              @bind-Value="_runAsUser"
+                              Label="Пользователь (User)"
+                              Placeholder="Оставьте пустым для root"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Class="utools-mono" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string"
+                              @bind-Value="_runAsGroup"
+                              Label="Группа (Group)"
+                              Placeholder="Необязательно"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Class="utools-mono" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudSelect T="ServiceRestartPolicy" @bind-Value="_restartPolicy" Label="Автоперезапуск (Restart)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (ServiceRestartPolicy p in Enum.GetValues<ServiceRestartPolicy>())
+                    {
+                        <MudSelectItem T="ServiceRestartPolicy" Value="p">@UiText.ServiceRestartPolicyName(p)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int"
+                                 @bind-Value="_restartSec"
+                                 Label="Пауза перед перезапуском (сек)"
+                                 Min="1" Max="3600"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int?"
+                                 @bind-Value="_memoryMaxMb"
+                                 Label="Лимит ОЗУ MemoryMax (МБ)"
+                                 Min="16" Max="1048576"
+                                 Clearable="true"
+                                 Placeholder="Без лимита"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int?"
+                                 @bind-Value="_cpuQuotaPct"
+                                 Label="Квота CPU (CPUQuota, %)"
+                                 Min="5" Max="1600"
+                                 Clearable="true"
+                                 Placeholder="Без лимита"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" />
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudCheckBox T="bool" @bind-Value="_afterNetworkOnline" Label="Ждать готовность сети (network-online.target)" Dense="true" Color="Color.Primary" />
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudDivider Class="my-1" />
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+                    <MudText Typo="Typo.subtitle2"><b>Переменные окружения (Environment)</b></MudText>
+                    <MudSpacer />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="AddEnvVar">
+                        Добавить переменную
+                    </MudButton>
+                </MudStack>
+                @for (int i = 0; i < _envVars.Count; i++)
+                {
+                    int idx = i;
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-1">
+                        <MudTextField T="string" @bind-Value="_envVars[idx].Key" Placeholder="KEY" Variant="Variant.Outlined" Margin="Margin.Dense" Class="utools-mono" Style="max-width: 220px;" />
+                        <MudTextField T="string" @bind-Value="_envVars[idx].Value" Placeholder="value" Variant="Variant.Outlined" Margin="Margin.Dense" Class="utools-mono" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => _envVars.RemoveAt(idx))" />
+                    </MudStack>
+                }
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudDivider Class="my-1" />
+                <MudSwitch T="bool" @bind-Value="_attachTimer" Color="Color.Primary" Label="Запускать по расписанию (создать systemd-таймер)" />
+            </MudItem>
+
+            @if (_attachTimer)
+            {
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="TimerSchedulePreset" Value="_timerPreset" ValueChanged="OnTimerPresetChanged" Label="Расписание" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Every15Minutes">Каждые 15 минут</MudSelectItem>
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Hourly">Каждый час</MudSelectItem>
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Daily">Раз в сутки (03:00)</MudSelectItem>
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Weekly">Раз в неделю (Пн 04:00)</MudSelectItem>
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.CustomOnCalendar">Своё выражение OnCalendar</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string"
+                                  @bind-Value="_timerOnCalendar"
+                                  Label="OnCalendar"
+                                  Placeholder="*-*-* 03:00:00"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Class="utools-mono" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudCheckBox T="bool" @bind-Value="_timerPersistent" Label="Persistent (догнать пропущенный запуск после включения)" Dense="true" Color="Color.Primary" />
+                </MudItem>
+            }
+
+            <MudItem xs="12">
+                <MudCheckBox T="bool" @bind-Value="_enableAndStartNow"
+                             Label="@(IsEditMode ? "Перезапустить службу/таймер после сохранения" : "Включить автозапуск и запустить сразу")"
+                             Dense="true" Color="Color.Success" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_saving">Отмена</MudButton>
+        <MudButton OnClick="SaveAsync" Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving">
+            @if (_saving)
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" Class="mr-2" />
+            }
+            @(IsEditMode ? "Сохранить изменения" : "Создать службу")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public CustomServiceSpecDto? ExistingSpec { get; set; }
+
+    private bool IsEditMode => ExistingSpec is not null;
+    private string ExistingUnitName => ExistingSpec?.UnitName ?? string.Empty;
+
+    private string _slug = string.Empty;
+    private string _description = string.Empty;
+    private string _execStart = string.Empty;
+    private string _workingDirectory = string.Empty;
+    private string _runAsUser = string.Empty;
+    private string _runAsGroup = string.Empty;
+    private CustomServiceType _serviceType = CustomServiceType.Simple;
+    private ServiceRestartPolicy _restartPolicy = ServiceRestartPolicy.OnFailure;
+    private int _restartSec = 5;
+    private bool _afterNetworkOnline;
+    private int? _memoryMaxMb;
+    private int? _cpuQuotaPct;
+    private List<MutableEnvVar> _envVars = [];
+    private bool _attachTimer;
+    private TimerSchedulePreset _timerPreset = TimerSchedulePreset.Daily;
+    private string _timerOnCalendar = "*-*-* 03:00:00";
+    private bool _timerPersistent = true;
+    private bool _enableAndStartNow = true;
+
+    private bool _saving;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    private sealed class MutableEnvVar
+    {
+        public string Key { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
+    }
+
+    protected override void OnInitialized()
+    {
+        if (ExistingSpec is { } s)
+        {
+            _slug = s.ServiceSlug;
+            _description = s.Description;
+            _execStart = s.ExecStart;
+            _workingDirectory = s.WorkingDirectory ?? string.Empty;
+            _runAsUser = s.RunAsUser ?? string.Empty;
+            _runAsGroup = s.RunAsGroup ?? string.Empty;
+            _serviceType = s.ServiceType;
+            _restartPolicy = s.RestartPolicy;
+            _restartSec = s.RestartSec > 0 ? s.RestartSec : 5;
+            _afterNetworkOnline = s.AfterNetworkOnline;
+            _memoryMaxMb = s.MemoryMaxMegabytes;
+            _cpuQuotaPct = s.CpuQuotaPercent;
+            _envVars = s.EnvironmentVariables.Select(e => new MutableEnvVar { Key = e.Key, Value = e.Value }).ToList();
+            _attachTimer = s.AttachTimer;
+            _timerOnCalendar = string.IsNullOrWhiteSpace(s.TimerOnCalendar) ? "*-*-* 03:00:00" : s.TimerOnCalendar;
+            _timerPreset = DetectPreset(_timerOnCalendar);
+            _timerPersistent = s.TimerPersistent;
+        }
+    }
+
+    private void AddEnvVar() => _envVars.Add(new MutableEnvVar());
+
+    private void OnTimerPresetChanged(TimerSchedulePreset preset)
+    {
+        _timerPreset = preset;
+        _timerOnCalendar = preset switch
+        {
+            TimerSchedulePreset.Every15Minutes => "*:0/15",
+            TimerSchedulePreset.Hourly => "hourly",
+            TimerSchedulePreset.Daily => "*-*-* 03:00:00",
+            TimerSchedulePreset.Weekly => "Mon *-*-* 04:00:00",
+            _ => _timerOnCalendar
+        };
+    }
+
+    private static TimerSchedulePreset DetectPreset(string expr) => expr.Trim() switch
+    {
+        "*:0/15" => TimerSchedulePreset.Every15Minutes,
+        "hourly" => TimerSchedulePreset.Hourly,
+        "*-*-* 03:00:00" => TimerSchedulePreset.Daily,
+        "Mon *-*-* 04:00:00" => TimerSchedulePreset.Weekly,
+        _ => TimerSchedulePreset.CustomOnCalendar
+    };
+
+    private async Task SaveAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        _errorCode = null;
+        try
+        {
+            string normalizedSlug = _slug.Trim();
+            if (normalizedSlug.EndsWith(".service", StringComparison.OrdinalIgnoreCase))
+            {
+                normalizedSlug = normalizedSlug[..^".service".Length];
+            }
+
+            List<ServiceEnvVarDto> envs = _envVars
+                .Where(e => !string.IsNullOrWhiteSpace(e.Key))
+                .Select(e => new ServiceEnvVarDto(e.Key.Trim(), e.Value ?? string.Empty))
+                .ToList();
+
+            var spec = new CustomServiceSpecDto(
+                ServiceSlug: normalizedSlug,
+                UnitName: $"{normalizedSlug}.service",
+                Description: _description.Trim(),
+                ExecStart: _execStart.Trim(),
+                WorkingDirectory: string.IsNullOrWhiteSpace(_workingDirectory) ? null : _workingDirectory.Trim(),
+                RunAsUser: string.IsNullOrWhiteSpace(_runAsUser) ? null : _runAsUser.Trim(),
+                RunAsGroup: string.IsNullOrWhiteSpace(_runAsGroup) ? null : _runAsGroup.Trim(),
+                ServiceType: _serviceType,
+                RestartPolicy: _restartPolicy,
+                RestartSec: _restartSec,
+                AfterNetworkOnline: _afterNetworkOnline,
+                MemoryMaxMegabytes: _memoryMaxMb,
+                CpuQuotaPercent: _cpuQuotaPct,
+                EnvironmentVariables: envs,
+                AttachTimer: _attachTimer,
+                TimerOnCalendar: _attachTimer ? _timerOnCalendar.Trim() : null,
+                TimerPersistent: _timerPersistent);
+
+            ModuleResult res = await ServiceManager.SaveCustomServiceAsync(
+                new SaveCustomServiceRequest(spec, IsEditMode, _enableAndStartNow),
+                session);
+
+            if (!res.Succeeded)
+            {
+                _errorCode = res.ErrorCode;
+                _error = res.ErrorMessage ?? "Ошибка сохранения службы.";
+                return;
+            }
+
+            Snackbar.Add(IsEditMode ? $"Служба {spec.UnitName} обновлена." : $"Служба {spec.UnitName} создана.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(spec.UnitName));
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

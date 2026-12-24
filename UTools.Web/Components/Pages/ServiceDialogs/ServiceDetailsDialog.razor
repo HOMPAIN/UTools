@@ -1,0 +1,833 @@
+@implements IDisposable
+@inject IServiceManagementService ServiceManager
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<MudDialog>
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+            <MudIcon Icon="@Icons.Material.Filled.MiscellaneousServices" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Class="utools-mono"><b>@UnitName</b></MudText>
+            <MudTooltip Text="Найти в Google: что это за служба">
+                <MudIconButton Icon="@Icons.Material.Outlined.HelpOutline"
+                               Size="Size.Small"
+                               Href="@UiText.BuildServiceGoogleSearchUrl(UnitName)"
+                               Target="_blank"
+                               rel="noopener noreferrer" />
+            </MudTooltip>
+            @if (_details is not null)
+            {
+                <MudChip T="string" Size="Size.Small" Color="@UiText.ServiceActiveColor(_details.Summary.ActiveCategory)">
+                    @UiText.ServiceActiveName(_details.Summary.ActiveCategory)
+                </MudChip>
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@UiText.ServiceEnablementColor(_details.Summary.EnablementCategory)">
+                    @UiText.ServiceEnablementName(_details.Summary.EnablementCategory)
+                </MudChip>
+                @if (_details.Summary.IsProtectedCritical)
+                {
+                    <MudTooltip Text="@_details.Summary.ProtectionReason">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Shield">
+                            Критическая
+                        </MudChip>
+                    </MudTooltip>
+                }
+            }
+            <MudSpacer />
+            <MudSwitch T="bool" @bind-Value="_autoRefresh" Color="Color.Primary" Size="Size.Small" Label="Живое обновление (3 с)" />
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <ErrorAlert Title="Ошибка при загрузке службы" Code="_errorCode" Message="@_error" />
+        }
+
+        @if (_details is not null)
+        {
+            bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+            ServiceSummaryDto s = _details.Summary;
+            bool isActive = s.ActiveCategory is ServiceActiveCategory.ActiveRunning or ServiceActiveCategory.ActiveExited;
+            bool isEnabled = s.EnablementCategory == ServiceEnablementCategory.Enabled;
+            bool isMasked = s.EnablementCategory == ServiceEnablementCategory.Masked;
+
+            <MudPaper Outlined="true" Class="pa-2 mb-3">
+                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1" AlignItems="AlignItems.Center">
+                    @if (!isActive && !isMasked)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success"
+                                   StartIcon="@Icons.Material.Filled.PlayArrow"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="@(() => ExecuteControlAsync(ServiceControlAction.Start))">
+                            Запустить
+                        </MudButton>
+                    }
+                    @if (isActive)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.Stop"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="@(() => ExecuteControlAsync(ServiceControlAction.Stop))">
+                            Остановить
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.RestartAlt"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="@(() => ExecuteControlAsync(ServiceControlAction.Restart))">
+                            Перезапустить
+                        </MudButton>
+                    }
+                    @if (s.CanReload && isActive)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                   StartIcon="@Icons.Material.Filled.Sync"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="@(() => ExecuteControlAsync(ServiceControlAction.Reload))">
+                            Перечитать конфиг
+                        </MudButton>
+                    }
+                    @if (!isMasked)
+                    {
+                        @if (isEnabled)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                       StartIcon="@Icons.Material.Filled.EventBusy"
+                                       Disabled="@(!canSudo || _busy)"
+                                       OnClick="@(() => ExecuteControlAsync(ServiceControlAction.Disable))">
+                                Откл. автозапуск
+                            </MudButton>
+                        }
+                        else if (s.EnablementCategory == ServiceEnablementCategory.Disabled)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
+                                       StartIcon="@Icons.Material.Filled.EventAvailable"
+                                       Disabled="@(!canSudo || _busy)"
+                                       OnClick="@(() => ExecuteControlAsync(ServiceControlAction.Enable))">
+                                Вкл. автозапуск
+                            </MudButton>
+                        }
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                   StartIcon="@Icons.Material.Filled.Block"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="@(() => ExecuteControlAsync(ServiceControlAction.Mask))">
+                            Заблокировать (mask)
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success"
+                                   StartIcon="@Icons.Material.Filled.LockOpen"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="@(() => ExecuteControlAsync(ServiceControlAction.Unmask))">
+                            Разблокировать
+                        </MudButton>
+                    }
+                    @if (s.ActiveCategory == ServiceActiveCategory.Failed)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.CleaningServices"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="@(() => ExecuteControlAsync(ServiceControlAction.ResetFailed))">
+                            Сбросить ошибку
+                        </MudButton>
+                    }
+
+                    @if (s.IsManagedByUTools)
+                    {
+                        <MudSpacer />
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Edit"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="OpenEditCustomServiceAsync">
+                            Изменить
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
+                                   StartIcon="@Icons.Material.Filled.Delete"
+                                   Disabled="@(!canSudo || _busy)"
+                                   OnClick="DeleteCustomServiceAsync">
+                            Удалить
+                        </MudButton>
+                    }
+                </MudStack>
+            </MudPaper>
+
+            <MudTabs Outlined="true" Rounded="true" TabPanelsClass="pt-3" ActivePanelIndex="_activeTab" ActivePanelIndexChanged="OnInnerTabChangedAsync">
+                @* ===== 1. OVERVIEW & TELEMETRY ===== *@
+                <MudTabPanel Text="Обзор и ресурсы" Icon="@Icons.Material.Filled.Dashboard">
+                    <MudGrid Spacing="2" Class="mb-3">
+                        <MudItem xs="12" md="4">
+                            <MudPaper Outlined="true" Class="pa-3" Style="height: 100%;">
+                                <MudText Typo="Typo.subtitle2" Color="Color.Primary"><b>Процессор (CPU)</b></MudText>
+                                <MudText Typo="Typo.h5" Class="my-1">@($"{_details.Telemetry.CpuUsagePercent:0.0} %")</MudText>
+                                <MudProgressLinear Value="@Math.Min(100, _details.Telemetry.CpuUsagePercent)" Color="@UiText.UsagePercentColor(_details.Telemetry.CpuUsagePercent)" Rounded="true" Size="Size.Small" Class="mb-2" />
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Всего CPU: @(_details.Telemetry.CpuTotalSeconds?.ToString("0.00") ?? "—") с
+                                    @if (_details.Telemetry.CpuUserSeconds.HasValue || _details.Telemetry.CpuSystemSeconds.HasValue)
+                                    {
+                                        <span> (user: @(_details.Telemetry.CpuUserSeconds?.ToString("0.00") ?? "—") с / sys: @(_details.Telemetry.CpuSystemSeconds?.ToString("0.00") ?? "—") с)</span>
+                                    }
+                                </MudText>
+                                @if (_details.Telemetry.CpuQuotaPercent.HasValue)
+                                {
+                                    <MudText Typo="Typo.caption" Class="d-block">Квота: @_details.Telemetry.CpuQuotaPercent %</MudText>
+                                }
+                                @if (_details.Telemetry.CpuThrottledCount is > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">Троттлинг: @_details.Telemetry.CpuThrottledCount раз</MudText>
+                                }
+                            </MudPaper>
+                        </MudItem>
+
+                        <MudItem xs="12" md="4">
+                            <MudPaper Outlined="true" Class="pa-3" Style="height: 100%;">
+                                @{
+                                    long memDenom = _details.Telemetry.MemoryMaxBytes ?? _details.Telemetry.RamTotalBytes;
+                                    double memPct = memDenom > 0 ? Math.Min(100.0, (_details.Telemetry.MemoryCurrentBytes * 100.0) / memDenom) : 0;
+                                }
+                                <MudText Typo="Typo.subtitle2" Color="Color.Primary"><b>Память (cgroup)</b></MudText>
+                                <MudText Typo="Typo.h5" Class="my-1">@UiText.FormatBytesCompact(_details.Telemetry.MemoryCurrentBytes)</MudText>
+                                <MudProgressLinear Value="@memPct" Color="@UiText.UsagePercentColor(memPct)" Rounded="true" Size="Size.Small" Class="mb-2" />
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+                                    Пик: @UiText.FormatBytesCompact(_details.Telemetry.MemoryPeakBytes) • Swap: @UiText.FormatBytesCompact(_details.Telemetry.MemorySwapBytes)
+                                </MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+                                    Лимит: @(_details.Telemetry.MemoryMaxBytes.HasValue ? UiText.FormatBytesCompact(_details.Telemetry.MemoryMaxBytes) : "без лимита")
+                                </MudText>
+                                @if (_details.Telemetry.OomKillCount is > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">OOM-убийств: @_details.Telemetry.OomKillCount</MudText>
+                                }
+                            </MudPaper>
+                        </MudItem>
+
+                        <MudItem xs="12" md="4">
+                            <MudPaper Outlined="true" Class="pa-3" Style="height: 100%;">
+                                <MudText Typo="Typo.subtitle2" Color="Color.Primary"><b>Процессы и I/O</b></MudText>
+                                <MudText Typo="Typo.h5" Class="my-1">@_details.Telemetry.ProcessCount</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+                                    Потоков (задач): @(_details.Telemetry.TasksCurrent?.ToString() ?? "—") (лимит: @(_details.Telemetry.TasksMax?.ToString() ?? "нет")) • Рестартов: @_details.NRestarts
+                                </MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
+                                    Чтение: @UiText.FormatBytesCompact(_details.Telemetry.IoReadBytes)
+                                    @if (_details.Telemetry.IoReadBytesPerSec is > 0)
+                                    {
+                                        <span> (@UiText.FormatBytesCompact((long)_details.Telemetry.IoReadBytesPerSec.Value)/с)</span>
+                                    }
+                                </MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+                                    Запись: @UiText.FormatBytesCompact(_details.Telemetry.IoWriteBytes)
+                                    @if (_details.Telemetry.IoWriteBytesPerSec is > 0)
+                                    {
+                                        <span> (@UiText.FormatBytesCompact((long)_details.Telemetry.IoWriteBytesPerSec.Value)/с)</span>
+                                    }
+                                </MudText>
+                            </MudPaper>
+                        </MudItem>
+                    </MudGrid>
+
+                    <MudSimpleTable Dense="true" Outlined="true">
+                        <tbody>
+                            <tr><td class="utools-label">Описание</td><td>@s.Description</td></tr>
+                            <tr><td class="utools-label">Состояние</td><td class="utools-mono">@($"{s.LoadState} / {s.ActiveState} ({s.SubState})")</td></tr>
+                            <tr><td class="utools-label">Main PID / Аптайм</td><td>@(s.MainPid?.ToString() ?? "—") @(s.UptimeSeconds.HasValue ? $"• {UiText.FormatUptime(s.UptimeSeconds.Value)}" : "")</td></tr>
+                            <tr><td class="utools-label">Тип / Результат</td><td class="utools-mono">@($"{_details.UnitType ?? "—"} / {_details.ResultText ?? "—"} (exit={s.ExecMainStatus?.ToString() ?? "—"})")</td></tr>
+                            <tr><td class="utools-label">Пользователь / Группа</td><td class="utools-mono">@($"{_details.RunAsUser ?? "root"} / {_details.RunAsGroup ?? "—"}")</td></tr>
+                            @if (!string.IsNullOrWhiteSpace(_details.WorkingDirectory))
+                            {
+                                <tr><td class="utools-label">Рабочая папка</td><td class="utools-mono utools-break">@_details.WorkingDirectory</td></tr>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_details.ExecStartSummary))
+                            {
+                                <tr><td class="utools-label">Команда запуска</td><td class="utools-mono utools-break">@_details.ExecStartSummary</td></tr>
+                            }
+                            <tr><td class="utools-label">Файл юнита</td><td class="utools-mono utools-break">@(_details.FragmentPath ?? "—")</td></tr>
+                            @if (_details.DropInPaths.Count > 0)
+                            {
+                                <tr><td class="utools-label">Drop-in оверрайды</td><td class="utools-mono utools-break">@string.Join(", ", _details.DropInPaths)</td></tr>
+                            }
+                            @if (_details.Requires.Count > 0)
+                            {
+                                <tr><td class="utools-label">Requires</td><td class="utools-mono utools-break">@string.Join(", ", _details.Requires)</td></tr>
+                            }
+                            @if (_details.TriggeredBy.Count > 0)
+                            {
+                                <tr><td class="utools-label">Запускается через</td><td class="utools-mono utools-break">@string.Join(", ", _details.TriggeredBy)</td></tr>
+                            }
+                            @if (_details.DocumentationUrls.Count > 0)
+                            {
+                                <tr>
+                                    <td class="utools-label">Документация</td>
+                                    <td class="utools-mono utools-break">
+                                        @foreach (string doc in _details.DocumentationUrls)
+                                        {
+                                            if (doc.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || doc.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                <a href="@doc" target="_blank" rel="noopener noreferrer" class="mr-2">@doc</a>
+                                            }
+                                            else
+                                            {
+                                                <span class="mr-2">@doc</span>
+                                            }
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </MudTabPanel>
+
+                @* ===== 2. PROCESS TREE ===== *@
+                <MudTabPanel Text="@($"Процессы ({_details.Processes.Count})")" Icon="@Icons.Material.Filled.AccountTree">
+                    @if (_details.Processes.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                            У этой службы сейчас нет активных процессов.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudTable T="ServiceProcessDto" Items="_details.Processes" Dense="true" Hover="true" Outlined="true">
+                            <HeaderContent>
+                                <MudTh>Процесс / Команда</MudTh>
+                                <MudTh>PID</MudTh>
+                                <MudTh>Польз.</MudTh>
+                                <MudTh>CPU %</MudTh>
+                                <MudTh>RSS</MudTh>
+                                <MudTh>Потоки</MudTh>
+                                <MudTh>Порты</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd DataLabel="Процесс">
+                                    <div style="@($"padding-left: {context.Depth * 20}px;")">
+                                        @if (context.Depth > 0)
+                                        {
+                                            <span class="mud-text-secondary mr-1">└─</span>
+                                        }
+                                        <b>@context.Name</b>
+                                        @if (context.IsMainPid)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text" Class="ml-1">Main</MudChip>
+                                        }
+                                        <div class="utools-mono mud-text-secondary utools-break" style="font-size: 0.75rem;">@context.CommandLine</div>
+                                    </div>
+                                </MudTd>
+                                <MudTd DataLabel="PID" Class="utools-mono">@context.Pid</MudTd>
+                                <MudTd DataLabel="Польз." Class="utools-mono">@context.User</MudTd>
+                                <MudTd DataLabel="CPU %" Class="utools-mono">@($"{context.CpuUsagePercent:0.0} %")</MudTd>
+                                <MudTd DataLabel="RSS" Class="utools-mono">@UiText.FormatBytesCompact(context.RssBytes)</MudTd>
+                                <MudTd DataLabel="Потоки" Class="utools-mono">@context.Threads</MudTd>
+                                <MudTd DataLabel="Порты">
+                                    @if (context.ListeningEndpoints.Count > 0)
+                                    {
+                                        <span class="utools-mono" style="font-size: 0.75rem;">@string.Join(", ", context.ListeningEndpoints)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="mud-text-secondary">—</span>
+                                    }
+                                </MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    }
+                </MudTabPanel>
+
+                @* ===== 3. LOGS (journalctl) ===== *@
+                <MudTabPanel Text="Журнал" Icon="@Icons.Material.Filled.Article">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+                        <MudSelect T="ServiceLogPriority" @bind-Value="_logPriority" Label="Уровень" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 160px;">
+                            <MudSelectItem T="ServiceLogPriority" Value="ServiceLogPriority.All">Все</MudSelectItem>
+                            <MudSelectItem T="ServiceLogPriority" Value="ServiceLogPriority.Info">Info+</MudSelectItem>
+                            <MudSelectItem T="ServiceLogPriority" Value="ServiceLogPriority.Warning">Warning+</MudSelectItem>
+                            <MudSelectItem T="ServiceLogPriority" Value="ServiceLogPriority.Error">Error</MudSelectItem>
+                        </MudSelect>
+                        <MudSelect T="int" @bind-Value="_logLines" Label="Строк" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 110px;">
+                            <MudSelectItem T="int" Value="100">100</MudSelectItem>
+                            <MudSelectItem T="int" Value="300">300</MudSelectItem>
+                            <MudSelectItem T="int" Value="500">500</MudSelectItem>
+                            <MudSelectItem T="int" Value="1000">1000</MudSelectItem>
+                        </MudSelect>
+                        <MudTextField T="string" @bind-Value="_logSearch" Placeholder="Фильтр по тексту" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="min-width: 200px;" />
+                        <MudSwitch T="bool" @bind-Value="_logCurrentBootOnly" Color="Color.Primary" Size="Size.Small" Label="Текущая загрузка" />
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadLogsAsync" Disabled="_logsLoading">Обновить</MudButton>
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyLogsAsync" Disabled="@string.IsNullOrEmpty(_logs?.RawText)">Копировать</MudButton>
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadLogsAsync" Disabled="@string.IsNullOrEmpty(_logs?.RawText)">Скачать .log</MudButton>
+                    </MudStack>
+
+                    @if (_logsLoading)
+                    {
+                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+                    }
+                    @if (_logs?.RequiresSudoHint == true)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2">
+                            Записи не найдены — без прав sudo системный журнал может быть скрыт.
+                        </MudAlert>
+                    }
+                    <div class="utools-job-log" style="max-height: 360px;">@(_logs?.RawText is { Length: > 0 } txt ? txt : "Нет записей журнала.")</div>
+                </MudTabPanel>
+
+                @* ===== 4. OVERRIDE LIMITS ===== *@
+                <MudTabPanel Text="Лимиты (Override)" Icon="@Icons.Material.Filled.Tune">
+                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-3">
+                        Настройки сохраняются в <b class="utools-mono">@($"/etc/systemd/system/{UnitName}.d/99-utools-override.conf")</b> и не затрагивают системный unit-файл пакета.
+                    </MudAlert>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6">
+                            <MudSelect T="ServiceRestartPolicy" @bind-Value="_ovRestartPolicy" Label="Политика перезапуска (Restart)" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(!canSudo)">
+                                @foreach (ServiceRestartPolicy p in Enum.GetValues<ServiceRestartPolicy>())
+                                {
+                                    <MudSelectItem T="ServiceRestartPolicy" Value="p">@UiText.ServiceRestartPolicyName(p)</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudNumericField T="int?" @bind-Value="_ovRestartSec" Label="Пауза RestartSec (сек)" Min="1" Max="3600" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(!canSudo)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudNumericField T="int?" @bind-Value="_ovMemoryMaxMb" Label="MemoryMax (МБ)" Min="16" Max="1048576" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(!canSudo)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudNumericField T="int?" @bind-Value="_ovCpuQuotaPct" Label="CPUQuota (%)" Min="5" Max="1600" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(!canSudo)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudNumericField T="int?" @bind-Value="_ovTasksMax" Label="TasksMax" Min="4" Max="65535" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(!canSudo)" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudNumericField T="int?" @bind-Value="_ovNice" Label="Приоритет (Nice: -20..19)" Min="-20" Max="19" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(!canSudo)" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                                <MudText Typo="Typo.subtitle2"><b>Переменные окружения</b></MudText>
+                                <MudSpacer />
+                                <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" Disabled="@(!canSudo)" OnClick="@(() => _ovEnvVars.Add(new MutableEnvVar()))">Добавить</MudButton>
+                            </MudStack>
+                            @for (int i = 0; i < _ovEnvVars.Count; i++)
+                            {
+                                int idx = i;
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-1">
+                                    <MudTextField T="string" @bind-Value="_ovEnvVars[idx].Key" Placeholder="KEY" Variant="Variant.Outlined" Margin="Margin.Dense" Class="utools-mono" Style="max-width: 200px;" Disabled="@(!canSudo)" />
+                                    <MudTextField T="string" @bind-Value="_ovEnvVars[idx].Value" Placeholder="value" Variant="Variant.Outlined" Margin="Margin.Dense" Class="utools-mono" Disabled="@(!canSudo)" />
+                                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" Disabled="@(!canSudo)" OnClick="@(() => _ovEnvVars.RemoveAt(idx))" />
+                                </MudStack>
+                            }
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudCheckBox T="bool" @bind-Value="_ovRestartAfterSave" Label="Перезапустить службу после сохранения" Dense="true" Color="Color.Primary" Disabled="@(!canSudo)" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudStack Row="true" Spacing="2">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!canSudo || _busy)" OnClick="SaveOverrideAsync">Сохранить лимиты</MudButton>
+                                @if (_details.CurrentOverride.Exists)
+                                {
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@(!canSudo || _busy)" OnClick="ClearOverrideAsync">Сбросить оверрайд</MudButton>
+                                }
+                            </MudStack>
+                        </MudItem>
+                    </MudGrid>
+                </MudTabPanel>
+
+                @* ===== 5. UNIT FILE ===== *@
+                <MudTabPanel Text="Unit-файл" Icon="@Icons.Material.Filled.Description">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Вывод <span class="utools-mono">systemctl cat @UnitName</span></MudText>
+                        <MudSpacer />
+                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyUnitFileAsync" Disabled="@string.IsNullOrEmpty(_details.UnitFileContent)">Копировать</MudButton>
+                    </MudStack>
+                    <div class="utools-job-log" style="max-height: 380px;">@(!string.IsNullOrWhiteSpace(_details.UnitFileContent) ? _details.UnitFileContent : "Содержимое файла недоступно.")</div>
+                </MudTabPanel>
+            </MudTabs>
+        }
+        else if (_loading)
+        {
+            <div class="pa-6 d-flex justify-center">
+                <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close" Variant="Variant.Text">Закрыть</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public string UnitName { get; set; } = string.Empty;
+
+    private ServiceDetailsDto? _details;
+    private ServiceLogsDto? _logs;
+    private bool _loading = true;
+    private bool _logsLoading;
+    private bool _busy;
+    private bool _changed;
+    private bool _autoRefresh = true;
+    private int _activeTab;
+    private string? _error;
+    private ModuleErrorCode? _errorCode;
+
+    // Logs controls
+    private ServiceLogPriority _logPriority = ServiceLogPriority.All;
+    private int _logLines = 100;
+    private string _logSearch = string.Empty;
+    private bool _logCurrentBootOnly = true;
+
+    // Override controls
+    private ServiceRestartPolicy _ovRestartPolicy = ServiceRestartPolicy.Unspecified;
+    private int? _ovRestartSec;
+    private int? _ovMemoryMaxMb;
+    private int? _ovCpuQuotaPct;
+    private int? _ovTasksMax;
+    private int? _ovNice;
+    private List<MutableEnvVar> _ovEnvVars = [];
+    private bool _ovRestartAfterSave;
+    private bool _overrideInitialized;
+
+    private CancellationTokenSource? _timerCts;
+
+    private sealed class MutableEnvVar
+    {
+        public string Key { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDetailsAsync(showSpinner: true);
+        StartRefreshLoop();
+    }
+
+    private void StartRefreshLoop()
+    {
+        _timerCts = new CancellationTokenSource();
+        CancellationToken ct = _timerCts.Token;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(ct))
+                {
+                    if (_autoRefresh && !_busy && _activeTab is 0 or 1)
+                    {
+                        await InvokeAsync(async () =>
+                        {
+                            if (!ct.IsCancellationRequested)
+                            {
+                                await LoadDetailsAsync(showSpinner: false);
+                                StateHasChanged();
+                            }
+                        });
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }, ct);
+    }
+
+    private async Task LoadDetailsAsync(bool showSpinner)
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        if (showSpinner)
+        {
+            _loading = true;
+        }
+
+        try
+        {
+            ModuleResult<ServiceDetailsDto> res = await ServiceManager.GetServiceDetailsAsync(UnitName, session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _errorCode = res.ErrorCode;
+                _error = res.ErrorMessage ?? "Не удалось загрузить детали службы.";
+                return;
+            }
+
+            _details = res.Value;
+            _error = null;
+            _errorCode = null;
+
+            if (!_overrideInitialized)
+            {
+                SyncOverrideForm(_details.CurrentOverride);
+                _overrideInitialized = true;
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SyncOverrideForm(ServiceOverrideConfigDto cfg)
+    {
+        _ovRestartPolicy = cfg.RestartPolicy;
+        _ovRestartSec = cfg.RestartSec;
+        _ovMemoryMaxMb = cfg.MemoryMaxMegabytes;
+        _ovCpuQuotaPct = cfg.CpuQuotaPercent;
+        _ovTasksMax = cfg.TasksMax;
+        _ovNice = cfg.Nice;
+        _ovEnvVars = cfg.EnvironmentVariables.Select(e => new MutableEnvVar { Key = e.Key, Value = e.Value }).ToList();
+    }
+
+    private async Task OnInnerTabChangedAsync(int index)
+    {
+        _activeTab = index;
+        if (index == 2 && _logs is null)
+        {
+            await LoadLogsAsync();
+        }
+    }
+
+    private async Task LoadLogsAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _logsLoading = true;
+        try
+        {
+            ModuleResult<ServiceLogsDto> res = await ServiceManager.GetServiceLogsAsync(
+                new ServiceLogQueryRequest(UnitName, _logLines, _logCurrentBootOnly, _logPriority, _logSearch),
+                session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Ошибка чтения журнала.", Severity.Error);
+                return;
+            }
+
+            _logs = res.Value;
+        }
+        finally
+        {
+            _logsLoading = false;
+        }
+    }
+
+    private async Task ExecuteControlAsync(ServiceControlAction action)
+    {
+        if (SessionState.Session is not { } session || _details is null)
+        {
+            return;
+        }
+
+        bool confirmedCritical = false;
+        bool isDestructive = action is ServiceControlAction.Stop or ServiceControlAction.Disable or ServiceControlAction.DisableNow or ServiceControlAction.Mask;
+        bool isUToolsRestart = string.Equals(UnitName, "utools.service", StringComparison.OrdinalIgnoreCase) && action == ServiceControlAction.Restart;
+
+        if (_details.Summary.IsProtectedCritical && (isDestructive || isUToolsRestart))
+        {
+            var parameters = new DialogParameters<ConfirmDialog>
+            {
+                { x => x.ContentText, $"Внимание! {_details.Summary.ProtectionReason} Вы уверены, что хотите выполнить '{action}' для {UnitName}?" },
+                { x => x.ButtonText, "Да, выполнить" },
+                { x => x.Color, Color.Error }
+            };
+            IDialogReference dlg = await DialogService.ShowAsync<ConfirmDialog>("Критическая служба", parameters);
+            DialogResult? dlgRes = await dlg.Result;
+            if (dlgRes is not { Canceled: false })
+            {
+                return;
+            }
+
+            confirmedCritical = true;
+        }
+
+        _busy = true;
+        try
+        {
+            ModuleResult res = await ServiceManager.ControlServiceAsync(
+                new ServiceControlRequest(UnitName, action, confirmedCritical),
+                session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Команда завершилась с ошибкой.", Severity.Error);
+                return;
+            }
+
+            _changed = true;
+            Snackbar.Add($"Выполнено: {action} ({UnitName}).", Severity.Success);
+            await LoadDetailsAsync(showSpinner: false);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SaveOverrideAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            List<ServiceEnvVarDto> envs = _ovEnvVars
+                .Where(e => !string.IsNullOrWhiteSpace(e.Key))
+                .Select(e => new ServiceEnvVarDto(e.Key.Trim(), e.Value ?? string.Empty))
+                .ToList();
+
+            var cfg = new ServiceOverrideConfigDto(true, _ovRestartPolicy, _ovRestartSec, _ovMemoryMaxMb, _ovCpuQuotaPct, _ovTasksMax, _ovNice, envs);
+            ModuleResult res = await ServiceManager.SaveServiceOverrideAsync(
+                new SaveServiceOverrideRequest(UnitName, cfg, _ovRestartAfterSave),
+                session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Ошибка сохранения лимитов.", Severity.Error);
+                return;
+            }
+
+            _changed = true;
+            _overrideInitialized = false;
+            Snackbar.Add("Лимиты (override) сохранены.", Severity.Success);
+            await LoadDetailsAsync(showSpinner: false);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ClearOverrideAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ModuleResult res = await ServiceManager.RemoveServiceOverrideAsync(UnitName, _ovRestartAfterSave, session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Ошибка сброса оверрайда.", Severity.Error);
+                return;
+            }
+
+            _changed = true;
+            _overrideInitialized = false;
+            Snackbar.Add("Оверрайд удалён.", Severity.Success);
+            await LoadDetailsAsync(showSpinner: false);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenEditCustomServiceAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        ModuleResult<CustomServiceSpecDto> specRes = await ServiceManager.GetCustomServiceSpecAsync(UnitName, session);
+        if (!specRes.Succeeded || specRes.Value is null)
+        {
+            Snackbar.Add(specRes.ErrorMessage ?? "Не удалось загрузить параметры службы.", Severity.Error);
+            return;
+        }
+
+        var parameters = new DialogParameters<CustomServiceEditDialog>
+        {
+            { x => x.ExistingSpec, specRes.Value }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        IDialogReference dlg = await DialogService.ShowAsync<CustomServiceEditDialog>("Редактировать службу", parameters, options);
+        DialogResult? res = await dlg.Result;
+        if (res is { Canceled: false })
+        {
+            _changed = true;
+            await LoadDetailsAsync(showSpinner: false);
+        }
+    }
+
+    private async Task DeleteCustomServiceAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, $"Удалить пользовательскую службу '{UnitName}' (и связанный таймер/оверрайд, созданные UTools)?" },
+            { x => x.ButtonText, "Удалить" },
+            { x => x.Color, Color.Error }
+        };
+        IDialogReference dlg = await DialogService.ShowAsync<ConfirmDialog>("Удаление службы", parameters);
+        DialogResult? dlgRes = await dlg.Result;
+        if (dlgRes is not { Canceled: false })
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            ModuleResult res = await ServiceManager.DeleteCustomServiceAsync(UnitName, session);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось удалить службу.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"Служба {UnitName} удалена.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CopyLogsAsync()
+    {
+        if (!string.IsNullOrEmpty(_logs?.RawText))
+        {
+            await JS.InvokeVoidAsync("utoolsCopyText", _logs.RawText);
+            Snackbar.Add("Журнал скопирован в буфер обмена.", Severity.Info);
+        }
+    }
+
+    private async Task DownloadLogsAsync()
+    {
+        if (!string.IsNullOrEmpty(_logs?.RawText))
+        {
+            await JS.InvokeVoidAsync("utoolsDownloadTextFile", $"{UnitName}.log", _logs.RawText);
+        }
+    }
+
+    private async Task CopyUnitFileAsync()
+    {
+        if (!string.IsNullOrEmpty(_details?.UnitFileContent))
+        {
+            await JS.InvokeVoidAsync("utoolsCopyText", _details.UnitFileContent);
+            Snackbar.Add("Unit-файл скопирован в буфер обмена.", Severity.Info);
+        }
+    }
+
+    private void Close() => MudDialog.Close(_changed ? DialogResult.Ok(true) : DialogResult.Cancel());
+
+    public void Dispose()
+    {
+        _timerCts?.Cancel();
+        _timerCts?.Dispose();
+    }
+}

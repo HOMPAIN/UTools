@@ -50,3 +50,22 @@ window.utoolsCopyText = async function (text) {
 
     return copied;
 };
+
+window.utoolsDownloadTextFile = function (fileName, text) {
+    if (!fileName) {
+        return;
+    }
+
+    const blob = new Blob([text ?? ""], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", fileName);
+    link.rel = "noopener";
+    link.style.display = "none";
+
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+};

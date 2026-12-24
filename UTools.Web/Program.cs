@@ -13,6 +13,7 @@ using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
+using UTools.Modules.Services;
 using UTools.Modules.Shares;
 using UTools.Modules.SystemInfo;
 using UTools.Modules.SystemSettings;
@@ -63,6 +64,7 @@ builder.Services.AddSingleton<IFirewallChangeCoordinator, FirewallChangeCoordina
 builder.Services.AddSingleton<IBackupManagementService, LinuxBackupManagementService>();
 builder.Services.AddSingleton<IBackupJobCoordinator, BackupJobCoordinator>();
 builder.Services.AddSingleton<IShareManagementService, LinuxShareManagementService>();
+builder.Services.AddSingleton<IServiceManagementService, LinuxServiceManagementService>();
 builder.Services.AddSingleton<ISystemInfoService, LinuxSystemInfoService>();
 builder.Services.AddSingleton<LinuxSystemSettingsService>();
 builder.Services.AddSingleton<ISystemSettingsService>(sp => sp.GetRequiredService<LinuxSystemSettingsService>());

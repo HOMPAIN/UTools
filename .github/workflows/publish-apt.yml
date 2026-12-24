@@ -1,0 +1,187 @@
+name: Publish APT repository
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.1.11)'
+        required: false
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (leave empty for latest release)'
+        required: false
+        type: string
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish-apt:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Verify GPG signing secret
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          if [ -z "${APT_GPG_PRIVATE_KEY}" ]; then
+            echo "::error::Missing repository secret APT_GPG_PRIVATE_KEY. Generate a GPG signing key and add the ASCII-armored private key under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Ensure APT packaging tools are installed
+        run: |
+          if ! command -v dpkg-scanpackages >/dev/null 2>&1 || \
+             ! command -v apt-ftparchive >/dev/null 2>&1 || \
+             ! command -v gpg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends dpkg-dev apt-utils gnupg
+          fi
+
+      - name: Download release .deb packages
+        id: release_assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ]; then
+            TAG="$(gh release view --repo "$REPO" --json tagName -q .tagName || true)"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::Could not determine a GitHub Release tag to publish. Create a release first or pass the 'tag' input."
+            exit 1
+          fi
+          echo "Downloading .deb assets from release ${TAG}..."
+          mkdir -p apt-debs
+          gh release download "$TAG" --repo "$REPO" --pattern '*.deb' --dir apt-debs
+          ls -la apt-debs
+
+          if ! ls apt-debs/*_amd64.deb >/dev/null 2>&1; then
+            echo "::error::Release '${TAG}' is missing an amd64 .deb asset."
+            exit 1
+          fi
+          if ! ls apt-debs/*_arm64.deb >/dev/null 2>&1; then
+            echo "::error::Release '${TAG}' is missing an arm64 .deb asset."
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and sign APT repository
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+          VERSION: ${{ steps.release_assets.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          TMP_SECRETS="$(mktemp -d)"
+          export GNUPGHOME="$TMP_SECRETS/gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          PASSPHRASE_FILE="$TMP_SECRETS/passphrase"
+          trap 'rm -rf "$TMP_SECRETS"' EXIT
+
+          KEY_FILE="$TMP_SECRETS/private.asc"
+          printf '%s\n' "$APT_GPG_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          if [ -n "$APT_GPG_PASSPHRASE" ]; then
+            printf '%s' "$APT_GPG_PASSPHRASE" > "$PASSPHRASE_FILE"
+            chmod 600 "$PASSPHRASE_FILE"
+            gpg --batch --pinentry-mode loopback --passphrase-file "$PASSPHRASE_FILE" --import "$KEY_FILE"
+          else
+            gpg --batch --import "$KEY_FILE"
+          fi
+          rm -f "$KEY_FILE"
+
+          GPG_FPR="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+          if [ -z "$GPG_FPR" ]; then
+            echo "::error::Failed to extract GPG secret key fingerprint from APT_GPG_PRIVATE_KEY."
+            exit 1
+          fi
+
+          REPO_URL="${PAGES_BASE_URL:-https://hompain.github.io/UTools}"
+          REPO_URL="${REPO_URL%/}"
+
+          chmod +x packaging/apt/build-apt-repo.sh
+          ./packaging/apt/build-apt-repo.sh \
+            --deb-dir apt-debs \
+            --output apt-site \
+            --gpg-key-id "$GPG_FPR" \
+            --gpg-passphrase-file "$PASSPHRASE_FILE" \
+            --repo-url "$REPO_URL" \
+            --version "$VERSION" \
+            --github-repo "$REPO"
+
+      - name: Smoke-test APT repository
+        env:
+          EXPECTED_VERSION: ${{ steps.release_assets.outputs.version }}
+        run: |
+          sh -n apt-site/install.sh
+
+          python3 -m http.server 18080 --bind 127.0.0.1 --directory apt-site >/tmp/apt-http.log 2>&1 &
+          SERVER_PID=$!
+          cleanup() {
+            kill "$SERVER_PID" >/dev/null 2>&1 || true
+            wait "$SERVER_PID" >/dev/null 2>&1 || true
+            sudo rm -f /etc/apt/sources.list.d/utools-ci-test.sources /usr/share/keyrings/utools-archive-keyring.gpg
+          }
+          trap cleanup EXIT
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18080/dists/stable/InRelease >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:18080/dists/stable/InRelease >/dev/null
+
+          sudo install -D -m 0644 apt-site/utools-archive-keyring.gpg /usr/share/keyrings/utools-archive-keyring.gpg
+          sudo tee /etc/apt/sources.list.d/utools-ci-test.sources >/dev/null <<'EOF'
+          Types: deb
+          URIs: http://127.0.0.1:18080
+          Suites: stable
+          Components: main
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/utools-archive-keyring.gpg
+          EOF
+
+          sudo apt-get update
+          POLICY_OUT="$(apt-cache policy utools)"
+          echo "$POLICY_OUT"
+          CANDIDATE="$(printf '%s\n' "$POLICY_OUT" | awk '/Candidate:/ {print $2}')"
+          if [ "$CANDIDATE" != "$EXPECTED_VERSION" ]; then
+            echo "::error::Expected APT candidate version '${EXPECTED_VERSION}', got '${CANDIDATE}'."
+            exit 1
+          fi
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: apt-site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

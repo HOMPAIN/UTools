@@ -44,9 +44,59 @@ UTools объединяет повседневные задачи админис
 | `UTools.Cli` (`utools-cli`) | Консольная утилита для автоматизации, диагностики и прогона самотестов с поддержкой `--json`. |
 | `UTools.Web` | Веб-интерфейс администрирования на ASP.NET Core Blazor Server (`InteractiveServer`, `MudBlazor`). |
 
-## Установка из `.deb`-пакета
+## Установка
 
 Поддерживаются дистрибутивы на базе Debian / Ubuntu / Armbian для архитектур `amd64` (`linux-x64`) и `arm64` (`linux-arm64`).
+
+### Установка из APT-репозитория (рекомендуется)
+
+Быстрая установка одной командой (добавит GPG-ключ, подключит репозиторий и установит пакет `utools`):
+
+```bash
+curl -fsSL https://hompain.github.io/UTools/install.sh | sudo sh
+```
+
+Для подключения репозитория без немедленной установки пакета:
+
+```bash
+curl -fsSL https://hompain.github.io/UTools/install.sh | sudo sh -s -- --repo-only
+```
+
+#### Ручное подключение репозитория (DEB822)
+
+1. Скачайте публичный ключ подписи репозитория:
+
+   ```bash
+   sudo curl -fsSL https://hompain.github.io/UTools/utools-archive-keyring.gpg \
+     -o /usr/share/keyrings/utools-archive-keyring.gpg
+   ```
+
+2. Добавьте файл источника `/etc/apt/sources.list.d/utools.sources`:
+
+   ```bash
+   sudo tee /etc/apt/sources.list.d/utools.sources >/dev/null <<EOF
+   Types: deb
+   URIs: https://hompain.github.io/UTools
+   Suites: stable
+   Components: main
+   Architectures: $(dpkg --print-architecture)
+   Signed-By: /usr/share/keyrings/utools-archive-keyring.gpg
+   EOF
+   ```
+
+3. Обновите списки пакетов и установите UTools:
+
+   ```bash
+   sudo apt update && sudo apt install utools
+   ```
+
+#### Обновление
+
+```bash
+sudo apt update && sudo apt upgrade utools
+```
+
+### Установка из `.deb`-пакета вручную
 
 1. Скачайте подходящий `.deb`-пакет со страницы [**Releases**](https://github.com/HOMPAIN/UTools/releases) (или из артефактов [**GitHub Actions**](https://github.com/HOMPAIN/UTools/actions)).
 2. Установите пакет:
@@ -57,11 +107,13 @@ UTools объединяет повседневные задачи админис
    sudo apt install ./utools_<version>_arm64.deb
    ```
 
-3. После установки веб-интерфейс доступен по адресу:
+### Доступ к веб-интерфейсу
 
-   ```text
-   http://<host>:5080
-   ```
+После установки веб-интерфейс доступен по адресу:
+
+```text
+http://<host>:5080
+```
 
 ### Настройка порта, HTTPS и режимов работы
 

@@ -50,6 +50,8 @@ UTools объединяет повседневные задачи админис
 
 ### Установка из APT-репозитория (рекомендуется)
 
+Официальный репозиторий с GPG-подписью: https://hompain.github.io/UTools/
+
 Быстрая установка одной командой (добавит GPG-ключ, подключит репозиторий и установит пакет `utools`):
 
 ```bash
@@ -67,8 +69,10 @@ curl -fsSL https://hompain.github.io/UTools/install.sh | sudo sh -s -- --repo-on
 1. Скачайте публичный ключ подписи репозитория:
 
    ```bash
+   sudo install -d -m 0755 /usr/share/keyrings
    sudo curl -fsSL https://hompain.github.io/UTools/utools-archive-keyring.gpg \
      -o /usr/share/keyrings/utools-archive-keyring.gpg
+   sudo chmod 0644 /usr/share/keyrings/utools-archive-keyring.gpg
    ```
 
 2. Добавьте файл источника `/etc/apt/sources.list.d/utools.sources`:
@@ -160,6 +164,10 @@ sudo apt remove utools
 
 # Полное удаление вместе с /var/lib/utools и системным пользователем utools
 sudo apt purge utools
+
+# Отключение APT-репозитория и удаление ключа подписи (опционально)
+sudo rm -f /etc/apt/sources.list.d/utools.sources /usr/share/keyrings/utools-archive-keyring.gpg
+sudo apt update
 ```
 
 ## Сборка из исходников и сборка `.deb` вручную

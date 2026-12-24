@@ -11,6 +11,7 @@ using UTools.Modules.Backups;
 using UTools.Modules.Common;
 using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
+using UTools.Modules.Logs;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Services;
@@ -65,6 +66,7 @@ builder.Services.AddSingleton<IBackupManagementService, LinuxBackupManagementSer
 builder.Services.AddSingleton<IBackupJobCoordinator, BackupJobCoordinator>();
 builder.Services.AddSingleton<IShareManagementService, LinuxShareManagementService>();
 builder.Services.AddSingleton<IServiceManagementService, LinuxServiceManagementService>();
+builder.Services.AddSingleton<ILogManagementService, LinuxLogManagementService>();
 builder.Services.AddSingleton<ISystemInfoService, LinuxSystemInfoService>();
 builder.Services.AddSingleton<LinuxSystemSettingsService>();
 builder.Services.AddSingleton<ISystemSettingsService>(sp => sp.GetRequiredService<LinuxSystemSettingsService>());
@@ -75,6 +77,7 @@ builder.Services.AddScoped<WebSessionState>();
 builder.Services.AddScoped<CircuitHandler, UToolsCircuitHandler>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<BackupDownloadTicketService>();
+builder.Services.AddSingleton<LogDownloadTicketService>();
 builder.Services.AddSingleton<UToolsLifecycleMonitor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UToolsLifecycleMonitor>());
 
@@ -149,6 +152,55 @@ app.MapGet("/api/backups/download/{token}", async (
                 context.RequestAborted);
         }
 
+        return Results.Empty;
+    }
+    finally
+    {
+        clonedSession.Dispose();
+    }
+});
+
+app.MapGet("/api/logs/download/{token}", async (
+    string token,
+    LogDownloadTicketService ticketService,
+    ILogManagementService logService,
+    HttpContext context) =>
+{
+    (UserExecutionSession ClonedSession, LogArchiveExportRequest Request)? ticket = ticketService.ConsumeTicket(token);
+    if (ticket is null)
+    {
+        return Results.NotFound();
+    }
+
+    (UserExecutionSession clonedSession, LogArchiveExportRequest exportRequest) = ticket.Value;
+    using IDisposable downloadScope = ticketService.BeginDownloadScope();
+    try
+    {
+        using var zipBuffer = new MemoryStream();
+        ModuleResult<LogArchiveMetaDto> exportRes = await logService
+            .BuildExportArchiveAsync(exportRequest, zipBuffer, clonedSession, context.RequestAborted);
+        if (!exportRes.Succeeded || exportRes.Value is null)
+        {
+            string err = exportRes.ErrorMessage ?? "Не удалось сформировать архив логов.";
+            return exportRes.ErrorCode switch
+            {
+                ModuleErrorCode.ValidationError => Results.Text(err, "text/plain; charset=utf-8", statusCode: StatusCodes.Status400BadRequest),
+                ModuleErrorCode.PermissionDenied or ModuleErrorCode.AuthenticationFailed =>
+                    Results.Text(err, "text/plain; charset=utf-8", statusCode: StatusCodes.Status403Forbidden),
+                _ => Results.Text(err, "text/plain; charset=utf-8", statusCode: StatusCodes.Status500InternalServerError)
+            };
+        }
+
+        LogArchiveMetaDto meta = exportRes.Value;
+        context.Response.ContentType = "application/zip";
+
+        var contentDisposition = new ContentDispositionHeaderValue("attachment");
+        contentDisposition.SetHttpFileName(meta.FileName);
+        context.Response.Headers.ContentDisposition = contentDisposition.ToString();
+        context.Response.ContentLength = zipBuffer.Length;
+
+        zipBuffer.Position = 0;
+        await zipBuffer.CopyToAsync(context.Response.Body, context.RequestAborted);
         return Results.Empty;
     }
     finally

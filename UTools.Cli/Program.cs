@@ -11,6 +11,7 @@ using UTools.Modules.Backups;
 using UTools.Modules.Common;
 using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
+using UTools.Modules.Logs;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Services;
@@ -37,6 +38,7 @@ IBackupManagementService backupService = new LinuxBackupManagementService(comman
 using IBackupJobCoordinator backupJobCoordinator = new BackupJobCoordinator(commandRunner, fileAccessor, backupService);
 IShareManagementService shareService = new LinuxShareManagementService(commandRunner, fileAccessor, firewallService);
 ISystemSettingsService systemService = new LinuxSystemSettingsService(commandRunner, fileAccessor);
+ILogManagementService logService = new LinuxLogManagementService(commandRunner, fileAccessor);
 ISystemInfoService systemInfoService = new LinuxSystemInfoService(commandRunner, fileAccessor);
 IServiceManagementService serviceManagementService = new LinuxServiceManagementService(commandRunner, fileAccessor);
 
@@ -75,6 +77,8 @@ try
         "self-test-shares" => await SharesCliCommands.HandleSelfTestSharesAsync(subArgs, commandRunner, fileAccessor, authService, shareService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         "system" => await SystemCliCommands.HandleSystemAsync(subArgs, systemService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
         "self-test-system" => await SystemCliCommands.HandleSelfTestSystemAsync(subArgs, commandRunner, fileAccessor, authService, systemService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
+        "logs" => await LogsCliCommands.HandleLogsAsync(subArgs, logService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
+        "self-test-logs" => await LogsCliCommands.HandleSelfTestLogsAsync(subArgs, commandRunner, fileAccessor, authService, logService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         "about" => await AboutCliCommands.HandleAboutAsync(subArgs, systemInfoService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
         "self-test-about" => await AboutCliCommands.HandleSelfTestAboutAsync(subArgs, authService, systemInfoService, ResolveOptionalUserSessionAsync, WriteUsageError).ConfigureAwait(false),
         "services" => await ServicesCliCommands.HandleServicesAsync(subArgs, serviceManagementService, authService, ResolveOptionalUserSessionAsync, WriteUsageError, WriteModuleFailure, PrintUsage).ConfigureAwait(false),
@@ -3568,11 +3572,16 @@ static void PrintUsage()
           system locale --lang <LOCALE> [--generate <l1,l2>] [--user <name> --pass-env <VAR>] [--json]
           system time [--timezone <TZ>] [--enable|--disable] [--servers <s1,s2>] [--datetime "YYYY-MM-DD HH:MM:SS"] [--user <name> --pass-env <VAR>] [--json]
           system swap [--mount <dir> --size-mb <N>] [--swappiness <0..100>] [--user <name> --pass-env <VAR>] [--json]
-          system logs [--storage auto|persistent|volatile] [--max-mb <N>] [--runtime-max-mb <N>] [--retention-days <N>] [--vacuum] [--user <name> --pass-env <VAR>] [--json]
-          system coredump [--enable|--disable] [--max-mb <N>] [--vacuum] [--user <name> --pass-env <VAR>] [--json]
           system utools-config [--bind <ip>] [--port <N>] [--https|--http] [--mode service|manual|oneshot] [--apply] [--user <name> --pass-env <VAR>] [--json]
           system power --action reboot|poweroff|cancel [--user <name> --pass-env <VAR>] [--json]
           self-test-system [--user <name> --pass-env <VAR>] [--json]
+          logs status [--user <name> --pass-env <VAR>] [--json]
+          logs query [--preset all|errors|kernel|auth|prev-boot] [--priority crit|err|warning|info|debug] [--unit <name>] [--scope boot|prev-boot|15m|1h|24h|7d|all] [--search <text>] [--limit <N>] [--user <name> --pass-env <VAR>] [--json]
+          logs coredumps [--user <name> --pass-env <VAR>] [--json]
+          logs export --output <path.zip> [--mode list|ai-bundle] [--preset <p>] [--priority <l>] [--unit <name>] [--scope <s>] [--search <text>] [--limit <N>] [--user <name> --pass-env <VAR>] [--json]
+          logs settings [--storage auto|persistent|volatile|none] [--level crit|err|warning|notice|info|debug] [--max-mb <N>] [--runtime-max-mb <N>] [--retention-days <N>] [--vacuum] [--user <name> --pass-env <VAR>] [--json]
+          logs coredump-settings [--enable|--disable] [--max-mb <N>] [--clear] [--user <name> --pass-env <VAR>] [--json]
+          self-test-logs [--user <name> --pass-env <VAR>] [--json]
           about [status] [--refresh] [--user <name> --pass-env <VAR>] [--json]
           self-test-about [--user <name> --pass-env <VAR>] [--json]
           services list [--all-templates] [--sample-cpu] [--user <name> --pass-env <VAR>] [--json]

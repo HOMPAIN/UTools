@@ -569,116 +569,7 @@ else if (_snapshot is not null)
             </MudGrid>
         </MudTabPanel>
 
-        @* ===================== TAB 5: LOGS & COREDUMPS (grouped 5 + 8) ===================== *@
-        <MudTabPanel Text="Логи и дампы" Icon="@Icons.Material.Filled.Description">
-            <MudGrid Spacing="3">
-                <MudItem xs="12" md="6">
-                    <MudPaper Outlined="true" Class="pa-4">
-                        <MudStack Spacing="2">
-                            <MudStack Row="true" AlignItems="AlignItems.Center">
-                                <MudText Typo="Typo.subtitle1"><b>Системный журнал (journald)</b></MudText>
-                                <MudSpacer />
-                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="utools-mono">
-                                    @UiText.FormatBytes(_snapshot.LogsAndDumps.CurrentJournalUsageBytes)
-                                </MudChip>
-                            </MudStack>
-
-                            <MudSelect T="JournalStorageMode" Label="Режим хранения журнала"
-                                       @bind-Value="_journalStorage" Variant="Variant.Outlined"
-                                       Disabled="@(!canManage)">
-                                <MudSelectItem T="JournalStorageMode" Value="JournalStorageMode.Auto">
-                                    @UiText.JournalStorageModeName(JournalStorageMode.Auto)
-                                </MudSelectItem>
-                                <MudSelectItem T="JournalStorageMode" Value="JournalStorageMode.Persistent">
-                                    @UiText.JournalStorageModeName(JournalStorageMode.Persistent)
-                                </MudSelectItem>
-                                <MudSelectItem T="JournalStorageMode" Value="JournalStorageMode.Volatile">
-                                    @UiText.JournalStorageModeName(JournalStorageMode.Volatile)
-                                </MudSelectItem>
-                            </MudSelect>
-
-                            <MudNumericField T="int?" Label="Макс. размер на диске (МБ, SystemMaxUse)"
-                                             @bind-Value="_journalSystemMaxMb" Min="16" Max="102400"
-                                             Clearable="true" Variant="Variant.Outlined"
-                                             Disabled="@(!canManage)" Placeholder="По умолчанию" />
-
-                            <MudNumericField T="int?" Label="Макс. размер в ОЗУ (МБ, RuntimeMaxUse)"
-                                             @bind-Value="_journalRuntimeMaxMb" Min="8" Max="16384"
-                                             Clearable="true" Variant="Variant.Outlined"
-                                             Disabled="@(!canManage)" Placeholder="По умолчанию" />
-
-                            <MudNumericField T="int?" Label="Срок хранения (дней, MaxRetentionSec)"
-                                             @bind-Value="_journalRetentionDays" Min="1" Max="3650"
-                                             Clearable="true" Variant="Variant.Outlined"
-                                             Disabled="@(!canManage)" Placeholder="По умолчанию" />
-
-                            <MudStack Row="true" Spacing="2" Justify="Justify.FlexEnd" Wrap="Wrap.Wrap">
-                                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
-                                           StartIcon="@Icons.Material.Filled.CleaningServices"
-                                           Disabled="@(!canManage)"
-                                           OnClick="VacuumJournalAsync">
-                                    Очистить старые логи
-                                </MudButton>
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                           StartIcon="@Icons.Material.Filled.Save"
-                                           Disabled="@(!canManage)"
-                                           OnClick="SaveJournaldAsync">
-                                    Сохранить лимиты
-                                </MudButton>
-                            </MudStack>
-                        </MudStack>
-                    </MudPaper>
-                </MudItem>
-
-                <MudItem xs="12" md="6">
-                    <MudPaper Outlined="true" Class="pa-4">
-                        <MudStack Spacing="2">
-                            <MudStack Row="true" AlignItems="AlignItems.Center">
-                                <MudText Typo="Typo.subtitle1"><b>Дампы падений (systemd-coredump)</b></MudText>
-                                <MudSpacer />
-                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Class="utools-mono">
-                                    @($"{_snapshot.LogsAndDumps.CurrentCoredumpCount} шт. • {UiText.FormatBytes(_snapshot.LogsAndDumps.CurrentCoredumpBytes)}")
-                                </MudChip>
-                            </MudStack>
-
-                            @if (!_snapshot.LogsAndDumps.IsCoredumpInstalled)
-                            {
-                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                                    Служба <span class="utools-mono">systemd-coredump</span> не обнаружена, но настройки будут сохранены в drop-in конфиг.
-                                </MudAlert>
-                            }
-
-                            <MudSwitch T="bool" @bind-Value="_coredumpEnabled" Color="Color.Primary"
-                                       Disabled="@(!canManage)"
-                                       Label="Сохранять дампы падений приложений (Storage=external)" />
-
-                            <MudNumericField T="int?" Label="Макс. суммарный объём дампов (МБ, MaxUse)"
-                                             @bind-Value="_coredumpMaxMb" Min="16" Max="65536"
-                                             Clearable="true" Variant="Variant.Outlined"
-                                             Disabled="@(!canManage || !_coredumpEnabled)"
-                                             Placeholder="По умолчанию" />
-
-                            <MudStack Row="true" Spacing="2" Justify="Justify.FlexEnd" Wrap="Wrap.Wrap" Class="mt-2">
-                                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
-                                           StartIcon="@Icons.Material.Filled.DeleteSweep"
-                                           Disabled="@(!canManage)"
-                                           OnClick="ClearCoredumpsAsync">
-                                    Очистить дампы
-                                </MudButton>
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                           StartIcon="@Icons.Material.Filled.Save"
-                                           Disabled="@(!canManage)"
-                                           OnClick="SaveCoredumpAsync">
-                                    Сохранить
-                                </MudButton>
-                            </MudStack>
-                        </MudStack>
-                    </MudPaper>
-                </MudItem>
-            </MudGrid>
-        </MudTabPanel>
-
-        @* ===================== TAB 6: POWER & UTOOLS (6 + 7, NO OS/KERNEL VERSION) ===================== *@
+        @* ===================== TAB 5: POWER & UTOOLS (NO OS/KERNEL VERSION) ===================== *@
         <MudTabPanel Text="Питание и UTools" Icon="@Icons.Material.Filled.PowerSettingsNew">
             <MudGrid Spacing="3">
                 <MudItem xs="12" md="5">
@@ -893,14 +784,6 @@ else if (_snapshot is not null)
     private int _swapSizeMb;
     private int _swappiness = 60;
 
-    // Logs & Dumps state
-    private JournalStorageMode _journalStorage;
-    private int? _journalSystemMaxMb;
-    private int? _journalRuntimeMaxMb;
-    private int? _journalRetentionDays;
-    private bool _coredumpEnabled = true;
-    private int? _coredumpMaxMb;
-
     // UTools Panel state
     private string _utoolsBindAddress = "0.0.0.0";
     private int _utoolsPort = 5080;
@@ -985,13 +868,6 @@ else if (_snapshot is not null)
             ?? "/";
         _swapSizeMb = snap.Swap.ManagedSwapSizeMegabytes;
         _swappiness = snap.Swap.ConfiguredSwappiness ?? snap.Swap.Swappiness;
-
-        _journalStorage = snap.LogsAndDumps.StorageMode;
-        _journalSystemMaxMb = snap.LogsAndDumps.SystemMaxUseMegabytes;
-        _journalRuntimeMaxMb = snap.LogsAndDumps.RuntimeMaxUseMegabytes;
-        _journalRetentionDays = snap.LogsAndDumps.MaxRetentionDays;
-        _coredumpEnabled = snap.LogsAndDumps.CoredumpEnabled;
-        _coredumpMaxMb = snap.LogsAndDumps.CoredumpMaxUseMegabytes;
 
         _utoolsBindAddress = snap.UToolsPanel.BindAddress;
         _utoolsPort = snap.UToolsPanel.Port;
@@ -1147,40 +1023,6 @@ else if (_snapshot is not null)
     {
         if (SessionState.Session is not { } session) return;
         await RunActionAsync(() => SystemService.SetSwappinessAsync(_swappiness, session), $"Параметр vm.swappiness={_swappiness} применён.");
-    }
-
-    private async Task SaveJournaldAsync()
-    {
-        if (SessionState.Session is not { } session) return;
-        var req = new JournaldUpdateRequest(_journalStorage, _journalSystemMaxMb, _journalRuntimeMaxMb, _journalRetentionDays, VacuumImmediately: true);
-        await RunActionAsync(() => SystemService.UpdateJournaldSettingsAsync(req, session), "Лимиты системного журнала сохранены.");
-    }
-
-    private async Task VacuumJournalAsync()
-    {
-        if (SessionState.Session is not { } session) return;
-        int targetMb = _journalSystemMaxMb ?? 50;
-        await RunActionAsync(() => SystemService.VacuumJournalAsync(targetMb, session), $"Старые логи очищены (лимит {targetMb} МБ).");
-    }
-
-    private async Task SaveCoredumpAsync()
-    {
-        if (SessionState.Session is not { } session) return;
-        await RunActionAsync(
-            () => SystemService.UpdateCoredumpSettingsAsync(new CoredumpUpdateRequest(_coredumpEnabled, _coredumpMaxMb), session),
-            "Настройки дампов падений сохранены.");
-    }
-
-    private async Task ClearCoredumpsAsync()
-    {
-        if (SessionState.Session is not { } session) return;
-        bool confirmed = await ConfirmAsync(
-            "Очистка дампов падений",
-            "Удалить все файлы дампов падений в каталоге systemd-coredump?",
-            "Очистить",
-            Color.Warning);
-        if (!confirmed) return;
-        await RunActionAsync(() => SystemService.ClearCoredumpsAsync(session), "Дампы падений удалены.");
     }
 
     private async Task ConfirmPowerActionAsync(SystemPowerAction action)

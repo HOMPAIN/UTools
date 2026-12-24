@@ -1,0 +1,889 @@
+@page "/logs"
+@using UTools.Web.Components.Pages.LogDialogs
+@inject ILogManagementService LogService
+@inject LogDownloadTicketService DownloadTickets
+@inject WebSessionState SessionState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Журнал и диагностика — UTools</PageTitle>
+
+@{
+    bool isAuthenticated = SessionState.IsAuthenticated;
+    bool canSudo = UiText.CanSudo(SessionState.Capabilities);
+    bool canManage = isAuthenticated && canSudo && !_busy && !_loadingWorkspace;
+    int dumpCount = _workspace?.Settings.CurrentCoredumpCount ?? _coredumps.Count;
+}
+
+@* ===================== COMPACT HEADER ===================== *@
+<MudPaper Outlined="true" Class="pa-3 mb-3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+        <MudIcon Icon="@Icons.Material.Filled.Article" Color="Color.Primary" />
+        <MudText Typo="Typo.subtitle1"><b>Журнал и диагностика</b></MudText>
+
+        @if (_workspace is not null)
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Storage" Class="utools-mono">
+                @UiText.FormatBytes(_workspace.Settings.CurrentJournalUsageBytes)
+            </MudChip>
+
+            <MudChip T="string" Size="Size.Small"
+                     Color="@(dumpCount > 0 ? Color.Warning : Color.Success)"
+                     Icon="@(dumpCount > 0 ? Icons.Material.Filled.BugReport : Icons.Material.Filled.CheckCircle)">
+                @(dumpCount > 0 ? $"Сбоев программ: {dumpCount}" : "Сбоев программ нет")
+            </MudChip>
+        }
+
+        <MudSpacer />
+
+        <MudTooltip Placement="Placement.Left" Text="Скачать готовый архив (.zip) со сводкой системы, текущим списком, ошибками, логом ядра и прошлым запуском — удобно отправить ИИ-агенту для разбора.">
+            <MudButton Variant="Variant.Filled"
+                       Size="Size.Small"
+                       Color="Color.Secondary"
+                       StartIcon="@Icons.Material.Filled.SmartToy"
+                       OnClick="DownloadAiBundleAsync"
+                       Disabled="@(!isAuthenticated)">
+                Пакет для ИИ (.zip)
+            </MudButton>
+        </MudTooltip>
+
+        <MudButton Variant="Variant.Outlined"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="RefreshAllAsync"
+                   Disabled="@(_loadingWorkspace || _loadingLogs)">
+            Обновить
+        </MudButton>
+    </MudStack>
+</MudPaper>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <ErrorAlert ErrorMessage="@_error" ErrorCode="@_errorCode" Class="mb-3" />
+}
+
+@if (_workspace?.RequiresSudoForFullLogs == true)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+        Без прав <b>sudo</b> доступны только записи текущего пользователя. Для просмотра полного системного журнала и изменения настроек войдите под администратором.
+    </MudAlert>
+}
+
+@if (_workspace?.Warnings is { Count: > 0 } warnings)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+        @foreach (string w in warnings)
+        {
+            <div>@w</div>
+        }
+    </MudAlert>
+}
+
+<MudTabs Outlined="true" Rounded="true" TabPanelsClass="pt-4" ActivePanelIndexChanged="OnTabChangedAsync">
+    @* ===================== TAB 1: LOG VIEWER ===================== *@
+    <MudTabPanel Text="Журнал событий" Icon="@Icons.Material.Filled.ListAlt">
+        <MudPaper Outlined="true" Class="pa-3 mb-3">
+            <MudStack Spacing="2">
+                @* Quick presets *@
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mr-1">Быстрый выбор:</MudText>
+                    @foreach (LogFilterPreset preset in PresetOrder)
+                    {
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Variant="@(_preset == preset ? Variant.Filled : Variant.Outlined)"
+                                 Color="@(preset == LogFilterPreset.ErrorsOnly && _preset == preset ? Color.Error : (_preset == preset ? Color.Primary : Color.Default))"
+                                 OnClick="@(() => SelectPresetAsync(preset))">
+                            @UiText.LogFilterPresetName(preset)
+                        </MudChip>
+                    }
+                </MudStack>
+
+                @* Filter row *@
+                <MudGrid Spacing="2" Class="align-center">
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSelect T="JournalLogLevel" Label="Важность" Value="@_maxPriority"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   ValueChanged="OnPriorityChangedAsync">
+                            <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Debug">Все сообщения</MudSelectItem>
+                            <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Info">Обычные и важнее</MudSelectItem>
+                            <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Warning">Предупреждения и ошибки</MudSelectItem>
+                            <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Error">Только ошибки</MudSelectItem>
+                            <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Critical">Критические аварии</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudAutocomplete T="string" Label="Служба (необязательно)"
+                                         @bind-Value="_unitFilter"
+                                         SearchFunc="SearchUnitsAsync"
+                                         Clearable="true"
+                                         CoerceText="true"
+                                         ResetValueOnEmptyText="true"
+                                         Variant="Variant.Outlined"
+                                         Margin="Margin.Dense"
+                                         Placeholder="Все службы"
+                                         MaxItems="40" />
+                    </MudItem>
+
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSelect T="LogTimeScope" Label="Период" Value="@_timeScope"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   ValueChanged="OnTimeScopeValueChangedAsync">
+                            @foreach (LogTimeScope scope in TimeScopeOrder)
+                            {
+                                <MudSelectItem T="LogTimeScope" Value="scope">@UiText.LogTimeScopeName(scope)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudTextField T="string" Label="Поиск по тексту" @bind-Value="_searchText"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Clearable="true"
+                                      Placeholder="error, disk, ssh..."
+                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                                      OnKeyDown="OnSearchKeyDownAsync" />
+                    </MudItem>
+                </MudGrid>
+
+                @* Action strip *@
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                    <MudButton Variant="Variant.Filled" Size="Size.Small" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.FilterAlt"
+                               OnClick="QueryLogsAsync"
+                               Disabled="_loadingLogs">
+                        Показать
+                    </MudButton>
+
+                    <MudButton Variant="Variant.Text" Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Clear"
+                               OnClick="ResetFiltersAsync"
+                               Disabled="_loadingLogs">
+                        Сбросить фильтры
+                    </MudButton>
+
+                    <MudSelect T="int" Label="Строк" Value="@_limit"
+                               Variant="Variant.Outlined" Margin="Margin.Dense"
+                               Style="width: 112px; flex: 0 0 auto;"
+                               ValueChanged="OnLimitChangedAsync">
+                        <MudSelectItem T="int" Value="200">200</MudSelectItem>
+                        <MudSelectItem T="int" Value="500">500</MudSelectItem>
+                        <MudSelectItem T="int" Value="1000">1000</MudSelectItem>
+                        <MudSelectItem T="int" Value="3000">3000</MudSelectItem>
+                    </MudSelect>
+
+                    <MudSpacer />
+
+                    @if (_logResult is not null)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Показано записей: <b>@_logResult.ReturnedCount</b>@(_logResult.LimitReached ? " (достигнут лимит)" : string.Empty)
+                        </MudText>
+                    }
+
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.FolderZip"
+                               OnClick="DownloadFilteredListAsync"
+                               Disabled="@(!isAuthenticated)">
+                        Скачать список (.zip)
+                    </MudButton>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+
+        @if (!string.IsNullOrWhiteSpace(_logResult?.InfoNotice))
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                @_logResult.InfoNotice
+            </MudAlert>
+        }
+
+        @if (_loadingLogs)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+        }
+
+        <MudTable T="JournalLogEntryDto"
+                  Items="@(_logResult?.Entries ?? [])"
+                  Dense="true"
+                  Hover="true"
+                  Outlined="true"
+                  Elevation="0"
+                  RowStyle="cursor: pointer;"
+                  OnRowClick="OnLogRowClickAsync">
+            <HeaderContent>
+                <MudTh Style="width: 135px;">Время</MudTh>
+                <MudTh Style="width: 105px;">Важность</MudTh>
+                <MudTh Style="width: 185px;">Источник</MudTh>
+                <MudTh>Сообщение (нажмите на строку для подробностей и контекста)</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Время" Class="utools-mono" Style="font-size: 0.82rem; white-space: nowrap;">
+                    @context.TimestampUtc.ToLocalTime().ToString("dd.MM HH:mm:ss")
+                </MudTd>
+                <MudTd DataLabel="Важность">
+                    <MudChip T="string" Size="Size.Small" Color="@UiText.JournalLogLevelColor(context.Priority)" Variant="Variant.Outlined">
+                        @UiText.JournalLogLevelShortName(context.Priority)
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="Источник" Class="utools-mono" Style="font-size: 0.82rem; max-width: 185px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    @context.SourceDisplay
+                </MudTd>
+                <MudTd DataLabel="Сообщение" Style="font-size: 0.86rem; max-width: 680px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    @context.Message
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
+                    По выбранным фильтрам записей не найдено.
+                </MudText>
+            </NoRecordsContent>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new[] { 50, 100, 200 }" RowsPerPageString="На странице:" />
+            </PagerContent>
+        </MudTable>
+    </MudTabPanel>
+
+    @* ===================== TAB 2: CRASH DUMPS (COREDUMP) ===================== *@
+    <MudTabPanel Text="@($"Сбои программ ({dumpCount})")" Icon="@Icons.Material.Filled.BugReport">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap" Spacing="2">
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                Здесь собираются отчёты, если какая-либо программа аварийно завершилась.
+            </MudText>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="LoadCoredumpsAsync"
+                       Disabled="_loadingCoredumps">
+                Обновить список
+            </MudButton>
+            @if (dumpCount > 0)
+            {
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
+                           StartIcon="@Icons.Material.Filled.DeleteSweep"
+                           Disabled="@(!canManage)"
+                           OnClick="ClearCoredumpsAsync">
+                    Очистить все дампы
+                </MudButton>
+            }
+        </MudStack>
+
+        @if (_loadingCoredumps)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+        }
+
+        @if (_coredumps.Count == 0 && !_loadingCoredumps)
+        {
+            <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+                Зафиксированных падений программ нет.
+            </MudAlert>
+        }
+        else if (_coredumps.Count > 0)
+        {
+            <MudTable T="CoredumpEntryDto" Items="_coredumps" Dense="true" Hover="true" Outlined="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh Style="width: 155px;">Время</MudTh>
+                    <MudTh>Программа</MudTh>
+                    <MudTh Style="width: 90px;">PID</MudTh>
+                    <MudTh Style="width: 130px;">Сигнал</MudTh>
+                    <MudTh Style="width: 110px;">Размер</MudTh>
+                    <MudTh Style="width: 240px;">Действия</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd Class="utools-mono" Style="white-space: nowrap;">
+                        @context.TimestampUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")
+                    </MudTd>
+                    <MudTd>
+                        <div class="utools-mono" style="word-break: break-all;">@context.Executable</div>
+                        @if (!string.IsNullOrWhiteSpace(context.UnitName))
+                        {
+                            <div class="mud-text-secondary utools-mono" style="font-size: 0.75rem;">@context.UnitName</div>
+                        }
+                    </MudTd>
+                    <MudTd Class="utools-mono">@context.Pid</MudTd>
+                    <MudTd>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined" Class="utools-mono">
+                            @context.Signal
+                        </MudChip>
+                    </MudTd>
+                    <MudTd Class="utools-mono">@(context.SizeBytes is { } sz ? UiText.FormatBytes(sz) : "—")</MudTd>
+                    <MudTd>
+                        <MudStack Row="true" Spacing="1">
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                       OnClick="@(() => OpenCoredumpDetailsAsync(context))">
+                                Отчёт
+                            </MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.FolderZip"
+                                       OnClick="@(() => DownloadCoredumpZipAsync(context))">
+                                Для ИИ
+                            </MudButton>
+                        </MudStack>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudTabPanel>
+
+    @* ===================== TAB 3: SETTINGS & CLEANUP ===================== *@
+    <MudTabPanel Text="Настройки и очистка" Icon="@Icons.Material.Filled.Settings">
+        @if (_workspace is null && _loadingWorkspace)
+        {
+            <MudPaper Outlined="true" Class="pa-6 d-flex justify-center">
+                <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+            </MudPaper>
+        }
+        else if (_workspace is not null)
+        {
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="6">
+                    <MudPaper Outlined="true" Class="pa-4">
+                        <MudStack Spacing="2">
+                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                                <MudText Typo="Typo.subtitle1"><b>Системный журнал (journald)</b></MudText>
+                                <MudSpacer />
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="utools-mono">
+                                    @UiText.FormatBytes(_workspace.Settings.CurrentJournalUsageBytes)
+                                </MudChip>
+                            </MudStack>
+
+                            <MudSelect T="JournalStorageMode" Label="Где хранить журнал"
+                                       @bind-Value="_journalStorage" Variant="Variant.Outlined"
+                                       Disabled="@(!canManage)">
+                                <MudSelectItem T="JournalStorageMode" Value="JournalStorageMode.Auto">
+                                    @UiText.JournalStorageModeName(JournalStorageMode.Auto)
+                                </MudSelectItem>
+                                <MudSelectItem T="JournalStorageMode" Value="JournalStorageMode.Persistent">
+                                    @UiText.JournalStorageModeName(JournalStorageMode.Persistent)
+                                </MudSelectItem>
+                                <MudSelectItem T="JournalStorageMode" Value="JournalStorageMode.Volatile">
+                                    @UiText.JournalStorageModeName(JournalStorageMode.Volatile)
+                                </MudSelectItem>
+                                @if (_journalStorage == JournalStorageMode.None)
+                                {
+                                    <MudSelectItem T="JournalStorageMode" Value="JournalStorageMode.None">
+                                        @UiText.JournalStorageModeName(JournalStorageMode.None)
+                                    </MudSelectItem>
+                                }
+                            </MudSelect>
+
+                            <MudSelect T="JournalLogLevel" Label="Степень логирования (MaxLevelStore)"
+                                       @bind-Value="_journalMaxLevelStore" Variant="Variant.Outlined"
+                                       Disabled="@(!canManage)"
+                                       HelperText="Уровень «Обычный (info)» снижает износ SD/SSD и объём логов без потери важных событий.">
+                                <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Debug">
+                                    @UiText.JournalStoreLevelDescription(JournalLogLevel.Debug)
+                                </MudSelectItem>
+                                <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Info">
+                                    @UiText.JournalStoreLevelDescription(JournalLogLevel.Info)
+                                </MudSelectItem>
+                                <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Notice">
+                                    @UiText.JournalStoreLevelDescription(JournalLogLevel.Notice)
+                                </MudSelectItem>
+                                <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Warning">
+                                    @UiText.JournalStoreLevelDescription(JournalLogLevel.Warning)
+                                </MudSelectItem>
+                                <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Error">
+                                    @UiText.JournalStoreLevelDescription(JournalLogLevel.Error)
+                                </MudSelectItem>
+                                <MudSelectItem T="JournalLogLevel" Value="JournalLogLevel.Critical">
+                                    @UiText.JournalStoreLevelDescription(JournalLogLevel.Critical)
+                                </MudSelectItem>
+                            </MudSelect>
+
+                            <MudNumericField T="int?" Label="Макс. размер на диске (МБ, SystemMaxUse)"
+                                             @bind-Value="_journalSystemMaxMb" Min="16" Max="102400"
+                                             Clearable="true" Variant="Variant.Outlined"
+                                             Disabled="@(!canManage)" Placeholder="По умолчанию" />
+
+                            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                                @foreach ((string label, int mb) in JournalSizePresets)
+                                {
+                                    <MudButton Size="Size.Small"
+                                               Variant="@(_journalSystemMaxMb == mb ? Variant.Filled : Variant.Outlined)"
+                                               Disabled="@(!canManage)"
+                                               OnClick="@(() => _journalSystemMaxMb = mb)">
+                                        @label
+                                    </MudButton>
+                                }
+                            </MudStack>
+
+                            <MudNumericField T="int?" Label="Макс. размер в ОЗУ (МБ, RuntimeMaxUse)"
+                                             @bind-Value="_journalRuntimeMaxMb" Min="8" Max="16384"
+                                             Clearable="true" Variant="Variant.Outlined"
+                                             Disabled="@(!canManage)" Placeholder="По умолчанию" />
+
+                            <MudNumericField T="int?" Label="Срок хранения (дней, MaxRetentionSec)"
+                                             @bind-Value="_journalRetentionDays" Min="1" Max="3650"
+                                             Clearable="true" Variant="Variant.Outlined"
+                                             Disabled="@(!canManage)" Placeholder="По умолчанию" />
+
+                            <MudStack Row="true" Spacing="2" Justify="Justify.FlexEnd" Wrap="Wrap.Wrap" Class="mt-1">
+                                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                                           StartIcon="@Icons.Material.Filled.CleaningServices"
+                                           Disabled="@(!canManage)"
+                                           OnClick="VacuumJournalAsync">
+                                    Очистить старые логи
+                                </MudButton>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Save"
+                                           Disabled="@(!canManage)"
+                                           OnClick="SaveJournaldAsync">
+                                    Сохранить настройки
+                                </MudButton>
+                            </MudStack>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudPaper Outlined="true" Class="pa-4">
+                        <MudStack Spacing="2">
+                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                                <MudText Typo="Typo.subtitle1"><b>Дампы падений (systemd-coredump)</b></MudText>
+                                <MudSpacer />
+                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Class="utools-mono">
+                                    @($"{_workspace.Settings.CurrentCoredumpCount} шт. • {UiText.FormatBytes(_workspace.Settings.CurrentCoredumpBytes)}")
+                                </MudChip>
+                            </MudStack>
+
+                            @if (!_workspace.Settings.IsCoredumpInstalled)
+                            {
+                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                                    Служба <span class="utools-mono">systemd-coredump</span> не обнаружена, но настройки будут сохранены в drop-in конфиг.
+                                </MudAlert>
+                            }
+
+                            <MudSwitch T="bool" @bind-Value="_coredumpEnabled" Color="Color.Primary"
+                                       Disabled="@(!canManage)"
+                                       Label="Сохранять дампы падений приложений" />
+
+                            <MudNumericField T="int?" Label="Макс. суммарный объём дампов (МБ, MaxUse)"
+                                             @bind-Value="_coredumpMaxMb" Min="16" Max="65536"
+                                             Clearable="true" Variant="Variant.Outlined"
+                                             Disabled="@(!canManage || !_coredumpEnabled)"
+                                             Placeholder="По умолчанию" />
+
+                            <MudStack Row="true" Spacing="2" Justify="Justify.FlexEnd" Wrap="Wrap.Wrap" Class="mt-2">
+                                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                                           StartIcon="@Icons.Material.Filled.DeleteSweep"
+                                           Disabled="@(!canManage)"
+                                           OnClick="ClearCoredumpsAsync">
+                                    Очистить дампы
+                                </MudButton>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Save"
+                                           Disabled="@(!canManage)"
+                                           OnClick="SaveCoredumpAsync">
+                                    Сохранить
+                                </MudButton>
+                            </MudStack>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        }
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    [SupplyParameterFromQuery(Name = "unit")]
+    public string? UnitQueryParam { get; set; }
+
+    private static readonly LogFilterPreset[] PresetOrder =
+    [
+        LogFilterPreset.All,
+        LogFilterPreset.ErrorsOnly,
+        LogFilterPreset.KernelAndHardware,
+        LogFilterPreset.SecurityAndAuth,
+        LogFilterPreset.PreviousBoot
+    ];
+
+    private static readonly LogTimeScope[] TimeScopeOrder =
+    [
+        LogTimeScope.CurrentBoot,
+        LogTimeScope.PreviousBoot,
+        LogTimeScope.Last15Minutes,
+        LogTimeScope.Last1Hour,
+        LogTimeScope.Last24Hours,
+        LogTimeScope.Last7Days,
+        LogTimeScope.AllTime
+    ];
+
+    private static readonly (string Label, int Mb)[] JournalSizePresets =
+    [
+        ("64 МБ", 64),
+        ("128 МБ", 128),
+        ("256 МБ", 256),
+        ("512 МБ", 512),
+        ("1 ГБ", 1024)
+    ];
+
+    private LogsWorkspaceDto? _workspace;
+    private LogQueryResultDto? _logResult;
+    private IReadOnlyList<CoredumpEntryDto> _coredumps = [];
+
+    private bool _loadingWorkspace;
+    private bool _loadingLogs;
+    private bool _loadingCoredumps;
+    private bool _coredumpsLoaded;
+    private bool _busy;
+    private string? _error;
+    private ModuleErrorCode _errorCode;
+
+    // Query filters
+    private LogFilterPreset _preset = LogFilterPreset.All;
+    private JournalLogLevel _maxPriority = JournalLogLevel.Debug;
+    private string? _unitFilter;
+    private LogTimeScope _timeScope = LogTimeScope.CurrentBoot;
+    private string? _searchText;
+    private int _limit = 500;
+
+    // Settings form
+    private JournalStorageMode _journalStorage = JournalStorageMode.Auto;
+    private JournalLogLevel _journalMaxLevelStore = JournalLogLevel.Debug;
+    private int? _journalSystemMaxMb;
+    private int? _journalRuntimeMaxMb;
+    private int? _journalRetentionDays;
+    private bool _coredumpEnabled = true;
+    private int? _coredumpMaxMb;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(UnitQueryParam))
+        {
+            _unitFilter = UnitQueryParam.Trim();
+        }
+
+        await RefreshAllAsync();
+    }
+
+    private async Task RefreshAllAsync()
+    {
+        await LoadWorkspaceAsync();
+        await QueryLogsAsync();
+        if (_coredumpsLoaded)
+        {
+            await LoadCoredumpsAsync();
+        }
+    }
+
+    private async Task LoadWorkspaceAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _loadingWorkspace = true;
+        _error = null;
+        try
+        {
+            ModuleResult<LogsWorkspaceDto> res = await LogService.GetWorkspaceAsync(session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _errorCode = res.ErrorCode;
+                _error = res.ErrorMessage ?? "Не удалось загрузить параметры журнала.";
+                return;
+            }
+
+            _workspace = res.Value;
+            ApplySettingsToForm(_workspace.Settings);
+        }
+        finally
+        {
+            _loadingWorkspace = false;
+        }
+    }
+
+    private void ApplySettingsToForm(LogsAndDumpsSettingsDto s)
+    {
+        _journalStorage = s.StorageMode;
+        _journalMaxLevelStore = s.MaxLevelStore;
+        _journalSystemMaxMb = s.SystemMaxUseMegabytes;
+        _journalRuntimeMaxMb = s.RuntimeMaxUseMegabytes;
+        _journalRetentionDays = s.MaxRetentionDays;
+        _coredumpEnabled = s.CoredumpEnabled;
+        _coredumpMaxMb = s.CoredumpMaxUseMegabytes;
+    }
+
+    private LogQueryRequest BuildCurrentQuery() =>
+        new(_preset, _maxPriority, string.IsNullOrWhiteSpace(_unitFilter) ? null : _unitFilter.Trim(), _timeScope, _searchText, _limit);
+
+    private async Task QueryLogsAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _loadingLogs = true;
+        _error = null;
+        try
+        {
+            ModuleResult<LogQueryResultDto> res = await LogService.QueryLogsAsync(BuildCurrentQuery(), session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _errorCode = res.ErrorCode;
+                _error = res.ErrorMessage ?? "Не удалось прочитать записи журнала.";
+                return;
+            }
+
+            _logResult = res.Value;
+        }
+        finally
+        {
+            _loadingLogs = false;
+        }
+    }
+
+    private async Task LoadCoredumpsAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _loadingCoredumps = true;
+        try
+        {
+            ModuleResult<IReadOnlyList<CoredumpEntryDto>> res = await LogService.GetCoredumpsAsync(session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                Snackbar.Add(res.ErrorMessage ?? "Не удалось прочитать список сбоев программ.", Severity.Error);
+                return;
+            }
+
+            _coredumps = res.Value;
+            _coredumpsLoaded = true;
+        }
+        finally
+        {
+            _loadingCoredumps = false;
+        }
+    }
+
+    private async Task OnTabChangedAsync(int tabIndex)
+    {
+        if (tabIndex == 1 && !_coredumpsLoaded)
+        {
+            await LoadCoredumpsAsync();
+        }
+    }
+
+    private async Task SelectPresetAsync(LogFilterPreset preset)
+    {
+        _preset = preset;
+        if (preset == LogFilterPreset.PreviousBoot)
+        {
+            _timeScope = LogTimeScope.PreviousBoot;
+        }
+        else if (_timeScope == LogTimeScope.PreviousBoot)
+        {
+            _timeScope = LogTimeScope.CurrentBoot;
+        }
+
+        if (preset == LogFilterPreset.ErrorsOnly)
+        {
+            _maxPriority = JournalLogLevel.Error;
+        }
+        else if (_maxPriority == JournalLogLevel.Error)
+        {
+            _maxPriority = JournalLogLevel.Debug;
+        }
+
+        await QueryLogsAsync();
+    }
+
+    private async Task OnPriorityChangedAsync(JournalLogLevel level)
+    {
+        _maxPriority = level;
+        await QueryLogsAsync();
+    }
+
+    private async Task OnLimitChangedAsync(int limit)
+    {
+        _limit = limit;
+        await QueryLogsAsync();
+    }
+
+    private async Task OnTimeScopeValueChangedAsync(LogTimeScope scope)
+    {
+        _timeScope = scope;
+        if (_timeScope == LogTimeScope.PreviousBoot)
+        {
+            _preset = LogFilterPreset.PreviousBoot;
+        }
+        else if (_preset == LogFilterPreset.PreviousBoot)
+        {
+            _preset = LogFilterPreset.All;
+        }
+
+        await QueryLogsAsync();
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        _preset = LogFilterPreset.All;
+        _maxPriority = JournalLogLevel.Debug;
+        _unitFilter = null;
+        _timeScope = LogTimeScope.CurrentBoot;
+        _searchText = null;
+        _limit = 500;
+        await QueryLogsAsync();
+    }
+
+    private async Task OnSearchKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+        {
+            await QueryLogsAsync();
+        }
+    }
+
+    private Task<IEnumerable<string>> SearchUnitsAsync(string value, CancellationToken ct)
+    {
+        IReadOnlyList<string> units = _workspace?.AvailableUnits ?? [];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return Task.FromResult(units.Take(40));
+        }
+
+        return Task.FromResult(
+            units.Where(u => u.Contains(value.Trim(), StringComparison.OrdinalIgnoreCase)).Take(40));
+    }
+
+    private async Task OnLogRowClickAsync(TableRowClickEventArgs<JournalLogEntryDto> args)
+    {
+        if (args.Item is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<LogEntryDetailsDialog>
+        {
+            { x => x.Entry, args.Item }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true };
+        await DialogService.ShowAsync<LogEntryDetailsDialog>("Событие журнала", parameters, options);
+    }
+
+    private async Task OpenCoredumpDetailsAsync(CoredumpEntryDto entry)
+    {
+        var parameters = new DialogParameters<CoredumpDetailsDialog>
+        {
+            { x => x.Entry, entry }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true };
+        await DialogService.ShowAsync<CoredumpDetailsDialog>("Отчёт о сбое", parameters, options);
+    }
+
+    private Task DownloadFilteredListAsync() =>
+        TriggerExportDownloadAsync(
+            new LogArchiveExportRequest(LogExportMode.FilteredList, FilterQuery: BuildCurrentQuery()),
+            "Формируется архив выбранного списка логов (.zip).");
+
+    private Task DownloadAiBundleAsync() =>
+        TriggerExportDownloadAsync(
+            new LogArchiveExportRequest(LogExportMode.AiDiagnosticBundle, FilterQuery: BuildCurrentQuery()),
+            "Формируется диагностический пакет для ИИ (.zip).");
+
+    private Task DownloadCoredumpZipAsync(CoredumpEntryDto entry) =>
+        TriggerExportDownloadAsync(
+            new LogArchiveExportRequest(
+                LogExportMode.CoredumpReport,
+                CoredumpPid: entry.Pid,
+                CoredumpTimestampUtc: entry.TimestampUtc,
+                CoredumpExecutable: entry.Executable),
+            $"Формируется архив отчёта о сбое PID {entry.Pid} (.zip).");
+
+    private async Task TriggerExportDownloadAsync(LogArchiveExportRequest request, string toast)
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        try
+        {
+            string ticket = DownloadTickets.IssueTicket(session, request);
+            await JS.InvokeVoidAsync("utoolsTriggerDownload", $"/api/logs/download/{ticket}");
+            Snackbar.Add(toast, Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось подготовить скачивание: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SaveJournaldAsync()
+    {
+        if (SessionState.Session is not { } session) return;
+        var req = new JournaldSettingsUpdateRequest(
+            _journalStorage,
+            _journalMaxLevelStore,
+            _journalSystemMaxMb,
+            _journalRuntimeMaxMb,
+            _journalRetentionDays,
+            VacuumImmediately: true);
+        await RunActionAsync(() => LogService.UpdateJournaldSettingsAsync(req, session), "Настройки системного журнала сохранены.");
+    }
+
+    private async Task VacuumJournalAsync()
+    {
+        if (SessionState.Session is not { } session) return;
+        int targetMb = _journalSystemMaxMb ?? 50;
+        await RunActionAsync(() => LogService.VacuumJournalAsync(targetMb, session), $"Старые логи очищены (лимит {targetMb} МБ).");
+    }
+
+    private async Task SaveCoredumpAsync()
+    {
+        if (SessionState.Session is not { } session) return;
+        await RunActionAsync(
+            () => LogService.UpdateCoredumpSettingsAsync(new CoredumpSettingsUpdateRequest(_coredumpEnabled, _coredumpMaxMb), session),
+            "Настройки дампов падений сохранены.");
+    }
+
+    private async Task ClearCoredumpsAsync()
+    {
+        if (SessionState.Session is not { } session) return;
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, "Удалить все файлы дампов падений в каталоге systemd-coredump?" },
+            { x => x.ButtonText, "Очистить" },
+            { x => x.Color, Color.Warning }
+        };
+        IDialogReference dlg = await DialogService.ShowAsync<ConfirmDialog>("Очистка дампов падений", parameters);
+        DialogResult? dlgRes = await dlg.Result;
+        if (dlgRes is not { Canceled: false }) return;
+
+        await RunActionAsync(() => LogService.ClearCoredumpsAsync(session), "Дампы падений удалены.");
+        await LoadCoredumpsAsync();
+    }
+
+    private async Task RunActionAsync(Func<Task<ModuleResult>> action, string successMessage)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            ModuleResult res = await action();
+            if (!res.Succeeded)
+            {
+                _errorCode = res.ErrorCode;
+                _error = res.ErrorMessage ?? "Операция завершилась с ошибкой.";
+                return;
+            }
+
+            Snackbar.Add(successMessage, Severity.Success);
+            await LoadWorkspaceAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

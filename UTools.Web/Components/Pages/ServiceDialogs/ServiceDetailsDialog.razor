@@ -4,6 +4,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
+@inject NavigationManager Navigation
 
 <MudDialog>
     <TitleContent>
@@ -352,6 +353,7 @@
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadLogsAsync" Disabled="_logsLoading">Обновить</MudButton>
                         <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyLogsAsync" Disabled="@string.IsNullOrEmpty(_logs?.RawText)">Копировать</MudButton>
                         <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadLogsAsync" Disabled="@string.IsNullOrEmpty(_logs?.RawText)">Скачать .log</MudButton>
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.OpenInNew" OnClick="@(() => Navigation.NavigateTo($"/logs?unit={Uri.EscapeDataString(UnitName)}"))">Открыть в Журнале</MudButton>
                     </MudStack>
 
                     @if (_logsLoading)

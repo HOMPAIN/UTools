@@ -56,11 +56,10 @@ public sealed class LinuxSystemSettingsService : ISystemSettingsService
         Task<LocaleSettingsDto> localeTask = ReadLocaleSettingsAsync(session, warnings, ct);
         Task<DateTimeSettingsDto> timeTask = ReadDateTimeSettingsAsync(session, warnings, ct);
         Task<SwapSettingsDto> swapTask = ReadSwapSettingsAsync(session, warnings, ct);
-        Task<LogsAndDumpsSettingsDto> logsTask = ReadLogsAndDumpsSettingsAsync(session, warnings, ct);
         Task<SystemPowerStatusDto> powerTask = ReadPowerStatusAsync(session, readPriv, ct);
         Task<UToolsPanelSettingsDto> panelTask = ReadUToolsPanelSettingsAsync(session, ct);
 
-        await Task.WhenAll(sshTask, localeTask, timeTask, swapTask, logsTask, powerTask, panelTask)
+        await Task.WhenAll(sshTask, localeTask, timeTask, swapTask, powerTask, panelTask)
             .ConfigureAwait(false);
 
         return ModuleResult<SystemSettingsSnapshotDto>.Ok(new SystemSettingsSnapshotDto(
@@ -68,7 +67,6 @@ public sealed class LinuxSystemSettingsService : ISystemSettingsService
             Locale: localeTask.Result,
             DateTime: timeTask.Result,
             Swap: swapTask.Result,
-            LogsAndDumps: logsTask.Result,
             Power: powerTask.Result,
             UToolsPanel: panelTask.Result,
             Warnings: warnings));
@@ -762,199 +760,6 @@ public sealed class LinuxSystemSettingsService : ISystemSettingsService
         }
     }
 
-    // ==================== Logs & Coredumps ====================
-
-    public async Task<ModuleResult> UpdateJournaldSettingsAsync(
-        JournaldUpdateRequest request,
-        UserExecutionSession session,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(session);
-
-        ModuleResult valid = SystemSettingsValidators.ValidateJournaldLimits(
-            request.SystemMaxUseMegabytes,
-            request.RuntimeMaxUseMegabytes,
-            request.MaxRetentionDays);
-        if (!valid.Succeeded)
-        {
-            return valid;
-        }
-
-        if (!CanRunSudo(session))
-        {
-            return PermissionDenied("Для настройки лимитов системного журнала требуются права sudo.");
-        }
-
-        await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
-        using IDisposable op = TrackOperation("Обновление лимитов journald");
-        try
-        {
-            string? dir = GetParentDirectory(_paths.JournaldDropInPath);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                _ = await _fileAccessor.EnsureDirectoryAsync(dir, "0755", null, null, session, CommandPrivilegeMode.RequireSudo, ct).ConfigureAwait(false);
-            }
-
-            string content = SystemSettingsConfigCodec.RenderJournaldDropIn(
-                request.StorageMode,
-                request.SystemMaxUseMegabytes,
-                request.RuntimeMaxUseMegabytes,
-                request.MaxRetentionDays);
-
-            FileWriteResult write = await _fileAccessor.WriteTextFileAtomicAsync(
-                new AtomicFileWriteRequest(_paths.JournaldDropInPath, content, "0644", null, null, CommandPrivilegeMode.RequireSudo),
-                session,
-                ct).ConfigureAwait(false);
-            if (!write.Success)
-            {
-                return ModuleResult.FromFileWriteResult(write, $"Не удалось записать {_paths.JournaldDropInPath}.");
-            }
-
-            if (IsRealSystemPath(_paths.JournaldDropInPath, "/etc/"))
-            {
-                if (request.StorageMode == JournalStorageMode.Persistent)
-                {
-                    _ = await _fileAccessor.EnsureDirectoryAsync("/var/log/journal", "2755", null, null, session, CommandPrivilegeMode.RequireSudo, ct).ConfigureAwait(false);
-                    _ = await RunAsync("systemd-tmpfiles", ["--create", "--prefix", "/var/log/journal"], session, CommandPrivilegeMode.RequireSudo, ct: ct).ConfigureAwait(false);
-                }
-
-                CommandResult restartRes = await RunAsync("systemctl", ["restart", "systemd-journald.service"], session, CommandPrivilegeMode.RequireSudo, ct: ct).ConfigureAwait(false);
-                if (!restartRes.IsSuccess)
-                {
-                    return ModuleResult.FromCommandResult(restartRes, "Конфигурация сохранена, но не удалось перезапустить systemd-journald.");
-                }
-
-                if (request.VacuumImmediately)
-                {
-                    _ = await RunAsync("journalctl", ["--rotate"], session, CommandPrivilegeMode.RequireSudo, ct: ct).ConfigureAwait(false);
-                    if (request.SystemMaxUseMegabytes is { } sysMb)
-                    {
-                        _ = await RunAsync("journalctl", [$"--vacuum-size={sysMb}M"], session, CommandPrivilegeMode.RequireSudo, ct: ct).ConfigureAwait(false);
-                    }
-                    if (request.MaxRetentionDays is { } days)
-                    {
-                        _ = await RunAsync("journalctl", [$"--vacuum-time={days}d"], session, CommandPrivilegeMode.RequireSudo, ct: ct).ConfigureAwait(false);
-                    }
-                }
-            }
-
-            return ModuleResult.Ok();
-        }
-        finally
-        {
-            _mutationLock.Release();
-        }
-    }
-
-    public async Task<ModuleResult> VacuumJournalAsync(
-        int? targetMaxMegabytes,
-        UserExecutionSession session,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(session);
-        if (targetMaxMegabytes is { } mb && mb is < 1 or > 102400)
-        {
-            return ModuleResult.Fail(ModuleErrorCode.ValidationError, "Целевой размер журнала для очистки должен быть в диапазоне 1–102400 МБ.");
-        }
-
-        if (!CanRunSudo(session))
-        {
-            return PermissionDenied("Для очистки системного журнала требуются права sudo.");
-        }
-
-        await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
-        using IDisposable op = TrackOperation("Очистка системного журнала");
-        try
-        {
-            _ = await RunAsync("journalctl", ["--rotate"], session, CommandPrivilegeMode.RequireSudo, ct: ct).ConfigureAwait(false);
-            string sizeArg = targetMaxMegabytes is { } targetMb ? $"--vacuum-size={targetMb}M" : "--vacuum-size=50M";
-            CommandResult vacRes = await RunAsync("journalctl", [sizeArg], session, CommandPrivilegeMode.RequireSudo, TimeSpan.FromMinutes(1), ct).ConfigureAwait(false);
-            return ModuleResult.FromCommandResult(vacRes, "Не удалось очистить системный журнал.");
-        }
-        finally
-        {
-            _mutationLock.Release();
-        }
-    }
-
-    public async Task<ModuleResult> UpdateCoredumpSettingsAsync(
-        CoredumpUpdateRequest request,
-        UserExecutionSession session,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(session);
-
-        ModuleResult valid = SystemSettingsValidators.ValidateCoredumpMaxUse(request.MaxUseMegabytes);
-        if (!valid.Succeeded)
-        {
-            return valid;
-        }
-
-        if (!CanRunSudo(session))
-        {
-            return PermissionDenied("Для настройки лимитов дампов падений требуются права sudo.");
-        }
-
-        await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
-        using IDisposable op = TrackOperation("Обновление настроек coredump");
-        try
-        {
-            string? dir = GetParentDirectory(_paths.CoredumpDropInPath);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                _ = await _fileAccessor.EnsureDirectoryAsync(dir, "0755", null, null, session, CommandPrivilegeMode.RequireSudo, ct).ConfigureAwait(false);
-            }
-
-            string content = SystemSettingsConfigCodec.RenderCoredumpDropIn(request.Enabled, request.MaxUseMegabytes);
-            FileWriteResult write = await _fileAccessor.WriteTextFileAtomicAsync(
-                new AtomicFileWriteRequest(_paths.CoredumpDropInPath, content, "0644", null, null, CommandPrivilegeMode.RequireSudo),
-                session,
-                ct).ConfigureAwait(false);
-            return ModuleResult.FromFileWriteResult(write, $"Не удалось записать {_paths.CoredumpDropInPath}.");
-        }
-        finally
-        {
-            _mutationLock.Release();
-        }
-    }
-
-    public async Task<ModuleResult> ClearCoredumpsAsync(
-        UserExecutionSession session,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(session);
-        if (!CanRunSudo(session))
-        {
-            return PermissionDenied("Для очистки дампов падений требуются права sudo.");
-        }
-
-        await _mutationLock.WaitAsync(ct).ConfigureAwait(false);
-        using IDisposable op = TrackOperation("Очистка дампов падений");
-        try
-        {
-            LinuxPathMetadata dirMeta = await _fileAccessor.GetPathMetadataAsync(_paths.CoredumpDirectory, session, CommandPrivilegeMode.RequireSudo, ct).ConfigureAwait(false);
-            if (!dirMeta.Exists || dirMeta.Kind != LinuxPathKind.Directory)
-            {
-                return ModuleResult.Ok();
-            }
-
-            CommandResult res = await RunAsync(
-                "find",
-                [_paths.CoredumpDirectory, "-maxdepth", "1", "-type", "f", "-delete"],
-                session,
-                CommandPrivilegeMode.RequireSudo,
-                TimeSpan.FromMinutes(1),
-                ct).ConfigureAwait(false);
-            return ModuleResult.FromCommandResult(res, $"Не удалось очистить каталог дампов {_paths.CoredumpDirectory}.");
-        }
-        finally
-        {
-            _mutationLock.Release();
-        }
-    }
-
     // ==================== Power ====================
 
     public async Task<ModuleResult> ExecutePowerActionAsync(
@@ -1354,70 +1159,6 @@ public sealed class LinuxSystemSettingsService : ISystemSettingsService
             ManagedSwapMountPoint: managedMount,
             ManagedSwapSizeMegabytes: managedSizeMb,
             EligibleDisks: eligibleDisks);
-    }
-
-    private async Task<LogsAndDumpsSettingsDto> ReadLogsAndDumpsSettingsAsync(
-        UserExecutionSession session,
-        List<string> warnings,
-        CancellationToken ct)
-    {
-        long journalUsageBytes = 0;
-        CommandResult usageRes = await RunAsync("journalctl", ["--disk-usage"], session, CommandPrivilegeMode.CurrentProcess, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
-        if (usageRes.IsSuccess)
-        {
-            journalUsageBytes = SystemSettingsOutputParser.ParseJournalDiskUsageBytes(usageRes.StdOut);
-        }
-
-        string? journaldText = await ReadTextSafeAsync(_paths.JournaldDropInPath, session, CommandPrivilegeMode.CurrentProcess, ct).ConfigureAwait(false);
-        ParsedJournaldConfig jCfg = SystemSettingsConfigCodec.ParseJournaldDropIn(journaldText);
-
-        bool coredumpInstalled = await IsFilePresentAsync("/lib/systemd/systemd-coredump", session, ct).ConfigureAwait(false) ||
-                                 await IsFilePresentAsync("/usr/lib/systemd/systemd-coredump", session, ct).ConfigureAwait(false) ||
-                                 await CommandExistsAsync("coredumpctl", session, ct).ConfigureAwait(false);
-
-        string? coredumpText = await ReadTextSafeAsync(_paths.CoredumpDropInPath, session, CommandPrivilegeMode.CurrentProcess, ct).ConfigureAwait(false);
-        ParsedCoredumpConfig cCfg = SystemSettingsConfigCodec.ParseCoredumpDropIn(coredumpText);
-
-        int coredumpCount = 0;
-        long coredumpBytes = 0;
-        LinuxPathMetadata dumpDirMeta = await _fileAccessor.GetPathMetadataAsync(_paths.CoredumpDirectory, session, CommandPrivilegeMode.CurrentProcess, ct).ConfigureAwait(false);
-        if (dumpDirMeta.Exists && dumpDirMeta.Kind == LinuxPathKind.Directory)
-        {
-            CommandResult duRes = await RunAsync(
-                "find",
-                [_paths.CoredumpDirectory, "-maxdepth", "1", "-type", "f", "-printf", "%s\n"],
-                session,
-                CanRunSudo(session) ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.CurrentProcess,
-                TimeSpan.FromSeconds(6),
-                ct).ConfigureAwait(false);
-            if (duRes.IsSuccess)
-            {
-                foreach (string line in duRes.StdOut.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    if (long.TryParse(line, NumberStyles.Integer, CultureInfo.InvariantCulture, out long sz) && sz >= 0)
-                    {
-                        coredumpCount++;
-                        coredumpBytes += sz;
-                    }
-                }
-            }
-            else
-            {
-                warnings.Add("Нет доступа для подсчёта файлов дампов падений.");
-            }
-        }
-
-        return new LogsAndDumpsSettingsDto(
-            CurrentJournalUsageBytes: journalUsageBytes,
-            StorageMode: jCfg.StorageMode,
-            SystemMaxUseMegabytes: jCfg.SystemMaxUseMegabytes,
-            RuntimeMaxUseMegabytes: jCfg.RuntimeMaxUseMegabytes,
-            MaxRetentionDays: jCfg.MaxRetentionDays,
-            IsCoredumpInstalled: coredumpInstalled,
-            CoredumpEnabled: cCfg.Enabled,
-            CoredumpMaxUseMegabytes: cCfg.MaxUseMegabytes,
-            CurrentCoredumpCount: coredumpCount,
-            CurrentCoredumpBytes: coredumpBytes);
     }
 
     private async Task<SystemPowerStatusDto> ReadPowerStatusAsync(

@@ -215,33 +215,6 @@ internal static partial class SystemSettingsOutputParser
             .ToList();
     }
 
-    public static long ParseJournalDiskUsageBytes(string? output)
-    {
-        if (string.IsNullOrWhiteSpace(output))
-        {
-            return 0;
-        }
-
-        Match m = JournalUsageRegex().Match(output);
-        if (!m.Success || !double.TryParse(m.Groups["num"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
-        {
-            return 0;
-        }
-
-        string unit = m.Groups["unit"].Value.ToUpperInvariant();
-        double bytes = unit switch
-        {
-            "B" or "" => num,
-            "K" or "KB" or "KI" or "KIB" => num * 1024d,
-            "M" or "MB" or "MI" or "MIB" => num * 1024d * 1024d,
-            "G" or "GB" or "GI" or "GIB" => num * 1024d * 1024d * 1024d,
-            "T" or "TB" or "TI" or "TIB" => num * 1024d * 1024d * 1024d * 1024d,
-            _ => num
-        };
-
-        return Math.Max(0, (long)Math.Round(bytes));
-    }
-
     public static long ParseProcUptimeSeconds(string? content)
     {
         if (string.IsNullOrWhiteSpace(content))
@@ -337,9 +310,6 @@ internal static partial class SystemSettingsOutputParser
 
         return result;
     }
-
-    [GeneratedRegex(@"take\s+up\s+(?<num>\d+(?:\.\d+)?)\s*(?<unit>[KMGTP]?i?B?)", RegexOptions.IgnoreCase)]
-    private static partial Regex JournalUsageRegex();
 
     [GeneratedRegex(@"\binet\s+(?<ip>\d{1,3}(?:\.\d{1,3}){3})/\d+")]
     private static partial Regex InetIpv4Regex();

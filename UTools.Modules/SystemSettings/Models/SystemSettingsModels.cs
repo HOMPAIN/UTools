@@ -13,9 +13,6 @@ public sealed record SystemSettingsStoragePaths(
     string TimesyncdDropInPath = "/etc/systemd/timesyncd.conf.d/99-utools.conf",
     string FstabPath = "/etc/fstab",
     string SwapSysctlPath = "/etc/sysctl.d/99-utools-swap.conf",
-    string JournaldDropInPath = "/etc/systemd/journald.conf.d/99-utools.conf",
-    string CoredumpDropInPath = "/etc/systemd/coredump.conf.d/99-utools.conf",
-    string CoredumpDirectory = "/var/lib/systemd/coredump",
     string RebootRequiredFlagPath = "/var/run/reboot-required",
     string RebootRequiredPackagesPath = "/var/run/reboot-required.pkgs",
     string UToolsDefaultConfigPath = "/etc/default/utools",
@@ -32,7 +29,6 @@ public sealed record SystemSettingsSnapshotDto(
     LocaleSettingsDto Locale,
     DateTimeSettingsDto DateTime,
     SwapSettingsDto Swap,
-    LogsAndDumpsSettingsDto LogsAndDumps,
     SystemPowerStatusDto Power,
     UToolsPanelSettingsDto UToolsPanel,
     IReadOnlyList<string> Warnings);
@@ -123,21 +119,6 @@ public sealed record SwapSettingsDto(
     IReadOnlyList<SwapTargetDiskDto> EligibleDisks);
 
 /// <summary>
-/// Combined settings and usage metrics for systemd-journald logs and systemd-coredump dumps.
-/// </summary>
-public sealed record LogsAndDumpsSettingsDto(
-    long CurrentJournalUsageBytes,
-    JournalStorageMode StorageMode,
-    int? SystemMaxUseMegabytes,
-    int? RuntimeMaxUseMegabytes,
-    int? MaxRetentionDays,
-    bool IsCoredumpInstalled,
-    bool CoredumpEnabled,
-    int? CoredumpMaxUseMegabytes,
-    int CurrentCoredumpCount,
-    long CurrentCoredumpBytes);
-
-/// <summary>
 /// System uptime, reboot-required state, and scheduled shutdown status.
 /// Intentionally excludes OS and kernel version strings.
 /// </summary>
@@ -189,17 +170,6 @@ public sealed record SwapConfigureRequest(
     string TargetMountPoint,
     int SizeMegabytes,
     int? Swappiness = null);
-
-public sealed record JournaldUpdateRequest(
-    JournalStorageMode StorageMode,
-    int? SystemMaxUseMegabytes,
-    int? RuntimeMaxUseMegabytes,
-    int? MaxRetentionDays,
-    bool VacuumImmediately = true);
-
-public sealed record CoredumpUpdateRequest(
-    bool Enabled,
-    int? MaxUseMegabytes);
 
 public sealed record UToolsPanelUpdateRequest(
     string BindAddress,

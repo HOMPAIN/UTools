@@ -3,6 +3,8 @@
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/
+!/UTools.Modules/Logs/
+!/UTools.Modules/Logs/**
 [Tt]emp/
 publish/
 artifacts/

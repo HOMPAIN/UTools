@@ -234,36 +234,6 @@ internal static partial class SystemSettingsValidators
         return ModuleResult.Ok();
     }
 
-    public static ModuleResult ValidateJournaldLimits(int? systemMaxUseMb, int? runtimeMaxUseMb, int? maxRetentionDays)
-    {
-        if (systemMaxUseMb is { } sysMb && sysMb is < 16 or > 102400)
-        {
-            return ModuleResult.Fail(ModuleErrorCode.ValidationError, "Лимит журнала на диске (SystemMaxUse) должен быть в диапазоне 16–102400 МБ.");
-        }
-
-        if (runtimeMaxUseMb is { } rtMb && rtMb is < 8 or > 16384)
-        {
-            return ModuleResult.Fail(ModuleErrorCode.ValidationError, "Лимит журнала в ОЗУ (RuntimeMaxUse) должен быть в диапазоне 8–16384 МБ.");
-        }
-
-        if (maxRetentionDays is { } days && days is < 1 or > 3650)
-        {
-            return ModuleResult.Fail(ModuleErrorCode.ValidationError, "Срок хранения журнала должен быть в диапазоне 1–3650 дней.");
-        }
-
-        return ModuleResult.Ok();
-    }
-
-    public static ModuleResult ValidateCoredumpMaxUse(int? maxUseMb)
-    {
-        if (maxUseMb is { } mb && mb is < 16 or > 65536)
-        {
-            return ModuleResult.Fail(ModuleErrorCode.ValidationError, "Лимит дампов падений (MaxUse) должен быть в диапазоне 16–65536 МБ.");
-        }
-
-        return ModuleResult.Ok();
-    }
-
     public static string BuildManagedSwapFilePath(string mountPoint)
     {
         string norm = mountPoint == "/" ? "/" : mountPoint.TrimEnd('/');

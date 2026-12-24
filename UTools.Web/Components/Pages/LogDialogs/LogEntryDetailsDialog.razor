@@ -1,0 +1,265 @@
+@inject ILogManagementService LogService
+@inject LogDownloadTicketService DownloadTickets
+@inject WebSessionState SessionState
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<MudDialog>
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+            <MudIcon Icon="@Icons.Material.Filled.Description" Color="Color.Primary" />
+            <MudText Typo="Typo.h6"><b>Подробности события</b></MudText>
+            <MudChip T="string" Size="Size.Small" Color="@UiText.JournalLogLevelColor(Entry.Priority)">
+                @UiText.JournalLogLevelName(Entry.Priority)
+            </MudChip>
+            <MudText Typo="Typo.body2" Class="utools-mono mud-text-secondary">@Entry.SourceDisplay</MudText>
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudSimpleTable Dense="true" Outlined="true" Elevation="0">
+                <tbody>
+                    <tr>
+                        <td style="width: 170px;" class="mud-text-secondary">Время</td>
+                        <td class="utools-mono">@Entry.TimestampUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss.fff")</td>
+                    </tr>
+                    <tr>
+                        <td class="mud-text-secondary">Источник</td>
+                        <td class="utools-mono">@Entry.SourceDisplay</td>
+                    </tr>
+                    @if (!string.IsNullOrWhiteSpace(Entry.UnitName))
+                    {
+                        <tr>
+                            <td class="mud-text-secondary">Служба (unit)</td>
+                            <td class="utools-mono">@Entry.UnitName</td>
+                        </tr>
+                    }
+                    @if (Entry.Pid.HasValue || Entry.Uid.HasValue)
+                    {
+                        <tr>
+                            <td class="mud-text-secondary">Процесс (PID / UID)</td>
+                            <td class="utools-mono">@($"{Entry.Pid?.ToString() ?? "—"} / {Entry.Uid?.ToString() ?? "—"}")</td>
+                        </tr>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Entry.ExecutablePath))
+                    {
+                        <tr>
+                            <td class="mud-text-secondary">Программа</td>
+                            <td class="utools-mono" style="word-break: break-all;">@Entry.ExecutablePath</td>
+                        </tr>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(Entry.CommandLine))
+                    {
+                        <tr>
+                            <td class="mud-text-secondary">Команда запуска</td>
+                            <td class="utools-mono" style="word-break: break-all;">@Entry.CommandLine</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+
+            <div>
+                <MudText Typo="Typo.subtitle2" Class="mb-1"><b>Сообщение</b></MudText>
+                <div class="utools-job-log" style="max-height: 200px; white-space: pre-wrap; word-break: break-word;">@Entry.Message</div>
+            </div>
+
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.ContentCopy"
+                           OnClick="CopyMessageAsync">
+                    Копировать текст
+                </MudButton>
+
+                <MudButton Variant="Variant.Filled" Size="Size.Small" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.VerticalAlignCenter"
+                           OnClick="LoadContextAsync"
+                           Disabled="_loadingContext">
+                    Что было до и после (±25 строк)
+                </MudButton>
+
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Filled.FolderZip"
+                           OnClick="DownloadContextZipAsync"
+                           Disabled="_downloading">
+                    Скачать контекст (.zip)
+                </MudButton>
+
+                <MudTooltip Text="Найти текст ошибки в Google">
+                    <MudIconButton Icon="@Icons.Material.Outlined.HelpOutline"
+                                   Size="Size.Small"
+                                   Href="@BuildGoogleSearchUrl()"
+                                   Target="_blank"
+                                   rel="noopener noreferrer" />
+                </MudTooltip>
+
+                @if (!string.IsNullOrWhiteSpace(Entry.UnitName) && Entry.UnitName.EndsWith(".service", StringComparison.OrdinalIgnoreCase))
+                {
+                    <MudButton Variant="Variant.Text" Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.MiscellaneousServices"
+                               OnClick="OpenServicesPage">
+                        К службам
+                    </MudButton>
+                }
+            </MudStack>
+
+            @if (!string.IsNullOrWhiteSpace(_contextError))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_contextError</MudAlert>
+            }
+
+            @if (_loadingContext)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else if (_contextResult is not null)
+            {
+                <div>
+                    <MudText Typo="Typo.subtitle2" Class="mb-1">
+                        <b>Контекст событий по всей системе (@_contextResult.Entries.Count строк, от старых к новым)</b>
+                    </MudText>
+                    @if (_contextResult.Entries.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                            Соседние записи в этом окне времени не найдены.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudTable T="JournalLogEntryDto" Items="_contextResult.Entries" Dense="true" Hover="true"
+                                  Outlined="true" Elevation="0" Height="320px" FixedHeader="true"
+                                  RowClassFunc="@GetContextRowClass">
+                            <HeaderContent>
+                                <MudTh Style="width: 110px;">Время</MudTh>
+                                <MudTh Style="width: 96px;">Важность</MudTh>
+                                <MudTh Style="width: 160px;">Источник</MudTh>
+                                <MudTh>Сообщение</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd Class="utools-mono" Style="font-size: 0.78rem; white-space: nowrap;">
+                                    @context.TimestampUtc.ToLocalTime().ToString("HH:mm:ss.fff")
+                                </MudTd>
+                                <MudTd>
+                                    <MudChip T="string" Size="Size.Small" Color="@UiText.JournalLogLevelColor(context.Priority)" Variant="Variant.Text">
+                                        @UiText.JournalLogLevelShortName(context.Priority)
+                                    </MudChip>
+                                </MudTd>
+                                <MudTd Class="utools-mono" Style="font-size: 0.78rem; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                    @context.SourceDisplay
+                                </MudTd>
+                                <MudTd Style="font-size: 0.82rem; word-break: break-word;">
+                                    @context.Message
+                                </MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    }
+                </div>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Close())" Variant="Variant.Text">Закрыть</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public JournalLogEntryDto Entry { get; set; } = null!;
+
+    private LogContextResultDto? _contextResult;
+    private bool _loadingContext;
+    private bool _downloading;
+    private string? _contextError;
+
+    private async Task LoadContextAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _loadingContext = true;
+        _contextError = null;
+        try
+        {
+            var req = new LogContextRequest(Entry.TimestampUtc, Entry.Cursor, Entry.BootId, SurroundingLines: 25);
+            ModuleResult<LogContextResultDto> res = await LogService.GetEntryContextAsync(req, session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _contextError = res.ErrorMessage ?? "Не удалось загрузить контекст событий.";
+                return;
+            }
+
+            _contextResult = res.Value;
+        }
+        finally
+        {
+            _loadingContext = false;
+        }
+    }
+
+    private async Task CopyMessageAsync()
+    {
+        string text = $"{Entry.TimestampUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} [{Entry.Priority}] {Entry.SourceDisplay}: {Entry.Message}";
+        await JS.InvokeVoidAsync("utoolsCopyText", text);
+        Snackbar.Add("Текст события скопирован в буфер обмена.", Severity.Info);
+    }
+
+    private async Task DownloadContextZipAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        _downloading = true;
+        try
+        {
+            var exportReq = new LogArchiveExportRequest(
+                Mode: LogExportMode.EntryContext,
+                ContextQuery: new LogContextRequest(Entry.TimestampUtc, Entry.Cursor, Entry.BootId, SurroundingLines: 30));
+            string ticket = DownloadTickets.IssueTicket(session, exportReq);
+            await JS.InvokeVoidAsync("utoolsTriggerDownload", $"/api/logs/download/{ticket}");
+            Snackbar.Add("Формируется архив контекста события (.zip).", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось подготовить скачивание: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _downloading = false;
+        }
+    }
+
+    private string GetContextRowClass(JournalLogEntryDto row, int _)
+    {
+        if (_contextResult?.TargetEntry is { } target)
+        {
+            bool sameCursor = !string.IsNullOrEmpty(target.Cursor) && string.Equals(target.Cursor, row.Cursor, StringComparison.Ordinal);
+            bool sameFallback = string.IsNullOrEmpty(target.Cursor) &&
+                                row.TimestampUtc == target.TimestampUtc &&
+                                string.Equals(row.Message, target.Message, StringComparison.Ordinal);
+            if (sameCursor || sameFallback)
+            {
+                return "mud-theme-primary";
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private string BuildGoogleSearchUrl()
+    {
+        string snippet = Entry.Message.Length > 120 ? Entry.Message[..120] : Entry.Message;
+        string q = $"linux {Entry.SourceDisplay} {snippet}";
+        return "https://www.google.com/search?q=" + Uri.EscapeDataString(q);
+    }
+
+    private void OpenServicesPage()
+    {
+        MudDialog.Close();
+        Navigation.NavigateTo("/services");
+    }
+}

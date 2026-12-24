@@ -13,16 +13,6 @@ internal sealed record ParsedLocaleEntry(
     string Locale,
     bool IsEnabled);
 
-internal sealed record ParsedJournaldConfig(
-    JournalStorageMode StorageMode,
-    int? SystemMaxUseMegabytes,
-    int? RuntimeMaxUseMegabytes,
-    int? MaxRetentionDays);
-
-internal sealed record ParsedCoredumpConfig(
-    bool Enabled,
-    int? MaxUseMegabytes);
-
 internal sealed record ParsedUToolsConfig(
     string BindAddress,
     int Port,
@@ -506,182 +496,6 @@ internal static partial class SystemSettingsConfigCodec
     public static string RenderSwappinessSysctl(int swappiness) =>
         $"# Managed by UTools System Settings\nvm.swappiness = {swappiness.ToString(CultureInfo.InvariantCulture)}\n";
 
-    // -------------------- Journald & Coredump --------------------
-
-    public static ParsedJournaldConfig ParseJournaldDropIn(string? content)
-    {
-        var storage = JournalStorageMode.Auto;
-        int? systemMaxMb = null;
-        int? runtimeMaxMb = null;
-        int? maxRetentionDays = null;
-
-        if (!string.IsNullOrWhiteSpace(content))
-        {
-            foreach ((string key, string value) in ParseIniSectionEntries(content, "Journal"))
-            {
-                switch (key.ToLowerInvariant())
-                {
-                    case "storage":
-                        storage = value.ToLowerInvariant() switch
-                        {
-                            "persistent" => JournalStorageMode.Persistent,
-                            "volatile" => JournalStorageMode.Volatile,
-                            _ => JournalStorageMode.Auto
-                        };
-                        break;
-                    case "systemmaxuse":
-                        systemMaxMb = ParseSystemdSizeToMegabytes(value);
-                        break;
-                    case "runtimemaxuse":
-                        runtimeMaxMb = ParseSystemdSizeToMegabytes(value);
-                        break;
-                    case "maxretentionsec":
-                        maxRetentionDays = ParseSystemdDurationToDays(value);
-                        break;
-                }
-            }
-        }
-
-        return new ParsedJournaldConfig(storage, systemMaxMb, runtimeMaxMb, maxRetentionDays);
-    }
-
-    public static string RenderJournaldDropIn(
-        JournalStorageMode storageMode,
-        int? systemMaxUseMegabytes,
-        int? runtimeMaxUseMegabytes,
-        int? maxRetentionDays)
-    {
-        string storageText = storageMode switch
-        {
-            JournalStorageMode.Persistent => "persistent",
-            JournalStorageMode.Volatile => "volatile",
-            _ => "auto"
-        };
-
-        var sb = new StringBuilder();
-        sb.Append("# Managed by UTools System Settings\n");
-        sb.Append("[Journal]\n");
-        sb.Append($"Storage={storageText}\n");
-        if (systemMaxUseMegabytes is { } sysMb)
-        {
-            sb.Append($"SystemMaxUse={sysMb.ToString(CultureInfo.InvariantCulture)}M\n");
-        }
-        if (runtimeMaxUseMegabytes is { } rtMb)
-        {
-            sb.Append($"RuntimeMaxUse={rtMb.ToString(CultureInfo.InvariantCulture)}M\n");
-        }
-        if (maxRetentionDays is { } days)
-        {
-            sb.Append($"MaxRetentionSec={days.ToString(CultureInfo.InvariantCulture)}day\n");
-        }
-
-        return sb.ToString();
-    }
-
-    public static ParsedCoredumpConfig ParseCoredumpDropIn(string? content)
-    {
-        bool enabled = true;
-        int? maxUseMb = null;
-
-        if (!string.IsNullOrWhiteSpace(content))
-        {
-            foreach ((string key, string value) in ParseIniSectionEntries(content, "Coredump"))
-            {
-                switch (key.ToLowerInvariant())
-                {
-                    case "storage":
-                        enabled = !value.Equals("none", StringComparison.OrdinalIgnoreCase);
-                        break;
-                    case "maxuse":
-                        maxUseMb = ParseSystemdSizeToMegabytes(value);
-                        break;
-                }
-            }
-        }
-
-        return new ParsedCoredumpConfig(enabled, maxUseMb);
-    }
-
-    public static string RenderCoredumpDropIn(bool enabled, int? maxUseMegabytes)
-    {
-        var sb = new StringBuilder();
-        sb.Append("# Managed by UTools System Settings\n");
-        sb.Append("[Coredump]\n");
-        sb.Append($"Storage={(enabled ? "external" : "none")}\n");
-        if (maxUseMegabytes is { } mb)
-        {
-            sb.Append($"MaxUse={mb.ToString(CultureInfo.InvariantCulture)}M\n");
-        }
-
-        return sb.ToString();
-    }
-
-    public static int? ParseSystemdSizeToMegabytes(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return null;
-        }
-
-        Match m = SystemdSizeRegex().Match(raw.Trim());
-        if (!m.Success || !double.TryParse(m.Groups["num"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
-        {
-            return null;
-        }
-
-        string unit = m.Groups["unit"].Value.ToUpperInvariant();
-        double bytes = unit switch
-        {
-            "" or "B" => num,
-            "K" or "KB" or "KI" or "KIB" => num * 1024d,
-            "M" or "MB" or "MI" or "MIB" => num * 1024d * 1024d,
-            "G" or "GB" or "GI" or "GIB" => num * 1024d * 1024d * 1024d,
-            "T" or "TB" or "TI" or "TIB" => num * 1024d * 1024d * 1024d * 1024d,
-            _ => -1d
-        };
-
-        if (bytes <= 0)
-        {
-            return null;
-        }
-
-        return Math.Max(1, (int)Math.Round(bytes / (1024d * 1024d)));
-    }
-
-    public static int? ParseSystemdDurationToDays(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return null;
-        }
-
-        Match m = SystemdDurationRegex().Match(raw.Trim());
-        if (!m.Success || !double.TryParse(m.Groups["num"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
-        {
-            return null;
-        }
-
-        string unit = m.Groups["unit"].Value.ToLowerInvariant();
-        double days = unit switch
-        {
-            "s" or "sec" or "second" or "seconds" => num / 86400d,
-            "m" or "min" or "minute" or "minutes" => num / 1440d,
-            "h" or "hr" or "hour" or "hours" => num / 24d,
-            "" or "d" or "day" or "days" => num,
-            "w" or "week" or "weeks" => num * 7d,
-            "month" or "months" => num * 30d,
-            "y" or "year" or "years" => num * 365d,
-            _ => -1d
-        };
-
-        if (days <= 0)
-        {
-            return null;
-        }
-
-        return Math.Max(1, (int)Math.Round(days));
-    }
-
     // -------------------- /etc/default/utools --------------------
 
     public static ParsedUToolsConfig ParseUToolsDefaultConfig(string? content)
@@ -850,38 +664,6 @@ internal static partial class SystemSettingsConfigCodec
 
     // -------------------- Helpers --------------------
 
-    private static IEnumerable<(string Key, string Value)> ParseIniSectionEntries(string content, string targetSection)
-    {
-        string section = string.Empty;
-        foreach (string rawLine in SplitLines(content))
-        {
-            string trimmed = rawLine.Trim();
-            if (trimmed.Length == 0 || trimmed.StartsWith('#') || trimmed.StartsWith(';'))
-            {
-                continue;
-            }
-
-            if (trimmed.StartsWith('[') && trimmed.EndsWith(']'))
-            {
-                section = trimmed[1..^1].Trim();
-                continue;
-            }
-
-            if (!section.Equals(targetSection, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            int eq = trimmed.IndexOf('=');
-            if (eq <= 0)
-            {
-                continue;
-            }
-
-            yield return (trimmed[..eq].Trim(), trimmed[(eq + 1)..].Trim());
-        }
-    }
-
     private static bool ParseYesNo(string value, bool fallback)
     {
         if (value.Equals("yes", StringComparison.OrdinalIgnoreCase) || value.Equals("true", StringComparison.OrdinalIgnoreCase))
@@ -948,10 +730,4 @@ internal static partial class SystemSettingsConfigCodec
 
     [GeneratedRegex(@"^(?<loc>[a-zA-Z]{2,3}(?:_[a-zA-Z]{2,4})?(?:\.[a-zA-Z0-9\-]+)?(?:@[a-zA-Z0-9_]+)?)\s+(?<cs>\S+)$")]
     private static partial Regex LocaleGenLineRegex();
-
-    [GeneratedRegex(@"^(?<num>\d+(?:\.\d+)?)\s*(?<unit>[KMGTP]?i?B?)?$", RegexOptions.IgnoreCase)]
-    private static partial Regex SystemdSizeRegex();
-
-    [GeneratedRegex(@"^(?<num>\d+(?:\.\d+)?)\s*(?<unit>seconds?|sec|s|minutes?|min|m|hours?|hr|h|days?|d|weeks?|w|months?|years?|y)?$", RegexOptions.IgnoreCase)]
-    private static partial Regex SystemdDurationRegex();
 }

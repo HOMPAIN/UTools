@@ -20,16 +20,6 @@ public enum SshRootLoginPolicy
 }
 
 /// <summary>
-/// Controls systemd-journald storage mode.
-/// </summary>
-public enum JournalStorageMode
-{
-    Auto,
-    Persistent,
-    Volatile
-}
-
-/// <summary>
 /// Controls how the UTools web interface runs and stops.
 /// </summary>
 public enum UToolsOperatingMode

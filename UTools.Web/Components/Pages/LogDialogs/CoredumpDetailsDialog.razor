@@ -1,0 +1,126 @@
+@inject ILogManagementService LogService
+@inject LogDownloadTicketService DownloadTickets
+@inject WebSessionState SessionState
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<MudDialog>
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+            <MudIcon Icon="@Icons.Material.Filled.BugReport" Color="Color.Error" />
+            <MudText Typo="Typo.h6"><b>Отчёт о сбое программы</b></MudText>
+            <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="utools-mono">@($"PID {Entry.Pid}")</MudChip>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="utools-mono">@Entry.Signal</MudChip>
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                Программа: <b class="utools-mono">@Entry.Executable</b>
+            </MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                Время: @Entry.TimestampUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")
+                @if (!string.IsNullOrWhiteSpace(Entry.UnitName))
+                {
+                    <span> • Служба: <span class="utools-mono">@Entry.UnitName</span></span>
+                }
+            </MudText>
+
+            @if (_loading)
+            {
+                <div class="pa-6 d-flex justify-center">
+                    <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+            }
+            else if (_details is not null)
+            {
+                <div class="utools-job-log" style="max-height: 440px; white-space: pre-wrap;">@_details.RawInfoText</div>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ContentCopy"
+                   Disabled="@(_details is null)"
+                   OnClick="CopyAsync">
+            Копировать
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FolderZip"
+                   OnClick="DownloadReportAsync">
+            Скачать для ИИ (.zip)
+        </MudButton>
+        <MudButton OnClick="@(() => MudDialog.Close())" Variant="Variant.Text">Закрыть</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public CoredumpEntryDto Entry { get; set; } = null!;
+
+    private CoredumpDetailsDto? _details;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            _loading = false;
+            _error = "Сессия не активна.";
+            return;
+        }
+
+        try
+        {
+            ModuleResult<CoredumpDetailsDto> res = await LogService.GetCoredumpDetailsAsync(Entry.Pid, Entry.TimestampUtc, session);
+            if (!res.Succeeded || res.Value is null)
+            {
+                _error = res.ErrorMessage ?? "Не удалось загрузить отчёт о сбое.";
+                return;
+            }
+
+            _details = res.Value;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CopyAsync()
+    {
+        if (!string.IsNullOrEmpty(_details?.RawInfoText))
+        {
+            await JS.InvokeVoidAsync("utoolsCopyText", _details.RawInfoText);
+            Snackbar.Add("Отчёт скопирован в буфер обмена.", Severity.Info);
+        }
+    }
+
+    private async Task DownloadReportAsync()
+    {
+        if (SessionState.Session is not { } session)
+        {
+            return;
+        }
+
+        try
+        {
+            var req = new LogArchiveExportRequest(
+                Mode: LogExportMode.CoredumpReport,
+                CoredumpPid: Entry.Pid,
+                CoredumpTimestampUtc: Entry.TimestampUtc,
+                CoredumpExecutable: Entry.Executable);
+            string ticket = DownloadTickets.IssueTicket(session, req);
+            await JS.InvokeVoidAsync("utoolsTriggerDownload", $"/api/logs/download/{ticket}");
+            Snackbar.Add($"Формируется архив отчёта о сбое PID {Entry.Pid}.", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Не удалось подготовить скачивание: {ex.Message}", Severity.Error);
+        }
+    }
+}

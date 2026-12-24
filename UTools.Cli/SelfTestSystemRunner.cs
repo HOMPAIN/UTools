@@ -58,12 +58,6 @@ internal sealed class SelfTestSystemRunner
                 return Task.FromResult((false, "Swap size validation mismatch."));
             if (!SystemSettingsValidators.ValidateSwappiness(10).Succeeded || SystemSettingsValidators.ValidateSwappiness(101).Succeeded)
                 return Task.FromResult((false, "Swappiness validation mismatch."));
-            if (!SystemSettingsValidators.ValidateJournaldLimits(200, 64, 14).Succeeded ||
-                SystemSettingsValidators.ValidateJournaldLimits(4, null, null).Succeeded)
-                return Task.FromResult((false, "Journald limit validation mismatch."));
-            if (!SystemSettingsValidators.ValidateCoredumpMaxUse(128).Succeeded ||
-                SystemSettingsValidators.ValidateCoredumpMaxUse(4).Succeeded)
-                return Task.FromResult((false, "Coredump limit validation mismatch."));
 
             return Task.FromResult((true, "All validator checks passed."));
         }).ConfigureAwait(false));
@@ -145,29 +139,8 @@ internal sealed class SelfTestSystemRunner
             return Task.FromResult((true, "Swap codec and parser checks passed."));
         }).ConfigureAwait(false));
 
-        // Case 6: Journald & Coredump Codec/Parser
-        results.Add(await RunCaseAsync(6, "SystemSettingsConfigCodec (journald, coredump, disk usage parser)", () =>
-        {
-            string jText = SystemSettingsConfigCodec.RenderJournaldDropIn(JournalStorageMode.Persistent, 256, 64, 30);
-            ParsedJournaldConfig jParsed = SystemSettingsConfigCodec.ParseJournaldDropIn(jText);
-            if (jParsed.StorageMode != JournalStorageMode.Persistent || jParsed.SystemMaxUseMegabytes != 256 ||
-                jParsed.RuntimeMaxUseMegabytes != 64 || jParsed.MaxRetentionDays != 30)
-                return Task.FromResult((false, "Journald drop-in round-trip failed."));
-
-            string cText = SystemSettingsConfigCodec.RenderCoredumpDropIn(false, 128);
-            ParsedCoredumpConfig cParsed = SystemSettingsConfigCodec.ParseCoredumpDropIn(cText);
-            if (cParsed.Enabled || cParsed.MaxUseMegabytes != 128)
-                return Task.FromResult((false, "Coredump drop-in round-trip failed."));
-
-            long bytes = SystemSettingsOutputParser.ParseJournalDiskUsageBytes("Archived and active journals take up 48.0M in the file system.");
-            if (bytes != 48L * 1024L * 1024L)
-                return Task.FromResult((false, $"Unexpected journal usage bytes: {bytes}"));
-
-            return Task.FromResult((true, "Journald and coredump checks passed."));
-        }).ConfigureAwait(false));
-
-        // Case 7: /etc/default/utools Codec
-        results.Add(await RunCaseAsync(7, "SystemSettingsConfigCodec (/etc/default/utools legacy & 3 modes + HTTPS + IPv6)", () =>
+        // Case 6: /etc/default/utools Codec
+        results.Add(await RunCaseAsync(6, "SystemSettingsConfigCodec (/etc/default/utools legacy & 3 modes + HTTPS + IPv6)", () =>
         {
             const string legacy = "# UTools\nASPNETCORE_URLS=http://0.0.0.0:5080\nASPNETCORE_ENVIRONMENT=Production\n";
             ParsedUToolsConfig parsedLegacy = SystemSettingsConfigCodec.ParseUToolsDefaultConfig(legacy);
@@ -183,8 +156,8 @@ internal sealed class SelfTestSystemRunner
             return Task.FromResult((true, "UTools default config codec checks passed."));
         }).ConfigureAwait(false));
 
-        // Case 8: Live read-only snapshot on Linux board
-        results.Add(await RunCaseAsync(8, "Live GetWorkspaceSnapshotAsync (read-only)", async () =>
+        // Case 7: Live read-only snapshot on Linux board
+        results.Add(await RunCaseAsync(7, "Live GetWorkspaceSnapshotAsync (read-only)", async () =>
         {
             ModuleResult<SystemSettingsSnapshotDto> snapRes = await _systemService.GetWorkspaceSnapshotAsync(session, ct).ConfigureAwait(false);
             if (!snapRes.Succeeded || snapRes.Value is null)
@@ -197,8 +170,8 @@ internal sealed class SelfTestSystemRunner
             return (true, $"Snapshot OK: ssh={s.Ssh.IsActive}:{s.Ssh.Port}, tz={s.DateTime.Timezone}, lang={s.Locale.CurrentLang}, uptime={s.Power.UptimeSeconds}s, disks={s.Swap.EligibleDisks.Count}");
         }).ConfigureAwait(false));
 
-        // Case 9: Isolated file mutation tests in /tmp/utools-debug/system-selftest-<id>/
-        results.Add(await RunCaseAsync(9, "Isolated storage mutations (permission check & atomic drop-ins)", async () =>
+        // Case 8: Isolated file mutation tests in /tmp/utools-debug/system-selftest-<id>/
+        results.Add(await RunCaseAsync(8, "Isolated storage mutations (permission check & atomic drop-ins)", async () =>
         {
             bool canSudo = session.Capabilities is { IsRoot: true } or { CanSudo: true };
             string tempRoot = $"/tmp/utools-debug/system-selftest-{Guid.NewGuid():N}";
@@ -211,9 +184,6 @@ internal sealed class SelfTestSystemRunner
                 TimesyncdDropInPath: $"{tempRoot}/timesyncd.conf.d/99-utools.conf",
                 FstabPath: $"{tempRoot}/fstab",
                 SwapSysctlPath: $"{tempRoot}/sysctl.d/99-utools-swap.conf",
-                JournaldDropInPath: $"{tempRoot}/journald.conf.d/99-utools.conf",
-                CoredumpDropInPath: $"{tempRoot}/coredump.conf.d/99-utools.conf",
-                CoredumpDirectory: $"{tempRoot}/coredumps",
                 RebootRequiredFlagPath: $"{tempRoot}/reboot-required",
                 RebootRequiredPackagesPath: $"{tempRoot}/reboot-required.pkgs",
                 UToolsDefaultConfigPath: $"{tempRoot}/default-utools",
@@ -222,10 +192,7 @@ internal sealed class SelfTestSystemRunner
 
             if (!canSudo)
             {
-                ModuleResult denied = await isoService.UpdateJournaldSettingsAsync(
-                    new JournaldUpdateRequest(JournalStorageMode.Persistent, 128, 32, 7),
-                    session,
-                    ct).ConfigureAwait(false);
+                ModuleResult denied = await isoService.SetSwappinessAsync(15, session, ct).ConfigureAwait(false);
                 if (denied.Succeeded || denied.ErrorCode != ModuleErrorCode.PermissionDenied)
                     return (false, $"Expected PermissionDenied for non-sudo caller, got {denied.ErrorCode}.");
                 return (true, "Non-sudo caller cleanly rejected with PermissionDenied.");
@@ -233,26 +200,11 @@ internal sealed class SelfTestSystemRunner
 
             try
             {
-                _ = await _fileAccessor.EnsureDirectoryAsync(isoPaths.CoredumpDirectory, "0755", null, null, session, CommandPrivilegeMode.RequireSudo, ct).ConfigureAwait(false);
-                _ = await _fileAccessor.WriteTextFileAtomicAsync(
-                    new AtomicFileWriteRequest($"{isoPaths.CoredumpDirectory}/core.test", "dump", "0644", null, null, CommandPrivilegeMode.RequireSudo),
-                    session,
-                    ct).ConfigureAwait(false);
-
-                ModuleResult jRes = await isoService.UpdateJournaldSettingsAsync(
-                    new JournaldUpdateRequest(JournalStorageMode.Persistent, 128, 32, 14, VacuumImmediately: false),
-                    session,
-                    ct).ConfigureAwait(false);
-                if (!jRes.Succeeded) return (false, $"Isolated journald write failed: {jRes.ErrorMessage}");
-
-                ModuleResult cRes = await isoService.UpdateCoredumpSettingsAsync(new CoredumpUpdateRequest(false, 64), session, ct).ConfigureAwait(false);
-                if (!cRes.Succeeded) return (false, $"Isolated coredump write failed: {cRes.ErrorMessage}");
-
-                ModuleResult clrRes = await isoService.ClearCoredumpsAsync(session, ct).ConfigureAwait(false);
-                if (!clrRes.Succeeded) return (false, $"Isolated coredump clear failed: {clrRes.ErrorMessage}");
-
                 ModuleResult swRes = await isoService.SetSwappinessAsync(15, session, ct).ConfigureAwait(false);
                 if (!swRes.Succeeded) return (false, $"Isolated swappiness write failed: {swRes.ErrorMessage}");
+
+                ModuleResult locRes = await isoService.UpdateLocaleAsync(new LocaleUpdateRequest("C.UTF-8", ["ru_RU.UTF-8"]), session, ct).ConfigureAwait(false);
+                if (!locRes.Succeeded) return (false, $"Isolated locale write failed: {locRes.ErrorMessage}");
 
                 ModuleResult<UToolsPanelUpdateResultDto> uRes = await isoService.UpdateUToolsPanelSettingsAsync(
                     new UToolsPanelUpdateRequest("127.0.0.1", 5095, true, UToolsOperatingMode.OneShot, ApplyImmediately: false),
@@ -261,7 +213,7 @@ internal sealed class SelfTestSystemRunner
                 if (!uRes.Succeeded || uRes.Value is null || !uRes.Value.Settings.UseHttps || uRes.Value.Settings.ConfiguredMode != UToolsOperatingMode.OneShot)
                     return (false, $"Isolated UTools config failed: {uRes.ErrorMessage}");
 
-                return (true, "All isolated sudo mutations (journald, coredump, clear, swappiness, utools-config) succeeded.");
+                return (true, "All isolated sudo mutations (swappiness, locale, utools-config) succeeded.");
             }
             finally
             {

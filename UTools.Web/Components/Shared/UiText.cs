@@ -5,6 +5,7 @@ using UTools.Modules.Backups;
 using UTools.Modules.Common;
 using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
+using UTools.Modules.Logs;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.Services;
@@ -1128,7 +1129,79 @@ public static class UiText
         JournalStorageMode.Auto => "Авто (как в системе)",
         JournalStorageMode.Persistent => "На диске (persistent)",
         JournalStorageMode.Volatile => "Только в ОЗУ (volatile)",
+        JournalStorageMode.None => "Отключено (none)",
         _ => mode.ToString()
+    };
+
+    // ---------- Logs & Diagnostics ----------
+
+    public static string JournalLogLevelName(JournalLogLevel level) => level switch
+    {
+        JournalLogLevel.Emergency => "Авария (emerg)",
+        JournalLogLevel.Alert => "Тревога (alert)",
+        JournalLogLevel.Critical => "Критическая (crit)",
+        JournalLogLevel.Error => "Ошибка (err)",
+        JournalLogLevel.Warning => "Внимание (warn)",
+        JournalLogLevel.Notice => "Уведомление (notice)",
+        JournalLogLevel.Info => "Инфо (info)",
+        JournalLogLevel.Debug => "Отладка (debug)",
+        _ => level.ToString()
+    };
+
+    public static string JournalLogLevelShortName(JournalLogLevel level) => level switch
+    {
+        JournalLogLevel.Emergency => "АВАРИЯ",
+        JournalLogLevel.Alert => "ТРЕВОГА",
+        JournalLogLevel.Critical => "КРИТ",
+        JournalLogLevel.Error => "ОШИБКА",
+        JournalLogLevel.Warning => "ВНИМ.",
+        JournalLogLevel.Notice => "УВЕД.",
+        JournalLogLevel.Info => "ИНФО",
+        JournalLogLevel.Debug => "ОТЛ.",
+        _ => level.ToString()
+    };
+
+    public static Color JournalLogLevelColor(JournalLogLevel level) => level switch
+    {
+        JournalLogLevel.Emergency or JournalLogLevel.Alert or JournalLogLevel.Critical => Color.Error,
+        JournalLogLevel.Error => Color.Error,
+        JournalLogLevel.Warning => Color.Warning,
+        JournalLogLevel.Notice => Color.Info,
+        JournalLogLevel.Info => Color.Default,
+        _ => Color.Default
+    };
+
+    public static string JournalStoreLevelDescription(JournalLogLevel level) => level switch
+    {
+        JournalLogLevel.Debug => "Подробный (debug) — записывать всё (по умолчанию)",
+        JournalLogLevel.Info => "Обычный (info) — без отладочного шума, рекомендуется",
+        JournalLogLevel.Notice => "Сдержанный (notice) — важные события и выше",
+        JournalLogLevel.Warning => "Экономный (warning) — только предупреждения и ошибки",
+        JournalLogLevel.Error => "Минимальный (err) — только ошибки и сбои",
+        JournalLogLevel.Critical => "Только критические аварии (crit)",
+        _ => JournalLogLevelName(level)
+    };
+
+    public static string LogFilterPresetName(LogFilterPreset preset) => preset switch
+    {
+        LogFilterPreset.All => "Все события",
+        LogFilterPreset.ErrorsOnly => "Только ошибки",
+        LogFilterPreset.KernelAndHardware => "Оборудование и ядро",
+        LogFilterPreset.SecurityAndAuth => "Входы и безопасность",
+        LogFilterPreset.PreviousBoot => "Прошлый запуск",
+        _ => preset.ToString()
+    };
+
+    public static string LogTimeScopeName(LogTimeScope scope) => scope switch
+    {
+        LogTimeScope.CurrentBoot => "Текущий запуск",
+        LogTimeScope.PreviousBoot => "Прошлый запуск",
+        LogTimeScope.Last15Minutes => "За 15 минут",
+        LogTimeScope.Last1Hour => "За 1 час",
+        LogTimeScope.Last24Hours => "За 24 часа",
+        LogTimeScope.Last7Days => "За 7 дней",
+        LogTimeScope.AllTime => "Всё время",
+        _ => scope.ToString()
     };
 
     public static string UToolsOperatingModeName(UToolsOperatingMode mode) => mode switch

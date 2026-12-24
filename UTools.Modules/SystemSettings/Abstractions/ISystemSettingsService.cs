@@ -66,25 +66,6 @@ public interface ISystemSettingsService : ISystemBackgroundActivityTracker
         UserExecutionSession session,
         CancellationToken ct = default);
 
-    Task<ModuleResult> UpdateJournaldSettingsAsync(
-        JournaldUpdateRequest request,
-        UserExecutionSession session,
-        CancellationToken ct = default);
-
-    Task<ModuleResult> VacuumJournalAsync(
-        int? targetMaxMegabytes,
-        UserExecutionSession session,
-        CancellationToken ct = default);
-
-    Task<ModuleResult> UpdateCoredumpSettingsAsync(
-        CoredumpUpdateRequest request,
-        UserExecutionSession session,
-        CancellationToken ct = default);
-
-    Task<ModuleResult> ClearCoredumpsAsync(
-        UserExecutionSession session,
-        CancellationToken ct = default);
-
     Task<ModuleResult> ExecutePowerActionAsync(
         SystemPowerAction action,
         UserExecutionSession session,

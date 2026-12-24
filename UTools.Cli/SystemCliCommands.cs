@@ -47,11 +47,6 @@ internal static class SystemCliCommands
         string? mountPoint = null;
         int? sizeMb = null;
         int? swappiness = null;
-        string? storageStr = null;
-        int? sysMaxMb = null;
-        int? rtMaxMb = null;
-        int? retentionDays = null;
-        bool vacuum = false;
         string? bindAddress = null;
         bool? useHttps = null;
         string? modeStr = null;
@@ -97,23 +92,6 @@ internal static class SystemCliCommands
                         return writeUsageError("Invalid --swappiness integer.", jsonRequested);
                     swappiness = sw;
                     break;
-                case "--storage": if (!TryNext(actionArgs, ref i, out storageStr)) return writeUsageError("Missing value for --storage.", jsonRequested); break;
-                case "--max-mb":
-                    if (!TryNext(actionArgs, ref i, out string? maxStr) || !int.TryParse(maxStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mx))
-                        return writeUsageError("Invalid --max-mb integer.", jsonRequested);
-                    sysMaxMb = mx;
-                    break;
-                case "--runtime-max-mb":
-                    if (!TryNext(actionArgs, ref i, out string? rtStr) || !int.TryParse(rtStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rt))
-                        return writeUsageError("Invalid --runtime-max-mb integer.", jsonRequested);
-                    rtMaxMb = rt;
-                    break;
-                case "--retention-days":
-                    if (!TryNext(actionArgs, ref i, out string? daysStr) || !int.TryParse(daysStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int d))
-                        return writeUsageError("Invalid --retention-days integer.", jsonRequested);
-                    retentionDays = d;
-                    break;
-                case "--vacuum": vacuum = true; break;
                 case "--bind": if (!TryNext(actionArgs, ref i, out bindAddress)) return writeUsageError("Missing value for --bind.", jsonRequested); break;
                 case "--https": useHttps = true; break;
                 case "--http": useHttps = false; break;
@@ -149,7 +127,6 @@ internal static class SystemCliCommands
                         Console.WriteLine($"Locale: lang={s.Locale.CurrentLang}, generated={s.Locale.GeneratedLocales.Count}, catalog={s.Locale.AvailableUtf8Locales.Count}");
                         Console.WriteLine($"Time: local='{s.DateTime.LocalTimeIso}', tz={s.DateTime.Timezone}, ntp={s.DateTime.NtpEnabled}, synced={s.DateTime.NtpSynchronized}");
                         Console.WriteLine($"Swap: total={s.Swap.SwapTotalBytes}B, free={s.Swap.SwapFreeBytes}B, swappiness={s.Swap.Swappiness}, managed={s.Swap.ManagedSwapFilePath ?? "none"}");
-                        Console.WriteLine($"Logs: usage={s.LogsAndDumps.CurrentJournalUsageBytes}B, storage={s.LogsAndDumps.StorageMode}, maxMb={s.LogsAndDumps.SystemMaxUseMegabytes?.ToString() ?? "default"} | Coredumps: enabled={s.LogsAndDumps.CoredumpEnabled}, count={s.LogsAndDumps.CurrentCoredumpCount}, bytes={s.LogsAndDumps.CurrentCoredumpBytes}");
                         Console.WriteLine($"Power: uptime={s.Power.UptimeSeconds}s, rebootRequired={s.Power.RebootRequired}, scheduled={s.Power.HasScheduledShutdown}");
                         Console.WriteLine($"UTools: v{s.UToolsPanel.Version}, url={s.UToolsPanel.ComputedUrl}, mode={s.UToolsPanel.ConfiguredMode}, unitInstalled={s.UToolsPanel.IsServiceUnitInstalled}, active={s.UToolsPanel.IsServiceActive}");
                     }
@@ -245,52 +222,6 @@ internal static class SystemCliCommands
 
                     if (json) CliJson.Write(new { Ok = true });
                     else Console.WriteLine("Swap settings updated.");
-                    return 0;
-                }
-
-                case "logs":
-                {
-                    if (vacuum && storageStr is null && !sysMaxMb.HasValue && !rtMaxMb.HasValue && !retentionDays.HasValue)
-                    {
-                        ModuleResult vacRes = await systemService.VacuumJournalAsync(sysMaxMb, session).ConfigureAwait(false);
-                        if (!vacRes.Succeeded) return writeModuleFailure(vacRes.ErrorCode, vacRes.ErrorMessage ?? "Failed to vacuum journal.", json);
-                    }
-                    else
-                    {
-                        JournalStorageMode storage = (storageStr ?? "auto").Trim().ToLowerInvariant() switch
-                        {
-                            "persistent" => JournalStorageMode.Persistent,
-                            "volatile" => JournalStorageMode.Volatile,
-                            _ => JournalStorageMode.Auto
-                        };
-                        ModuleResult res = await systemService.UpdateJournaldSettingsAsync(
-                            new JournaldUpdateRequest(storage, sysMaxMb, rtMaxMb, retentionDays, vacuum),
-                            session).ConfigureAwait(false);
-                        if (!res.Succeeded) return writeModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to update journald limits.", json);
-                    }
-
-                    if (json) CliJson.Write(new { Ok = true });
-                    else Console.WriteLine("Journal settings updated.");
-                    return 0;
-                }
-
-                case "coredump":
-                {
-                    if (vacuum && !enabled.HasValue && !sysMaxMb.HasValue)
-                    {
-                        ModuleResult clr = await systemService.ClearCoredumpsAsync(session).ConfigureAwait(false);
-                        if (!clr.Succeeded) return writeModuleFailure(clr.ErrorCode, clr.ErrorMessage ?? "Failed to clear coredumps.", json);
-                    }
-                    else
-                    {
-                        ModuleResult res = await systemService.UpdateCoredumpSettingsAsync(
-                            new CoredumpUpdateRequest(enabled ?? true, sysMaxMb),
-                            session).ConfigureAwait(false);
-                        if (!res.Succeeded) return writeModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to update coredump settings.", json);
-                    }
-
-                    if (json) CliJson.Write(new { Ok = true });
-                    else Console.WriteLine("Coredump settings updated.");
                     return 0;
                 }
 

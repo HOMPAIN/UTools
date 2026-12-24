@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using UTools.Modules.Backups;
 using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
+using UTools.Modules.Logs;
 using UTools.Modules.Network;
 using UTools.Modules.Packages;
 using UTools.Modules.SystemSettings;
@@ -31,6 +32,8 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
     private readonly INetworkChangeCoordinator _networkChanges;
     private readonly IFirewallChangeCoordinator _firewallChanges;
     private readonly BackupDownloadTicketService _downloadService;
+    private readonly LogDownloadTicketService _logDownloadService;
+    private readonly ILogManagementService _logService;
     private readonly ISystemBackgroundActivityTracker _systemActivity;
     private readonly ILogger<UToolsLifecycleMonitor> _logger;
     private readonly TimeSpan _idleTimeout;
@@ -51,6 +54,8 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
         INetworkChangeCoordinator networkChanges,
         IFirewallChangeCoordinator firewallChanges,
         BackupDownloadTicketService downloadService,
+        LogDownloadTicketService logDownloadService,
+        ILogManagementService logService,
         ISystemBackgroundActivityTracker systemActivity,
         ILogger<UToolsLifecycleMonitor> logger)
     {
@@ -63,6 +68,8 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
         _networkChanges = networkChanges;
         _firewallChanges = firewallChanges;
         _downloadService = downloadService;
+        _logDownloadService = logDownloadService;
+        _logService = logService;
         _systemActivity = systemActivity;
         _logger = logger;
 
@@ -172,6 +179,17 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
         if (activeDownloads > 0)
         {
             tasks.Add($"Скачивание резервных копий ({activeDownloads})");
+        }
+
+        int activeLogDownloads = _logDownloadService.ActiveDownloadsCount;
+        if (activeLogDownloads > 0)
+        {
+            tasks.Add($"Скачивание архивов логов ({activeLogDownloads})");
+        }
+
+        foreach (string op in _logService.GetActiveOperations())
+        {
+            tasks.Add($"Журнал: {op}");
         }
 
         foreach (string op in _systemActivity.GetActiveOperations())

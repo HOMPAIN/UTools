@@ -14,6 +14,9 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
 {
     private const string DpkgListFormat = "${Package}\\t${Version}\\t${Architecture}\\t${Installed-Size}\\t${db:Status-Abbrev}\\t${binary:Summary}\\n";
     private const string DpkgDetailsFormat = "${Package}\\t${Version}\\t${Architecture}\\t${Installed-Size}\\t${db:Status-Abbrev}\\t${Section}\\t${Priority}\\t${Maintainer}\\t${Homepage}\\t${binary:Summary}\\n";
+    private const int MaxGpgKeyBytes = 512 * 1024;
+    private const string AptKeyringsDir = "/etc/apt/keyrings";
+    private static readonly HttpClient KeyDownloadHttpClient = CreateKeyDownloadHttpClient();
 
     private readonly ILinuxCommandRunner _commandRunner;
     private readonly ILinuxFileAccessor _fileAccessor;
@@ -989,15 +992,107 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
         }
 
         string targetPath = PackageValidation.BuildCustomUtoolsRepoPath(request.NameSlug);
-        bool exists = await GetPathExistsSafeAsync(targetPath, session, ct).ConfigureAwait(false);
-        if (exists)
+        string legacyPath = PackageValidation.BuildCustomUtoolsLegacyListPath(request.NameSlug);
+        if (await GetPathExistsSafeAsync(targetPath, session, ct).ConfigureAwait(false) ||
+            await GetPathExistsSafeAsync(legacyPath, session, ct).ConfigureAwait(false))
         {
             return ModuleResult<AptRepositoryDto>.Fail(
                 ModuleErrorCode.AlreadyExists,
-                $"Пользовательский репозиторий '{targetPath}' уже существует.");
+                $"Пользовательский репозиторий '{request.NameSlug}' уже существует.");
         }
 
-        string content = AptParsers.BuildCustomListFileContent(request);
+        string? resolvedSignedByPath = null;
+        string? managedKeyringPath = null;
+
+        if (!string.IsNullOrWhiteSpace(request.GpgKeySource))
+        {
+            string keySource = request.GpgKeySource.Trim();
+            if (keySource.StartsWith('/'))
+            {
+                LinuxPathMetadata keyMeta;
+                try
+                {
+                    keyMeta = await GetPathMetadataWithSudoFallbackAsync(keySource, session, ct).ConfigureAwait(false);
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    return ModuleResult<AptRepositoryDto>.Fail(ModuleErrorCode.PermissionDenied, ex.Message);
+                }
+
+                if (!keyMeta.Exists || keyMeta.Kind is not (LinuxPathKind.RegularFile or LinuxPathKind.Symlink))
+                {
+                    return ModuleResult<AptRepositoryDto>.Fail(
+                        ModuleErrorCode.NotFound,
+                        $"Файл GPG-ключа '{keySource}' не найден.");
+                }
+
+                resolvedSignedByPath = keySource;
+            }
+            else
+            {
+                (byte[]? keyBytes, ModuleErrorCode? dlErrCode, string? dlErrMsg) =
+                    await DownloadKeyBytesAsync(keySource, ct).ConfigureAwait(false);
+                if (keyBytes is null)
+                {
+                    return ModuleResult<AptRepositoryDto>.Fail(
+                        dlErrCode ?? ModuleErrorCode.CommandFailed,
+                        dlErrMsg ?? "Не удалось загрузить GPG-ключ.");
+                }
+
+                if (!AptParsers.TryClassifyOpenPgpPublicKey(
+                        keyBytes,
+                        out bool isAsciiArmored,
+                        out string? normalizedArmoredText,
+                        out string? keyErr))
+                {
+                    return ModuleResult<AptRepositoryDto>.Fail(
+                        ModuleErrorCode.ValidationError,
+                        keyErr ?? "Загруженный файл не является корректным публичным GPG-ключом.");
+                }
+
+                FileWriteResult dirResult = await _fileAccessor.EnsureDirectoryAsync(
+                    AptKeyringsDir,
+                    "0755",
+                    "root",
+                    "root",
+                    session,
+                    CommandPrivilegeMode.RequireSudo,
+                    ct).ConfigureAwait(false);
+
+                if (!dirResult.Success)
+                {
+                    return ModuleResult<AptRepositoryDto>.FromFileWriteResult(
+                        dirResult,
+                        $"Не удалось создать каталог '{AptKeyringsDir}'.");
+                }
+
+                string keyringPath = PackageValidation.BuildCustomUtoolsKeyringPath(request.NameSlug, isAsciiArmored);
+                FileWriteResult keyWriteResult = isAsciiArmored
+                    ? await _fileAccessor.WriteTextFileAtomicAsync(
+                        new AtomicFileWriteRequest(
+                            TargetPath: keyringPath,
+                            Content: normalizedArmoredText!,
+                            OctalPermissions: "0644",
+                            OwnerUser: "root",
+                            OwnerGroup: "root",
+                            PrivilegeMode: CommandPrivilegeMode.RequireSudo),
+                        session,
+                        ct).ConfigureAwait(false)
+                    : await WriteBinaryFileAtomicAsync(keyringPath, keyBytes, session, ct).ConfigureAwait(false);
+
+                if (!keyWriteResult.Success)
+                {
+                    return ModuleResult<AptRepositoryDto>.FromFileWriteResult(
+                        keyWriteResult,
+                        $"Не удалось сохранить GPG-ключ в '{keyringPath}'.");
+                }
+
+                managedKeyringPath = keyringPath;
+                resolvedSignedByPath = keyringPath;
+            }
+        }
+
+        string content = AptParsers.BuildCustomSourcesFileContent(request, resolvedSignedByPath);
         FileWriteResult writeResult = await _fileAccessor.WriteTextFileAtomicAsync(
             new AtomicFileWriteRequest(
                 TargetPath: targetPath,
@@ -1011,6 +1106,11 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
 
         if (!writeResult.Success)
         {
+            if (managedKeyringPath is not null)
+            {
+                await TryDeleteFileBestEffortAsync(managedKeyringPath, session).ConfigureAwait(false);
+            }
+
             return ModuleResult<AptRepositoryDto>.FromFileWriteResult(
                 writeResult,
                 $"Не удалось создать файл репозитория '{targetPath}'.");
@@ -1044,7 +1144,7 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
         {
             return ModuleResult.Fail(
                 ModuleErrorCode.ProtectedResource,
-                "Удаление разрешено только для пользовательских файлов /etc/apt/sources.list.d/utools-<slug>.list.");
+                "Удаление разрешено только для пользовательских файлов /etc/apt/sources.list.d/utools-<slug>.sources/.list.");
         }
 
         bool exists = await GetPathExistsSafeAsync(filePath, session, ct).ConfigureAwait(false);
@@ -1059,7 +1159,24 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
             CommandPrivilegeMode.RequireSudo,
             ct).ConfigureAwait(false);
 
-        return ModuleResult.FromFileWriteResult(deleteResult, $"Не удалось удалить файл репозитория '{filePath}'.");
+        if (!deleteResult.Success)
+        {
+            return ModuleResult.FromFileWriteResult(deleteResult, $"Не удалось удалить файл репозитория '{filePath}'.");
+        }
+
+        if (PackageValidation.TryExtractCustomUtoolsRepoSlug(filePath, out string slug))
+        {
+            await TryDeleteManagedKeyringIfExistsAsync(
+                PackageValidation.BuildCustomUtoolsKeyringPath(slug, isAsciiArmored: false),
+                session,
+                ct).ConfigureAwait(false);
+            await TryDeleteManagedKeyringIfExistsAsync(
+                PackageValidation.BuildCustomUtoolsKeyringPath(slug, isAsciiArmored: true),
+                session,
+                ct).ConfigureAwait(false);
+        }
+
+        return ModuleResult.Ok();
     }
 
     public async Task<ModuleResult<AutoUpdateSettingsDto>> GetAutoUpdateSettingsAsync(
@@ -1314,6 +1431,171 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
         }
 
         return null;
+    }
+
+    private static HttpClient CreateKeyDownloadHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 5
+        };
+        var client = new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(20)
+        };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("UTools-APT-Client");
+        return client;
+    }
+
+    private static async Task<(byte[]? Bytes, ModuleErrorCode? ErrorCode, string? ErrorMessage)> DownloadKeyBytesAsync(
+        string keyUrl,
+        CancellationToken ct)
+    {
+        try
+        {
+            using HttpResponseMessage response = await KeyDownloadHttpClient
+                .GetAsync(keyUrl, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return (
+                    null,
+                    ModuleErrorCode.CommandFailed,
+                    $"Не удалось загрузить GPG-ключ: HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).");
+            }
+
+            if (response.Content.Headers.ContentLength is long contentLength && contentLength > MaxGpgKeyBytes)
+            {
+                return (
+                    null,
+                    ModuleErrorCode.ValidationError,
+                    "Файл GPG-ключа превышает допустимый размер (512 КБ).");
+            }
+
+            await using Stream stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var buffer = new MemoryStream();
+            byte[] chunk = new byte[8192];
+            int total = 0;
+
+            while (true)
+            {
+                int read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+                if (total > MaxGpgKeyBytes)
+                {
+                    return (
+                        null,
+                        ModuleErrorCode.ValidationError,
+                        "Файл GPG-ключа превышает допустимый размер (512 КБ).");
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+
+            return (buffer.ToArray(), null, null);
+        }
+        catch (HttpRequestException ex)
+        {
+            return (null, ModuleErrorCode.CommandFailed, $"Ошибка загрузки GPG-ключа по URL: {ex.Message}");
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return (null, ModuleErrorCode.CommandFailed, "Превышено время ожидания загрузки GPG-ключа (20 с).");
+        }
+    }
+
+    private async Task<LinuxPathMetadata> GetPathMetadataWithSudoFallbackAsync(
+        string path,
+        UserExecutionSession session,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await _fileAccessor.GetPathMetadataAsync(path, session, CommandPrivilegeMode.CurrentProcess, ct).ConfigureAwait(false);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return await _fileAccessor.GetPathMetadataAsync(path, session, CommandPrivilegeMode.RequireSudo, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<FileWriteResult> WriteBinaryFileAtomicAsync(
+        string targetPath,
+        byte[] bytes,
+        UserExecutionSession session,
+        CancellationToken ct)
+    {
+        const string script =
+            "set -e\n" +
+            "tmp=\"$(mktemp \"$1.utools.XXXXXX\")\"\n" +
+            "trap 'rm -f \"$tmp\"' EXIT\n" +
+            "base64 -d > \"$tmp\"\n" +
+            "chown root:root \"$tmp\"\n" +
+            "chmod 0644 \"$tmp\"\n" +
+            "mv -f \"$tmp\" \"$1\"\n" +
+            "trap - EXIT\n";
+
+        CommandResult result = await _commandRunner.ExecuteAsync(
+            new CommandRequest
+            {
+                Executable = "sh",
+                Arguments = ["-c", script, "--", targetPath],
+                PrivilegeMode = CommandPrivilegeMode.RequireSudo,
+                StandardInput = Convert.ToBase64String(bytes, Base64FormattingOptions.InsertLineBreaks) + "\n",
+                ForceEnglishLocale = true,
+                Timeout = TimeSpan.FromSeconds(20)
+            },
+            session,
+            ct).ConfigureAwait(false);
+
+        if (result.IsSuccess)
+        {
+            return new FileWriteResult(true, null, CommandFailureKind.None);
+        }
+
+        string diag = !string.IsNullOrWhiteSpace(result.StdErr)
+            ? result.StdErr.Trim()
+            : (!string.IsNullOrWhiteSpace(result.StdOut) ? result.StdOut.Trim() : $"Не удалось записать файл '{targetPath}'.");
+        return new FileWriteResult(false, diag, result.FailureKind);
+    }
+
+    private async Task TryDeleteManagedKeyringIfExistsAsync(
+        string keyringPath,
+        UserExecutionSession session,
+        CancellationToken ct)
+    {
+        try
+        {
+            LinuxPathMetadata meta = await GetPathMetadataWithSudoFallbackAsync(keyringPath, session, ct).ConfigureAwait(false);
+            if (meta.Exists)
+            {
+                await _fileAccessor.DeleteFileAsync(keyringPath, session, CommandPrivilegeMode.RequireSudo, ct).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup of UTools-managed keyring file.
+        }
+    }
+
+    private async Task TryDeleteFileBestEffortAsync(string path, UserExecutionSession session)
+    {
+        try
+        {
+            await _fileAccessor.DeleteFileAsync(path, session, CommandPrivilegeMode.RequireSudo, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort rollback cleanup.
+        }
     }
 
     private async Task<bool> GetPathExistsSafeAsync(string path, UserExecutionSession session, CancellationToken ct)

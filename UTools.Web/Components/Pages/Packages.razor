@@ -769,6 +769,10 @@
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Comment</MudText>
                     }
+                    @if (!string.IsNullOrWhiteSpace(context.SignedBy))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">GPG: @context.SignedBy</MudText>
+                    }
                 </MudTd>
                 <MudTd DataLabel="Suite / Компоненты" Class="utools-mono utools-break">
                     @context.Suites (@context.Components)
@@ -1817,7 +1821,7 @@
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false, Data: AptRepositoryDto created })
         {
-            Snackbar.Add($"Репозиторий добавлен: {created.FilePath}", Severity.Success);
+            Snackbar.Add($"Репозиторий добавлен: {created.FilePath}. Обновите списки пакетов (apt update).", Severity.Success);
             await LoadReposAsync();
         }
     }

@@ -425,7 +425,104 @@ internal sealed class SelfTestPackagesRunner
                 return Task.FromResult((false, $"unattended-upgrades round-trip mismatch: {uuParsed}."));
             }
 
-            return Task.FromResult((true, "Verified DEB822, .list, history.log, Status-Fd, and unattended-upgrades round-trips."));
+            // 6) Custom DEB822 .sources builder with Signed-By and Architectures round-trip
+            var customReq = new AddAptRepositoryRequest(
+                NameSlug: "utools",
+                Uri: "https://hompain.github.io/UTools",
+                Suite: "stable",
+                Components: "main",
+                IncludeSourcePackages: false,
+                GpgKeySource: "https://hompain.github.io/UTools/utools-archive-keyring.gpg",
+                Architectures: "amd64");
+            string customSourcesContent = AptParsers.BuildCustomSourcesFileContent(customReq, "/etc/apt/keyrings/utools-utools.gpg");
+            IReadOnlyList<AptRepositoryDto> customParsed = AptParsers.ParseAptSourceFile(
+                "/etc/apt/sources.list.d/utools-utools.sources",
+                customSourcesContent);
+            if (customParsed.Count != 1 ||
+                customParsed[0].Format != AptRepositoryFormat.Deb822Sources ||
+                !customParsed[0].IsCustomUtoolsFile ||
+                customParsed[0].SignedBy != "/etc/apt/keyrings/utools-utools.gpg" ||
+                !customSourcesContent.Contains("Architectures: amd64", StringComparison.Ordinal))
+            {
+                return Task.FromResult((false, "Custom DEB822 .sources round-trip failed."));
+            }
+
+            // 7) .list signed-by extraction
+            const string signedListSample = "deb [arch=amd64 signed-by=/usr/share/keyrings/test.gpg] https://example.org/apt stable main\n";
+            IReadOnlyList<AptRepositoryDto> signedListParsed = AptParsers.ParseAptSourceFile(
+                "/etc/apt/sources.list.d/test.list",
+                signedListSample);
+            if (signedListParsed.Count != 1 || signedListParsed[0].SignedBy != "/usr/share/keyrings/test.gpg")
+            {
+                return Task.FromResult((false, ".list signed-by extraction failed."));
+            }
+
+            // 8) OpenPGP public key classification
+            byte[] armoredBytes = System.Text.Encoding.UTF8.GetBytes("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nTESTDATA\n-----END PGP PUBLIC KEY BLOCK-----\n");
+            if (!AptParsers.TryClassifyOpenPgpPublicKey(armoredBytes, out bool isArmored1, out string? normArmored, out string? keyErr1) ||
+                !isArmored1 || normArmored is null)
+            {
+                return Task.FromResult((false, $"Armored public key rejected: {keyErr1}"));
+            }
+
+            byte[] binaryBytes = new byte[48];
+            binaryBytes[0] = 0x99;
+            if (!AptParsers.TryClassifyOpenPgpPublicKey(binaryBytes, out bool isArmored2, out _, out string? keyErr2) || isArmored2)
+            {
+                return Task.FromResult((false, $"Binary OpenPGP key rejected: {keyErr2}"));
+            }
+
+            byte[] privateBytes = System.Text.Encoding.UTF8.GetBytes("-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nSECRET\n-----END PGP PRIVATE KEY BLOCK-----\n");
+            if (AptParsers.TryClassifyOpenPgpPublicKey(privateBytes, out _, out _, out _))
+            {
+                return Task.FromResult((false, "Private key block must be rejected."));
+            }
+
+            byte[] htmlBytes = System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><html><body>404 Not Found</body></html>");
+            if (AptParsers.TryClassifyOpenPgpPublicKey(htmlBytes, out _, out _, out _))
+            {
+                return Task.FromResult((false, "HTML content must be rejected as GPG key."));
+            }
+
+            // 9) AddAptRepositoryRequest validation (GpgKeySource, Architectures) & slug extraction
+            if (!PackageValidation.ValidateAddRepositoryRequest(
+                    customReq with { GpgKeySource = "https://example.com/key.gpg", Architectures = "amd64 arm64" }, out string? vErr1))
+            {
+                return Task.FromResult((false, $"Valid HTTPS key/arch rejected: {vErr1}"));
+            }
+
+            if (!PackageValidation.ValidateAddRepositoryRequest(
+                    customReq with { GpgKeySource = "/usr/share/keyrings/key.gpg", Architectures = null }, out string? vErr2))
+            {
+                return Task.FromResult((false, $"Valid local key path rejected: {vErr2}"));
+            }
+
+            if (PackageValidation.ValidateAddRepositoryRequest(
+                    customReq with { GpgKeySource = "ftp://example.com/key.gpg" }, out _))
+            {
+                return Task.FromResult((false, "ftp:// GPG key URL must be rejected."));
+            }
+
+            if (PackageValidation.ValidateAddRepositoryRequest(
+                    customReq with { GpgKeySource = "/etc/../key.gpg" }, out _))
+            {
+                return Task.FromResult((false, "Traversal GPG key path must be rejected."));
+            }
+
+            if (PackageValidation.ValidateAddRepositoryRequest(
+                    customReq with { Architectures = "amd64;rm" }, out _))
+            {
+                return Task.FromResult((false, "Invalid Architectures value must be rejected."));
+            }
+
+            if (!PackageValidation.TryExtractCustomUtoolsRepoSlug("/etc/apt/sources.list.d/utools-my_repo.sources", out string slug1) || slug1 != "my_repo" ||
+                !PackageValidation.TryExtractCustomUtoolsRepoSlug("/etc/apt/sources.list.d/utools-old-1.list", out string slug2) || slug2 != "old-1" ||
+                PackageValidation.TryExtractCustomUtoolsRepoSlug("/etc/apt/sources.list", out _))
+            {
+                return Task.FromResult((false, "TryExtractCustomUtoolsRepoSlug check failed."));
+            }
+
+            return Task.FromResult((true, "Verified DEB822, .list, history.log, Status-Fd, unattended-upgrades, GPG key, and validation round-trips."));
         }).ConfigureAwait(false));
 
         // Case 10: IPackageJobCoordinator background DryRunSimulation + lock + session clone independence

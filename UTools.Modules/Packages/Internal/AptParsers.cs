@@ -927,7 +927,8 @@ internal static partial class AptParsers
                     Suites: parsed.Suite,
                     Components: parsed.Components,
                     Comment: parsed.Comment,
-                    IsCustomUtoolsFile: isCustom));
+                    IsCustomUtoolsFile: isCustom,
+                    SignedBy: parsed.SignedBy));
             }
         }
 
@@ -940,7 +941,8 @@ internal static partial class AptParsers
         string Uri,
         string Suite,
         string Components,
-        string? Comment);
+        string? Comment,
+        string? SignedBy);
 
     private static bool TryParseOneLineListLine(string rawLine, out OneLineAptParsed? parsed)
     {
@@ -986,8 +988,19 @@ internal static partial class AptParsers
         }
 
         int idx = 1;
+        string? signedBy = null;
         if (tokens[idx].StartsWith('[') && tokens[idx].EndsWith(']'))
         {
+            string optionsInner = tokens[idx][1..^1];
+            foreach (string opt in optionsInner.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                int eqIdx = opt.IndexOf('=');
+                if (eqIdx > 0 && string.Equals(opt[..eqIdx], "signed-by", StringComparison.OrdinalIgnoreCase))
+                {
+                    signedBy = NullIfEmpty(opt[(eqIdx + 1)..].Trim());
+                }
+            }
+
             idx++;
         }
 
@@ -1007,7 +1020,7 @@ internal static partial class AptParsers
             ? string.Join(' ', tokens.Skip(idx + 2))
             : string.Empty;
 
-        parsed = new OneLineAptParsed(enabled, type, uri, suite, components, inlineComment);
+        parsed = new OneLineAptParsed(enabled, type, uri, suite, components, inlineComment, signedBy);
         return true;
     }
 
@@ -1103,6 +1116,15 @@ internal static partial class AptParsers
             block.Fields.TryGetValue("Suites", out string? suites);
             block.Fields.TryGetValue("Components", out string? components);
             block.Fields.TryGetValue("Enabled", out string? enabledVal);
+            block.Fields.TryGetValue("Signed-By", out string? signedByVal);
+
+            string? signedBy = null;
+            if (!string.IsNullOrWhiteSpace(signedByVal))
+            {
+                signedBy = signedByVal.Contains("BEGIN PGP PUBLIC KEY BLOCK", StringComparison.Ordinal)
+                    ? "(встроенный ключ)"
+                    : NullIfEmpty(NormalizeSpaceList(signedByVal));
+            }
 
             bool enabled = ParseDeb822Bool(enabledVal, defaultValue: true);
             string? comment = block.Comment;
@@ -1121,7 +1143,8 @@ internal static partial class AptParsers
                 Suites: NormalizeSpaceList(suites ?? string.Empty),
                 Components: NormalizeSpaceList(components ?? string.Empty),
                 Comment: comment,
-                IsCustomUtoolsFile: isCustom));
+                IsCustomUtoolsFile: isCustom,
+                SignedBy: signedBy));
         }
 
         return list;
@@ -1367,12 +1390,52 @@ internal static partial class AptParsers
         return true;
     }
 
-    public static string BuildCustomListFileContent(AddAptRepositoryRequest request)
+    public static string BuildCustomSourcesFileContent(AddAptRepositoryRequest request, string? resolvedSignedByPath = null)
     {
         string normalizedComponents = NormalizeSpaceList(request.Components);
         var sb = new StringBuilder();
         sb.Append("# Managed by UTools\n");
+        sb.Append("Types: ");
+        sb.Append(request.IncludeSourcePackages ? "deb deb-src" : "deb");
+        sb.Append('\n');
+        sb.Append("URIs: ");
+        sb.Append(request.Uri.Trim());
+        sb.Append('\n');
+        sb.Append("Suites: ");
+        sb.Append(request.Suite.Trim());
+        sb.Append('\n');
+        sb.Append("Components: ");
+        sb.Append(normalizedComponents);
+        sb.Append('\n');
+
+        if (!string.IsNullOrWhiteSpace(request.Architectures))
+        {
+            sb.Append("Architectures: ");
+            sb.Append(NormalizeSpaceList(request.Architectures));
+            sb.Append('\n');
+        }
+
+        if (!string.IsNullOrWhiteSpace(resolvedSignedByPath))
+        {
+            sb.Append("Signed-By: ");
+            sb.Append(resolvedSignedByPath.Trim());
+            sb.Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    public static string BuildCustomListFileContent(AddAptRepositoryRequest request, string? resolvedSignedByPath = null)
+    {
+        string normalizedComponents = NormalizeSpaceList(request.Components);
+        string options = string.IsNullOrWhiteSpace(resolvedSignedByPath)
+            ? string.Empty
+            : $"[signed-by={resolvedSignedByPath.Trim()}] ";
+
+        var sb = new StringBuilder();
+        sb.Append("# Managed by UTools\n");
         sb.Append("deb ");
+        sb.Append(options);
         sb.Append(request.Uri.Trim());
         sb.Append(' ');
         sb.Append(request.Suite.Trim());
@@ -1383,6 +1446,7 @@ internal static partial class AptParsers
         if (request.IncludeSourcePackages)
         {
             sb.Append("deb-src ");
+            sb.Append(options);
             sb.Append(request.Uri.Trim());
             sb.Append(' ');
             sb.Append(request.Suite.Trim());
@@ -1392,6 +1456,54 @@ internal static partial class AptParsers
         }
 
         return sb.ToString();
+    }
+
+    public static bool TryClassifyOpenPgpPublicKey(
+        byte[]? rawBytes,
+        out bool isAsciiArmored,
+        out string? normalizedArmoredText,
+        out string? error)
+    {
+        isAsciiArmored = false;
+        normalizedArmoredText = null;
+
+        if (rawBytes is null || rawBytes.Length == 0 || rawBytes.Length > 512 * 1024)
+        {
+            error = "Файл GPG-ключа пуст или превышает допустимый размер (512 КБ).";
+            return false;
+        }
+
+        string text = Encoding.UTF8.GetString(rawBytes);
+        if (text.Contains("-----BEGIN PGP PRIVATE KEY BLOCK-----", StringComparison.Ordinal))
+        {
+            error = "Получен приватный GPG-ключ вместо публичного.";
+            return false;
+        }
+
+        if (text.Contains("-----BEGIN PGP PUBLIC KEY BLOCK-----", StringComparison.Ordinal) &&
+            text.Contains("-----END PGP PUBLIC KEY BLOCK-----", StringComparison.Ordinal))
+        {
+            isAsciiArmored = true;
+            normalizedArmoredText = text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd() + "\n";
+            error = null;
+            return true;
+        }
+
+        // Reject UTF-8 BOM and plain text/HTML responses; binary OpenPGP packets always have bit 7 set on byte 0 (RFC 4880).
+        if (rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF)
+        {
+            error = "Загруженный файл не является корректным публичным OpenPGP-ключом.";
+            return false;
+        }
+
+        if (rawBytes.Length < 32 || (rawBytes[0] & 0x80) == 0)
+        {
+            error = "Загруженный файл не является корректным публичным OpenPGP-ключом.";
+            return false;
+        }
+
+        error = null;
+        return true;
     }
 
     public static IReadOnlyList<AptHistoryEntryDto> ParseAptHistoryLog(string? content, int maxEntries)

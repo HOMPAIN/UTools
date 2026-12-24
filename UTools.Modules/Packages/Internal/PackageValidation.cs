@@ -11,8 +11,11 @@ internal static partial class PackageValidation
     [GeneratedRegex(@"\A[a-z0-9_-]{1,64}\z", RegexOptions.CultureInvariant)]
     private static partial Regex RepoSlugRegex();
 
-    [GeneratedRegex(@"\A/etc/apt/sources\.list\.d/utools-[a-z0-9_-]{1,64}\.list\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A/etc/apt/sources\.list\.d/utools-(?<slug>[a-z0-9_-]{1,64})\.(list|sources)\z", RegexOptions.CultureInvariant)]
     private static partial Regex CustomUtoolsRepoPathRegex();
+
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,31}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex RepoArchRegex();
 
     [GeneratedRegex(@"\A[a-zA-Z0-9._:/-]{1,128}\z", RegexOptions.CultureInvariant)]
     private static partial Regex RepoSuiteRegex();
@@ -147,9 +150,37 @@ internal static partial class PackageValidation
         return !string.IsNullOrEmpty(filePath) && CustomUtoolsRepoPathRegex().IsMatch(filePath);
     }
 
+    public static bool TryExtractCustomUtoolsRepoSlug(string? filePath, out string slug)
+    {
+        slug = string.Empty;
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        Match match = CustomUtoolsRepoPathRegex().Match(filePath);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        slug = match.Groups["slug"].Value;
+        return !string.IsNullOrEmpty(slug);
+    }
+
     public static string BuildCustomUtoolsRepoPath(string validSlug)
     {
+        return $"/etc/apt/sources.list.d/utools-{validSlug}.sources";
+    }
+
+    public static string BuildCustomUtoolsLegacyListPath(string validSlug)
+    {
         return $"/etc/apt/sources.list.d/utools-{validSlug}.list";
+    }
+
+    public static string BuildCustomUtoolsKeyringPath(string validSlug, bool isAsciiArmored)
+    {
+        return $"/etc/apt/keyrings/utools-{validSlug}.{(isAsciiArmored ? "asc" : "gpg")}";
     }
 
     public static bool ValidateAddRepositoryRequest(AddAptRepositoryRequest? request, out string? error)
@@ -216,6 +247,78 @@ internal static partial class PackageValidation
             {
                 error = $"Недопустимый компонент репозитория '{comp}'.";
                 return false;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.GpgKeySource))
+        {
+            string keySource = request.GpgKeySource.Trim();
+            if (keySource.Length > 2048 || ContainsControlOrLineBreak(keySource))
+            {
+                error = "Источник GPG-ключа слишком длинный или содержит управляющие символы.";
+                return false;
+            }
+
+            foreach (char c in keySource)
+            {
+                if (char.IsWhiteSpace(c) || c is '#' or '[' or ']' or '"' or '\'')
+                {
+                    error = "Источник GPG-ключа содержит недопустимые символы.";
+                    return false;
+                }
+            }
+
+            if (keySource.StartsWith('/'))
+            {
+                string[] segments = keySource.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (segments.Length == 0)
+                {
+                    error = "Некорректный путь к файлу GPG-ключа.";
+                    return false;
+                }
+
+                foreach (string seg in segments)
+                {
+                    if (seg is "." or "..")
+                    {
+                        error = "Путь к файлу GPG-ключа не может содержать '.' или '..'.";
+                        return false;
+                    }
+                }
+
+                string fileName = segments[^1];
+                if (fileName.Length <= 4 ||
+                    (!fileName.EndsWith(".gpg", StringComparison.OrdinalIgnoreCase) &&
+                     !fileName.EndsWith(".asc", StringComparison.OrdinalIgnoreCase)))
+                {
+                    error = "Файл GPG-ключа должен иметь расширение .gpg или .asc.";
+                    return false;
+                }
+            }
+            else if (!Uri.TryCreate(keySource, UriKind.Absolute, out Uri? keyUri) ||
+                     (keyUri.Scheme != Uri.UriSchemeHttp && keyUri.Scheme != Uri.UriSchemeHttps))
+            {
+                error = "Источник GPG-ключа должен быть корректным http:// / https:// URL или абсолютным путём к файлу .gpg/.asc.";
+                return false;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Architectures))
+        {
+            if (ContainsControlOrLineBreak(request.Architectures))
+            {
+                error = "Поле архитектур содержит недопустимые управляющие символы.";
+                return false;
+            }
+
+            string[] archTokens = request.Architectures.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            foreach (string arch in archTokens)
+            {
+                if (!RepoArchRegex().IsMatch(arch))
+                {
+                    error = $"Недопустимая архитектура '{arch}'.";
+                    return false;
+                }
             }
         }
 

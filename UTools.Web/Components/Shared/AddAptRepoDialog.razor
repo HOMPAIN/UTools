@@ -14,7 +14,7 @@
                           Immediate="true"
                           AutoFocus="true"
                           Disabled="_busy"
-                          HelperText="@($"Будет создан файл /etc/apt/sources.list.d/utools-{PreviewSlug}.list")"
+                          HelperText="@($"Будет создан файл /etc/apt/sources.list.d/utools-{PreviewSlug}.sources (только [a-z0-9_-])")"
                           Class="utools-mono" />
 
             <MudTextField @bind-Value="_uri"
@@ -29,7 +29,7 @@
 
             <MudTextField @bind-Value="_suite"
                           Label="Дистрибутив / Suite"
-                          Placeholder="noble"
+                          Placeholder="stable / noble"
                           Required="true"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
@@ -45,6 +45,26 @@
                           Margin="Margin.Dense"
                           Immediate="true"
                           Disabled="_busy"
+                          Class="utools-mono" />
+
+            <MudTextField @bind-Value="_gpgKeySource"
+                          Label="GPG-ключ (URL или путь к файлу, опционально)"
+                          Placeholder="https://example.com/keyring.gpg или /usr/share/keyrings/key.gpg"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          Disabled="_busy"
+                          HelperText="HTTPS/HTTP URL ключа (.gpg / .asc) для загрузки в /etc/apt/keyrings/ или локальный путь"
+                          Class="utools-mono" />
+
+            <MudTextField @bind-Value="_architectures"
+                          Label="Архитектуры (опционально)"
+                          Placeholder="amd64"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Immediate="true"
+                          Disabled="_busy"
+                          HelperText="Через пробел (например: amd64 arm64); пусто — архитектуры системы по умолчанию"
                           Class="utools-mono" />
 
             <MudCheckBox T="bool"
@@ -85,6 +105,8 @@
     private string _uri = string.Empty;
     private string _suite = string.Empty;
     private string _components = "main";
+    private string _gpgKeySource = string.Empty;
+    private string _architectures = string.Empty;
     private bool _includeSourcePackages;
     private bool _busy;
     private string? _error;
@@ -93,7 +115,7 @@
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = null!;
 
-    private string PreviewSlug => string.IsNullOrWhiteSpace(_nameSlug) ? "<slug>" : _nameSlug.Trim();
+    private string PreviewSlug => string.IsNullOrWhiteSpace(_nameSlug) ? "<slug>" : _nameSlug.Trim().ToLowerInvariant();
 
     private bool IsFormFilled() =>
         !string.IsNullOrWhiteSpace(_nameSlug) &&
@@ -116,11 +138,13 @@
         try
         {
             var req = new AddAptRepositoryRequest(
-                NameSlug: _nameSlug.Trim(),
+                NameSlug: _nameSlug.Trim().ToLowerInvariant(),
                 Uri: _uri.Trim(),
                 Suite: _suite.Trim(),
                 Components: _components.Trim(),
-                IncludeSourcePackages: _includeSourcePackages);
+                IncludeSourcePackages: _includeSourcePackages,
+                GpgKeySource: string.IsNullOrWhiteSpace(_gpgKeySource) ? null : _gpgKeySource.Trim(),
+                Architectures: string.IsNullOrWhiteSpace(_architectures) ? null : _architectures.Trim());
 
             ModuleResult<AptRepositoryDto> res = await PackageService
                 .AddCustomRepositoryAsync(req, session, _disposeCts.Token);

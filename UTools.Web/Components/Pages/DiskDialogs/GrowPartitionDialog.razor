@@ -6,21 +6,21 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudText Typo="Typo.body2">
-                Раздел: <b class="utools-mono">@Partition.DevicePath</b>
+                @T("Partition: ", "Раздел: ")<b class="utools-mono">@Partition.DevicePath</b>
             </MudText>
 
             <MudPaper Outlined="true" Class="pa-3">
                 <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="4">
                     <div>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Текущий размер</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Current size", "Текущий размер")</MudText>
                         <MudText Typo="Typo.body1"><b>@UiText.FormatBytes(Partition.SizeBytes)</b></MudText>
                     </div>
                     <div>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Свободно после раздела</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Free space after partition", "Свободно после раздела")</MudText>
                         <MudText Typo="Typo.body1"><b>+@UiText.FormatBytes(Partition.MaxGrowableAdditionalBytes)</b></MudText>
                     </div>
                     <div>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Итоговый размер</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("New total size", "Итоговый размер")</MudText>
                         <MudText Typo="Typo.body1" Color="Color.Primary"><b>@UiText.FormatBytes(TargetTotalBytes)</b></MudText>
                     </div>
                 </MudStack>
@@ -30,7 +30,7 @@
                          @bind-Value="_useAllSpace"
                          Color="Color.Primary"
                          Disabled="_busy"
-                         Label="Занять всё свободное место до следующего раздела" />
+                         Label="@T("Use all free space up to the next partition", "Занять всё свободное место до следующего раздела")" />
 
             @if (!_useAllSpace)
             {
@@ -42,13 +42,13 @@
                            Step="1"
                            Color="Color.Primary"
                            Disabled="@(_busy || _maxMiB <= _minMiB)">
-                    Добавить: <b>@UiText.FormatBytes(_additionalMiB * BytesPerMiB)</b> (@_additionalMiB МиБ)
+                    @T("Add: ", "Добавить: ")<b>@UiText.FormatBytes(_additionalMiB * BytesPerMiB)</b> (@_additionalMiB @T("MiB", "МиБ"))
                 </MudSlider>
 
                 <MudNumericField T="long"
                                  Value="_additionalMiB"
                                  ValueChanged="OnNumericChanged"
-                                 Label="Добавить (МиБ)"
+                                 Label="@T("Add (MiB)", "Добавить (МиБ)")"
                                  Min="@_minMiB"
                                  Max="@_maxMiB"
                                  Variant="Variant.Outlined"
@@ -58,12 +58,12 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось расширить раздел" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to grow partition", "Не удалось расширить раздел")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -71,11 +71,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Расширение…</span>
+                <span>@T("Expanding…", "Расширение…")</span>
             }
             else
             {
-                <span>Расширить раздел</span>
+                <span>@T("Grow partition", "Расширить раздел")</span>
             }
         </MudButton>
     </DialogActions>
@@ -118,7 +118,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -135,7 +135,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

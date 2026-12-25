@@ -11,7 +11,7 @@
             @if (IsEditMode && IsFirewallActive && EditingRule!.IsSessionCritical)
             {
                 <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
-                    Это правило защищает текущее подключение (@EditingRule.SessionCriticalLabel). Изменение применится с 60-секундным автооткатом.
+                    @T($"This rule protects your current connection ({EditingRule.SessionCriticalLabel}). Changes will apply with a 60-second automatic rollback.", $"Это правило защищает текущее подключение ({EditingRule.SessionCriticalLabel}). Изменение применится с 60-секундным автооткатом.")
                 </MudAlert>
             }
 
@@ -21,35 +21,35 @@
                            Size="Size.Small"
                            OnClick="@(() => SetTargetMode(false))"
                            Disabled="_busy">
-                    Порт или диапазон
+                    @T("Port or range", "Порт или диапазон")
                 </MudButton>
                 <MudButton Variant="@(_isAppMode ? Variant.Filled : Variant.Outlined)"
                            Color="Color.Primary"
                            Size="Size.Small"
                            OnClick="@(() => SetTargetMode(true))"
                            Disabled="@(_busy || (AppProfiles.Count == 0 && !_isAppMode))">
-                    Готовый профиль приложения (@AppProfiles.Count)
+                    @T($"Application profile ({AppProfiles.Count})", $"Готовый профиль приложения ({AppProfiles.Count})")
                 </MudButton>
             </MudStack>
 
             @if (!_isAppMode)
             {
                 <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1" AlignItems="AlignItems.Center">
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">Частые:</MudText>
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("80", FirewallProtocol.Tcp, "Веб-сервер HTTP"))">HTTP (80)</MudChip>
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("443", FirewallProtocol.Tcp, "Веб-сервер HTTPS"))">HTTPS (443)</MudChip>
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("22", FirewallProtocol.Tcp, "SSH доступ"))">SSH (22)</MudChip>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Common:", "Частые:")</MudText>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("80", FirewallProtocol.Tcp, T("HTTP web server", "Веб-сервер HTTP")))">HTTP (80)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("443", FirewallProtocol.Tcp, T("HTTPS web server", "Веб-сервер HTTPS")))">HTTPS (443)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("22", FirewallProtocol.Tcp, T("SSH access", "SSH доступ")))">SSH (22)</MudChip>
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("53", FirewallProtocol.Any, "DNS"))">DNS (53)</MudChip>
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("445", FirewallProtocol.Tcp, "Общие папки SMB"))">SMB (445)</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyPreset("445", FirewallProtocol.Tcp, T("SMB shares", "Общие папки SMB")))">SMB (445)</MudChip>
                 </MudStack>
 
                 <MudTextField T="string"
                               Value="_portSpec"
                               ValueChanged="OnPortSpecChanged"
                               Immediate="true"
-                              Label="Порт, список или диапазон"
-                              Placeholder="Например: 80 или 80,443 или 8000:8010"
-                              HelperText="Оставьте пустым, если хотите задать правило для всего IP-адреса или интерфейса"
+                              Label="@T("Port, list, or range", "Порт, список или диапазон")"
+                              Placeholder="@T("e.g. 80 or 80,443 or 8000:8010", "Например: 80 или 80,443 или 8000:8010")"
+                              HelperText="@T("Leave empty to apply the rule to an entire IP address or interface", "Оставьте пустым, если хотите задать правило для всего IP-адреса или интерфейса")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Disabled="_busy"
@@ -59,7 +59,7 @@
             {
                 <MudSelect T="string"
                            @bind-Value="_selectedApp"
-                           Label="Профиль приложения"
+                           Label="@T("Application profile", "Профиль приложения")"
                            Required="true"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
@@ -79,34 +79,34 @@
             <MudSelect T="FirewallRuleAction"
                        Value="_action"
                        ValueChanged="OnActionChanged"
-                       Label="Действие"
+                       Label="@T("Action", "Действие")"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
                        Disabled="_busy">
-                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Allow">Разрешить подключение (Allow)</MudSelectItem>
-                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Limit">Разрешить с защитой от перебора (Limit)</MudSelectItem>
-                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Deny">Заблокировать молча (Deny)</MudSelectItem>
-                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Reject">Отклонить с ответом (Reject)</MudSelectItem>
+                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Allow">@T("Allow connection (Allow)", "Разрешить подключение (Allow)")</MudSelectItem>
+                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Limit">@T("Allow with rate limiting (Limit)", "Разрешить с защитой от перебора (Limit)")</MudSelectItem>
+                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Deny">@T("Block silently (Deny)", "Заблокировать молча (Deny)")</MudSelectItem>
+                <MudSelectItem T="FirewallRuleAction" Value="FirewallRuleAction.Reject">@T("Reject with response (Reject)", "Отклонить с ответом (Reject)")</MudSelectItem>
             </MudSelect>
 
             <MudSelect T="SourceScopeMode"
                        Value="_sourceMode"
                        ValueChanged="OnSourceModeChanged"
-                       Label="Для кого действует правило"
+                       Label="@T("Applies to", "Для кого действует правило")"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
                        Disabled="_busy">
-                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.Anywhere">Для всех (любой IP-адрес)</MudSelectItem>
-                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.LocalSubnet">Только для локальной сети</MudSelectItem>
-                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.CustomIp">Указать конкретный IP или подсеть (CIDR)</MudSelectItem>
+                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.Anywhere">@T("Anywhere (any IP address)", "Для всех (любой IP-адрес)")</MudSelectItem>
+                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.LocalSubnet">@T("Local subnet only", "Только для локальной сети")</MudSelectItem>
+                <MudSelectItem T="SourceScopeMode" Value="SourceScopeMode.CustomIp">@T("Specific IP or subnet (CIDR)", "Указать конкретный IP или подсеть (CIDR)")</MudSelectItem>
             </MudSelect>
 
             @if (_sourceMode != SourceScopeMode.Anywhere)
             {
                 <MudTextField T="string"
                               @bind-Value="_sourceAddress"
-                              Label="IP-адрес или подсеть источника (CIDR)"
-                              Placeholder="192.168.1.0/24 или 10.0.0.5"
+                              Label="@T("Source IP address or subnet (CIDR)", "IP-адрес или подсеть источника (CIDR)")"
+                              Placeholder="@T("192.168.1.0/24 or 10.0.0.5", "192.168.1.0/24 или 10.0.0.5")"
                               Required="true"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
@@ -116,60 +116,60 @@
 
             <MudTextField T="string"
                           @bind-Value="_comment"
-                          Label="Описание правила (необязательно)"
-                          Placeholder="Например: Офисный VPN или Веб-панель"
+                          Label="@T("Rule description (optional)", "Описание правила (необязательно)")"
+                          Placeholder="@T("e.g. Office VPN or Web panel", "Например: Офисный VPN или Веб-панель")"
                           MaxLength="96"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Disabled="_busy" />
 
             <MudExpansionPanels Elevation="0" Outlined="true">
-                <MudExpansionPanel Text="Дополнительные параметры (протокол, направление, интерфейс, порядок)">
+                <MudExpansionPanel Text="@T("Advanced options (protocol, direction, interface, order)", "Дополнительные параметры (протокол, направление, интерфейс, порядок)")">
                     <MudStack Spacing="2" Class="pt-1">
                         @if (!_isAppMode)
                         {
                             <MudSelect T="FirewallProtocol"
                                        @bind-Value="_protocol"
-                                       Label="Протокол"
+                                       Label="@T("Protocol", "Протокол")"
                                        Variant="Variant.Outlined"
                                        Margin="Margin.Dense"
                                        Disabled="_busy">
-                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Any">Любой (TCP и UDP)</MudSelectItem>
-                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Tcp">Только TCP</MudSelectItem>
-                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Udp">Только UDP</MudSelectItem>
+                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Any">@T("Any (TCP and UDP)", "Любой (TCP и UDP)")</MudSelectItem>
+                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Tcp">@T("TCP only", "Только TCP")</MudSelectItem>
+                                <MudSelectItem T="FirewallProtocol" Value="FirewallProtocol.Udp">@T("UDP only", "Только UDP")</MudSelectItem>
                             </MudSelect>
                         }
 
                         <MudSelect T="FirewallAddressFamily"
                                    Value="_addressFamily"
                                    ValueChanged="OnAddressFamilyChanged"
-                                   Label="Версия IP-протокола"
-                                   HelperText="@(!IsIpv6Enabled ? "IPv6 отключён в настройках UFW (вкладка «Настройки»)" : null)"
+                                   Label="@T("IP version", "Версия IP-протокола")"
+                                   HelperText="@(!IsIpv6Enabled ? T("IPv6 is disabled in UFW settings (Settings tab)", "IPv6 отключён в настройках UFW (вкладка «Настройки»)") : null)"
                                    Variant="Variant.Outlined"
                                    Margin="Margin.Dense"
                                    Disabled="_busy">
-                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Any">IPv4 и IPv6 (по умолчанию)</MudSelectItem>
-                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Ipv4Only">Только IPv4</MudSelectItem>
-                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Ipv6Only" Disabled="@(!IsIpv6Enabled)">Только IPv6</MudSelectItem>
+                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Any">@T("IPv4 and IPv6 (default)", "IPv4 и IPv6 (по умолчанию)")</MudSelectItem>
+                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Ipv4Only">@T("IPv4 only", "Только IPv4")</MudSelectItem>
+                            <MudSelectItem T="FirewallAddressFamily" Value="FirewallAddressFamily.Ipv6Only" Disabled="@(!IsIpv6Enabled)">@T("IPv6 only", "Только IPv6")</MudSelectItem>
                         </MudSelect>
 
                         <MudSelect T="FirewallDirection"
                                    @bind-Value="_direction"
-                                   Label="Направление трафика"
+                                   Label="@T("Traffic direction", "Направление трафика")"
                                    Variant="Variant.Outlined"
                                    Margin="Margin.Dense"
                                    Disabled="_busy">
-                            <MudSelectItem T="FirewallDirection" Value="FirewallDirection.Incoming">Входящие (на этот сервер)</MudSelectItem>
-                            <MudSelectItem T="FirewallDirection" Value="FirewallDirection.Outgoing">Исходящие (с этого сервера)</MudSelectItem>
+                            <MudSelectItem T="FirewallDirection" Value="FirewallDirection.Incoming">@T("Incoming (to this server)", "Входящие (на этот сервер)")</MudSelectItem>
+                            <MudSelectItem T="FirewallDirection" Value="FirewallDirection.Outgoing">@T("Outgoing (from this server)", "Исходящие (с этого сервера)")</MudSelectItem>
                         </MudSelect>
 
                         <MudSelect T="string"
                                    @bind-Value="_interfaceName"
-                                   Label="Сетевой адаптер"
+                                   Label="@T("Network interface", "Сетевой адаптер")"
                                    Variant="Variant.Outlined"
                                    Margin="Margin.Dense"
                                    Disabled="_busy">
-                            <MudSelectItem T="string" Value="@string.Empty">Любой сетевой адаптер</MudSelectItem>
+                            <MudSelectItem T="string" Value="@string.Empty">@T("Any network interface", "Любой сетевой адаптер")</MudSelectItem>
                             @if (!string.IsNullOrWhiteSpace(_interfaceName) &&
                                  !Interfaces.Any(i => string.Equals(i.Name, _interfaceName, StringComparison.OrdinalIgnoreCase)))
                             {
@@ -183,7 +183,7 @@
 
                         <MudSwitch T="bool"
                                    @bind-Value="_useCustomPosition"
-                                   Label="Указать точную позицию в списке (приоритет)"
+                                   Label="@T("Specify exact rule position (priority)", "Указать точную позицию в списке (приоритет)")"
                                    Color="Color.Primary"
                                    Disabled="_busy" />
 
@@ -191,7 +191,7 @@
                         {
                             <MudNumericField T="int"
                                              @bind-Value="_insertPosition"
-                                             Label="Позиция № (1 — самый высокий приоритет)"
+                                             Label="@T("Position # (1 = highest priority)", "Позиция № (1 — самый высокий приоритет)")"
                                              Min="1"
                                              Max="@Math.Max(1, IsEditMode ? ExistingRuleCount : ExistingRuleCount + 1)"
                                              Variant="Variant.Outlined"
@@ -204,12 +204,12 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="@(IsEditMode ? "Не удалось сохранить правило" : "Не удалось добавить правило")" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@(IsEditMode ? T("Failed to save rule", "Не удалось сохранить правило") : T("Failed to add rule", "Не удалось добавить правило"))" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -217,11 +217,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>@(IsEditMode ? "Сохранение…" : "Добавление…")</span>
+                <span>@(IsEditMode ? T("Saving…", "Сохранение…") : T("Adding…", "Добавление…"))</span>
             }
             else
             {
-                <span>@(IsEditMode ? "Сохранить изменения" : "Добавить правило")</span>
+                <span>@(IsEditMode ? T("Save changes", "Сохранить изменения") : T("Add rule", "Добавить правило"))</span>
             }
         </MudButton>
     </DialogActions>
@@ -413,7 +413,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -442,16 +442,16 @@
             {
                 if (requiresProtectedApply)
                 {
-                    string targetLabel = req.PortOrApp ?? req.SourceAddress ?? req.InterfaceName ?? "правило";
+                    string targetLabel = req.PortOrApp ?? req.SourceAddress ?? req.InterfaceName ?? T("rule", "правило");
                     ModuleResult<PendingFirewallChangeInfo> protRes = await ChangeCoordinator.ApplyProtectedAsync(
-                        $"Изменение правила UFW ({targetLabel})",
+                        T($"Modify UFW rule ({targetLabel})", $"Изменение правила UFW ({targetLabel})"),
                         (s, ct) => FirewallService.ReplaceRulesAsync(EditingIndices!, req, allowCriticalModification: true, s, ct),
                         session,
                         ct: _disposeCts.Token);
 
                     if (!protRes.Succeeded)
                     {
-                        _error = protRes.ErrorMessage ?? "Не удалось сохранить правило.";
+                        _error = protRes.ErrorMessage ?? T("Failed to save rule.", "Не удалось сохранить правило.");
                         _errorCode = protRes.ErrorCode;
                         return;
                     }
@@ -463,7 +463,7 @@
                     ModuleResult res = await FirewallService.ReplaceRulesAsync(EditingIndices!, req, allowCriticalModification: true, session, _disposeCts.Token);
                     if (!res.Succeeded)
                     {
-                        _error = res.ErrorMessage ?? "Не удалось сохранить правило.";
+                        _error = res.ErrorMessage ?? T("Failed to save rule.", "Не удалось сохранить правило.");
                         _errorCode = res.ErrorCode;
                         return;
                     }
@@ -479,16 +479,16 @@
             }
             else if (requiresProtectedApply)
             {
-                string targetLabel = req.PortOrApp ?? req.SourceAddress ?? req.InterfaceName ?? "правило";
+                string targetLabel = req.PortOrApp ?? req.SourceAddress ?? req.InterfaceName ?? T("rule", "правило");
                 ModuleResult<PendingFirewallChangeInfo> protRes = await ChangeCoordinator.ApplyProtectedAsync(
-                    $"Блокирующее правило UFW ({targetLabel})",
+                    T($"Blocking UFW rule ({targetLabel})", $"Блокирующее правило UFW ({targetLabel})"),
                     (s, ct) => FirewallService.AddRuleAsync(req, s, ct),
                     session,
                     ct: _disposeCts.Token);
 
                 if (!protRes.Succeeded)
                 {
-                    _error = protRes.ErrorMessage ?? "Не удалось добавить правило.";
+                    _error = protRes.ErrorMessage ?? T("Failed to add rule.", "Не удалось добавить правило.");
                     _errorCode = protRes.ErrorCode;
                     return;
                 }
@@ -500,7 +500,7 @@
                 ModuleResult res = await FirewallService.AddRuleAsync(req, session, _disposeCts.Token);
                 if (!res.Succeeded)
                 {
-                    _error = res.ErrorMessage ?? "Не удалось добавить правило.";
+                    _error = res.ErrorMessage ?? T("Failed to add rule.", "Не удалось добавить правило.");
                     _errorCode = res.ErrorCode;
                     return;
                 }

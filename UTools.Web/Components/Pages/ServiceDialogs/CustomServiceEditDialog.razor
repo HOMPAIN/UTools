@@ -6,22 +6,22 @@
     <TitleContent>
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
             <MudIcon Icon="@(IsEditMode ? Icons.Material.Filled.Edit : Icons.Material.Filled.AddCircle)" Color="Color.Primary" />
-            <MudText Typo="Typo.h6">@(IsEditMode ? $"Изменить службу: {ExistingUnitName}" : "Создать пользовательскую службу")</MudText>
+            <MudText Typo="Typo.h6">@(IsEditMode ? T($"Edit service: {ExistingUnitName}", $"Изменить службу: {ExistingUnitName}") : T("Create custom service", "Создать пользовательскую службу"))</MudText>
         </MudStack>
     </TitleContent>
     <DialogContent>
         @if (_error is not null)
         {
-            <ErrorAlert Title="Не удалось сохранить службу" Code="_errorCode" Message="@_error" />
+            <ErrorAlert Title="@T("Failed to save service", "Не удалось сохранить службу")" Code="_errorCode" Message="@_error" />
         }
 
         <MudGrid Spacing="2">
             <MudItem xs="12" sm="6">
                 <MudTextField T="string"
                               @bind-Value="_slug"
-                              Label="Имя службы (slug)"
+                              Label="@T("Service name (slug)", "Имя службы (slug)")"
                               Placeholder="my-worker"
-                              HelperText="Без .service: строчные латинские буквы, цифры, '-' или '_'"
+                              HelperText="@T("Without .service: lowercase Latin letters, digits, '-' or '_'", "Без .service: строчные латинские буквы, цифры, '-' или '_'")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Disabled="IsEditMode"
@@ -29,7 +29,7 @@
                               Class="utools-mono" />
             </MudItem>
             <MudItem xs="12" sm="6">
-                <MudSelect T="CustomServiceType" @bind-Value="_serviceType" Label="Тип службы (Type)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelect T="CustomServiceType" @bind-Value="_serviceType" Label="@T("Service type (Type)", "Тип службы (Type)")" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (CustomServiceType t in Enum.GetValues<CustomServiceType>())
                     {
                         <MudSelectItem T="CustomServiceType" Value="t">@UiText.CustomServiceTypeName(t)</MudSelectItem>
@@ -40,8 +40,8 @@
             <MudItem xs="12">
                 <MudTextField T="string"
                               @bind-Value="_description"
-                              Label="Описание"
-                              Placeholder="Например: Фоновый скрипт синхронизации"
+                              Label="@T("Description", "Описание")"
+                              Placeholder="@T("e.g., Background sync script", "Например: Фоновый скрипт синхронизации")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense" />
             </MudItem>
@@ -49,9 +49,9 @@
             <MudItem xs="12">
                 <MudTextField T="string"
                               @bind-Value="_execStart"
-                              Label="Команда запуска (ExecStart)"
+                              Label="@T("Start command (ExecStart)", "Команда запуска (ExecStart)")"
                               Placeholder="/usr/bin/python3 /opt/myapp/run.py"
-                              HelperText="Обязательно с абсолютным путём к исполняемому файлу"
+                              HelperText="@T("Must use an absolute path to the executable", "Обязательно с абсолютным путём к исполняемому файлу")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Required="true"
@@ -60,17 +60,17 @@
 
             <MudItem xs="12">
                 <ServerFolderPathField @bind-Value="_workingDirectory"
-                                       Label="Рабочая папка"
+                                       Label="@T("Working directory", "Рабочая папка")"
                                        AllowRoot="true"
                                        Clearable="true"
-                                       HelperText="Локальный каталог запуска службы (необязательно)" />
+                                       HelperText="@T("Local directory to run the service from (optional)", "Локальный каталог запуска службы (необязательно)")" />
             </MudItem>
 
             <MudItem xs="12" sm="6">
                 <MudTextField T="string"
                               @bind-Value="_runAsUser"
-                              Label="Пользователь (User)"
-                              Placeholder="Оставьте пустым для root"
+                              Label="@T("User (User)", "Пользователь (User)")"
+                              Placeholder="@T("Leave empty for root", "Оставьте пустым для root")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Class="utools-mono" />
@@ -78,15 +78,15 @@
             <MudItem xs="12" sm="6">
                 <MudTextField T="string"
                               @bind-Value="_runAsGroup"
-                              Label="Группа (Group)"
-                              Placeholder="Необязательно"
+                              Label="@T("Group (Group)", "Группа (Group)")"
+                              Placeholder="@T("Optional", "Необязательно")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Class="utools-mono" />
             </MudItem>
 
             <MudItem xs="12" sm="6">
-                <MudSelect T="ServiceRestartPolicy" @bind-Value="_restartPolicy" Label="Автоперезапуск (Restart)" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelect T="ServiceRestartPolicy" @bind-Value="_restartPolicy" Label="@T("Auto-restart (Restart)", "Автоперезапуск (Restart)")" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (ServiceRestartPolicy p in Enum.GetValues<ServiceRestartPolicy>())
                     {
                         <MudSelectItem T="ServiceRestartPolicy" Value="p">@UiText.ServiceRestartPolicyName(p)</MudSelectItem>
@@ -96,7 +96,7 @@
             <MudItem xs="12" sm="6">
                 <MudNumericField T="int"
                                  @bind-Value="_restartSec"
-                                 Label="Пауза перед перезапуском (сек)"
+                                 Label="@T("Restart delay (sec)", "Пауза перед перезапуском (сек)")"
                                  Min="1" Max="3600"
                                  Variant="Variant.Outlined"
                                  Margin="Margin.Dense" />
@@ -105,35 +105,35 @@
             <MudItem xs="12" sm="6">
                 <MudNumericField T="int?"
                                  @bind-Value="_memoryMaxMb"
-                                 Label="Лимит ОЗУ MemoryMax (МБ)"
+                                 Label="@T("MemoryMax limit (MB)", "Лимит ОЗУ MemoryMax (МБ)")"
                                  Min="16" Max="1048576"
                                  Clearable="true"
-                                 Placeholder="Без лимита"
+                                 Placeholder="@T("Unlimited", "Без лимита")"
                                  Variant="Variant.Outlined"
                                  Margin="Margin.Dense" />
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudNumericField T="int?"
                                  @bind-Value="_cpuQuotaPct"
-                                 Label="Квота CPU (CPUQuota, %)"
+                                 Label="@T("CPU quota (CPUQuota, %)", "Квота CPU (CPUQuota, %)")"
                                  Min="5" Max="1600"
                                  Clearable="true"
-                                 Placeholder="Без лимита"
+                                 Placeholder="@T("Unlimited", "Без лимита")"
                                  Variant="Variant.Outlined"
                                  Margin="Margin.Dense" />
             </MudItem>
 
             <MudItem xs="12">
-                <MudCheckBox T="bool" @bind-Value="_afterNetworkOnline" Label="Ждать готовность сети (network-online.target)" Dense="true" Color="Color.Primary" />
+                <MudCheckBox T="bool" @bind-Value="_afterNetworkOnline" Label="@T("Wait for network readiness (network-online.target)", "Ждать готовность сети (network-online.target)")" Dense="true" Color="Color.Primary" />
             </MudItem>
 
             <MudItem xs="12">
                 <MudDivider Class="my-1" />
                 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
-                    <MudText Typo="Typo.subtitle2"><b>Переменные окружения (Environment)</b></MudText>
+                    <MudText Typo="Typo.subtitle2"><b>@T("Environment variables (Environment)", "Переменные окружения (Environment)")</b></MudText>
                     <MudSpacer />
                     <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="AddEnvVar">
-                        Добавить переменную
+                        @T("Add variable", "Добавить переменную")
                     </MudButton>
                 </MudStack>
                 @for (int i = 0; i < _envVars.Count; i++)
@@ -149,18 +149,18 @@
 
             <MudItem xs="12">
                 <MudDivider Class="my-1" />
-                <MudSwitch T="bool" @bind-Value="_attachTimer" Color="Color.Primary" Label="Запускать по расписанию (создать systemd-таймер)" />
+                <MudSwitch T="bool" @bind-Value="_attachTimer" Color="Color.Primary" Label="@T("Run on a schedule (create systemd timer)", "Запускать по расписанию (создать systemd-таймер)")" />
             </MudItem>
 
             @if (_attachTimer)
             {
                 <MudItem xs="12" sm="6">
-                    <MudSelect T="TimerSchedulePreset" Value="_timerPreset" ValueChanged="OnTimerPresetChanged" Label="Расписание" Variant="Variant.Outlined" Margin="Margin.Dense">
-                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Every15Minutes">Каждые 15 минут</MudSelectItem>
-                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Hourly">Каждый час</MudSelectItem>
-                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Daily">Раз в сутки (03:00)</MudSelectItem>
-                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Weekly">Раз в неделю (Пн 04:00)</MudSelectItem>
-                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.CustomOnCalendar">Своё выражение OnCalendar</MudSelectItem>
+                    <MudSelect T="TimerSchedulePreset" Value="_timerPreset" ValueChanged="OnTimerPresetChanged" Label="@T("Schedule", "Расписание")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Every15Minutes">@T("Every 15 minutes", "Каждые 15 минут")</MudSelectItem>
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Hourly">@T("Hourly", "Каждый час")</MudSelectItem>
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Daily">@T("Daily (03:00)", "Раз в сутки (03:00)")</MudSelectItem>
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.Weekly">@T("Weekly (Mon 04:00)", "Раз в неделю (Пн 04:00)")</MudSelectItem>
+                        <MudSelectItem T="TimerSchedulePreset" Value="TimerSchedulePreset.CustomOnCalendar">@T("Custom OnCalendar expression", "Своё выражение OnCalendar")</MudSelectItem>
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" sm="6">
@@ -173,25 +173,25 @@
                                   Class="utools-mono" />
                 </MudItem>
                 <MudItem xs="12">
-                    <MudCheckBox T="bool" @bind-Value="_timerPersistent" Label="Persistent (догнать пропущенный запуск после включения)" Dense="true" Color="Color.Primary" />
+                    <MudCheckBox T="bool" @bind-Value="_timerPersistent" Label="@T("Persistent (catch up missed runs after boot)", "Persistent (догнать пропущенный запуск после включения)")" Dense="true" Color="Color.Primary" />
                 </MudItem>
             }
 
             <MudItem xs="12">
                 <MudCheckBox T="bool" @bind-Value="_enableAndStartNow"
-                             Label="@(IsEditMode ? "Перезапустить службу/таймер после сохранения" : "Включить автозапуск и запустить сразу")"
+                             Label="@(IsEditMode ? T("Restart service/timer after saving", "Перезапустить службу/таймер после сохранения") : T("Enable autostart and start now", "Включить автозапуск и запустить сразу"))"
                              Dense="true" Color="Color.Success" />
             </MudItem>
         </MudGrid>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_saving">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_saving">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SaveAsync" Variant="Variant.Filled" Color="Color.Primary" Disabled="_saving">
             @if (_saving)
             {
                 <MudProgressCircular Indeterminate="true" Size="Size.Small" Class="mr-2" />
             }
-            @(IsEditMode ? "Сохранить изменения" : "Создать службу")
+            @(IsEditMode ? T("Save changes", "Сохранить изменения") : T("Create service", "Создать службу"))
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -330,11 +330,11 @@
             if (!res.Succeeded)
             {
                 _errorCode = res.ErrorCode;
-                _error = res.ErrorMessage ?? "Ошибка сохранения службы.";
+                _error = res.ErrorMessage ?? T("Failed to save service.", "Ошибка сохранения службы.");
                 return;
             }
 
-            Snackbar.Add(IsEditMode ? $"Служба {spec.UnitName} обновлена." : $"Служба {spec.UnitName} создана.", Severity.Success);
+            Snackbar.Add(IsEditMode ? T($"Service {spec.UnitName} updated.", $"Служба {spec.UnitName} обновлена.") : T($"Service {spec.UnitName} created.", $"Служба {spec.UnitName} создана."), Severity.Success);
             MudDialog.Close(DialogResult.Ok(spec.UnitName));
         }
         finally

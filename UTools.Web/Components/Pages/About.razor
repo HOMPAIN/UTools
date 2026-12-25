@@ -4,13 +4,13 @@
 @inject ISystemInfoService SystemInfoService
 @inject WebSessionState SessionState
 
-<PageTitle>О системе — UTools</PageTitle>
+<PageTitle>@T("About — UTools", "О системе — UTools")</PageTitle>
 
 @* ===================== HEADER ===================== *@
 <MudPaper Outlined="true" Class="pa-3 mb-3">
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
         <MudIcon Icon="@Icons.Material.Filled.Info" Color="Color.Primary" />
-        <MudText Typo="Typo.subtitle1"><b>О системе</b></MudText>
+        <MudText Typo="Typo.subtitle1"><b>@T("About", "О системе")</b></MudText>
 
         @if (_snapshot is not null)
         {
@@ -25,7 +25,7 @@
             @if (_snapshot.System.RebootRequired)
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.RestartAlt">
-                    Требуется перезагрузка
+                    @T("Reboot required", "Требуется перезагрузка")
                 </MudChip>
             }
 
@@ -40,14 +40,14 @@
                    @bind-Value="_autoRefresh"
                    Color="Color.Primary"
                    Size="Size.Small"
-                   Label="Автообновление (3 с)" />
+                   Label="@T("Auto-refresh (3s)", "Автообновление (3 с)")" />
 
         <MudButton Variant="Variant.Outlined"
                    Size="Size.Small"
                    StartIcon="@Icons.Material.Filled.Refresh"
                    OnClick="@(() => RefreshSnapshotAsync(forceStaticRefresh: true, showInitialSpinner: false))"
                    Disabled="@(_loading && _snapshot is null)">
-            Обновить
+            @T("Refresh", "Обновить")
         </MudButton>
     </MudStack>
 </MudPaper>
@@ -72,13 +72,13 @@ else if (_snapshot is not null)
                 <MudStack Spacing="2">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                         <MudIcon Icon="@Icons.Material.Filled.Dns" Color="Color.Primary" Size="Size.Small" />
-                        <MudText Typo="Typo.subtitle1"><b>Система и устройство</b></MudText>
+                        <MudText Typo="Typo.subtitle1"><b>@T("System & Device", "Система и устройство")</b></MudText>
                     </MudStack>
 
                     <MudSimpleTable Dense="true" Elevation="0">
                         <tbody>
                             <tr>
-                                <td class="utools-label">Имя хоста</td>
+                                <td class="utools-label">@T("Hostname", "Имя хоста")</td>
                                 <td>
                                     <span class="utools-mono">@_snapshot.System.Hostname</span>
                                     @if (!string.IsNullOrWhiteSpace(_snapshot.System.Fqdn))
@@ -90,53 +90,53 @@ else if (_snapshot is not null)
                             @if (!string.IsNullOrWhiteSpace(_snapshot.System.DeviceModel))
                             {
                                 <tr>
-                                    <td class="utools-label">Устройство</td>
+                                    <td class="utools-label">@T("Device", "Устройство")</td>
                                     <td><b>@_snapshot.System.DeviceModel</b></td>
                                 </tr>
                             }
                             @if (!string.IsNullOrWhiteSpace(_snapshot.System.BoardAndFirmware))
                             {
                                 <tr>
-                                    <td class="utools-label">Плата / прошивка</td>
+                                    <td class="utools-label">@T("Board / firmware", "Плата / прошивка")</td>
                                     <td class="utools-break">@_snapshot.System.BoardAndFirmware</td>
                                 </tr>
                             }
                             <tr>
-                                <td class="utools-label">Среда</td>
+                                <td class="utools-label">@T("Environment", "Среда")</td>
                                 <td>
                                     @if (!string.IsNullOrWhiteSpace(_snapshot.System.VirtualizationEnvironment))
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
-                                            @_snapshot.System.VirtualizationEnvironment
+                                            @UiText.VirtualizationLabel(_snapshot.System.VirtualizationEnvironment)
                                         </MudChip>
                                     }
                                     else
                                     {
-                                        <span>Физическое оборудование</span>
+                                        <span>@T("Physical hardware", "Физическое оборудование")</span>
                                     }
                                 </td>
                             </tr>
                             <tr>
-                                <td class="utools-label">ОС</td>
+                                <td class="utools-label">@T("OS", "ОС")</td>
                                 <td>@_snapshot.System.OsPrettyName</td>
                             </tr>
                             <tr>
-                                <td class="utools-label">Ядро Linux</td>
+                                <td class="utools-label">@T("Linux kernel", "Ядро Linux")</td>
                                 <td class="utools-mono">@_snapshot.System.KernelRelease</td>
                             </tr>
                             <tr>
-                                <td class="utools-label">Архитектура / загрузка</td>
-                                <td>@($"{_snapshot.System.Architecture} ({_snapshot.System.AddressBits}-бит) • {_snapshot.System.BootMode}")</td>
+                                <td class="utools-label">@T("Architecture / boot", "Архитектура / загрузка")</td>
+                                <td>@($"{_snapshot.System.Architecture} ({_snapshot.System.AddressBits}-{T("bit", "бит")}) • {_snapshot.System.BootMode}")</td>
                             </tr>
                             <tr>
-                                <td class="utools-label">Время работы</td>
+                                <td class="utools-label">@T("Uptime", "Время работы")</td>
                                 <td>
                                     <span>@UiText.FormatUptime(_snapshot.System.UptimeSeconds)</span>
-                                    <span class="mud-text-secondary ml-2">с @UiText.DateTime(_snapshot.System.BootTimeUtc)</span>
+                                    <span class="mud-text-secondary ml-2">@T("since ", "с ")@UiText.DateTime(_snapshot.System.BootTimeUtc)</span>
                                 </td>
                             </tr>
                             <tr>
-                                <td class="utools-label">Версия UTools</td>
+                                <td class="utools-label">@T("UTools version", "Версия UTools")</td>
                                 <td class="utools-mono">v@_snapshot.System.UToolsVersion</td>
                             </tr>
                         </tbody>
@@ -151,24 +151,24 @@ else if (_snapshot is not null)
                 <MudStack Spacing="2">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                         <MudIcon Icon="@Icons.Material.Filled.Memory" Color="Color.Primary" Size="Size.Small" />
-                        <MudText Typo="Typo.subtitle1"><b>Процессор и температура</b></MudText>
+                        <MudText Typo="Typo.subtitle1"><b>@T("CPU & Temperature", "Процессор и температура")</b></MudText>
                     </MudStack>
 
                     <MudSimpleTable Dense="true" Elevation="0">
                         <tbody>
                             <tr>
-                                <td class="utools-label">Модель</td>
-                                <td><b>@_snapshot.Cpu.ModelName</b></td>
+                                <td class="utools-label">@T("Model", "Модель")</td>
+                                <td><b>@UiText.CpuModelName(_snapshot.Cpu.ModelName)</b></td>
                             </tr>
                             @if (!string.IsNullOrWhiteSpace(_snapshot.Cpu.Vendor))
                             {
                                 <tr>
-                                    <td class="utools-label">Производитель</td>
+                                    <td class="utools-label">@T("Vendor", "Производитель")</td>
                                     <td>@_snapshot.Cpu.Vendor</td>
                                 </tr>
                             }
                             <tr>
-                                <td class="utools-label">Ядра / потоки</td>
+                                <td class="utools-label">@T("Cores / threads", "Ядра / потоки")</td>
                                 <td>
                                     @FormatCoresSummary(_snapshot.Cpu)
                                 </td>
@@ -176,14 +176,14 @@ else if (_snapshot is not null)
                             @if (!string.IsNullOrWhiteSpace(_snapshot.Cpu.ClustersSummary))
                             {
                                 <tr>
-                                    <td class="utools-label">Кластеры</td>
-                                    <td>@_snapshot.Cpu.ClustersSummary</td>
+                                    <td class="utools-label">@T("Clusters", "Кластеры")</td>
+                                    <td>@UiText.CpuClustersSummary(_snapshot.Cpu.ClustersSummary)</td>
                                 </tr>
                             }
                             @if (_snapshot.Cpu.CurrentFrequencyMhz.HasValue || _snapshot.Cpu.MaxFrequencyMhz.HasValue)
                             {
                                 <tr>
-                                    <td class="utools-label">Частота</td>
+                                    <td class="utools-label">@T("Frequency", "Частота")</td>
                                     <td>
                                         @($"{UiText.FormatFrequencyMhz(_snapshot.Cpu.CurrentFrequencyMhz)} / {UiText.FormatFrequencyMhz(_snapshot.Cpu.MaxFrequencyMhz)}")
                                     </td>
@@ -192,7 +192,7 @@ else if (_snapshot is not null)
                             @if (!string.IsNullOrWhiteSpace(_snapshot.Cpu.CacheSummary))
                             {
                                 <tr>
-                                    <td class="utools-label">Кэш</td>
+                                    <td class="utools-label">@T("Cache", "Кэш")</td>
                                     <td>@_snapshot.Cpu.CacheSummary</td>
                                 </tr>
                             }
@@ -200,7 +200,7 @@ else if (_snapshot is not null)
                                 <td class="utools-label">Load Average</td>
                                 <td class="utools-mono">
                                     @($"{_snapshot.Cpu.LoadAverage1m.ToString("0.00", CultureInfo.InvariantCulture)}  {_snapshot.Cpu.LoadAverage5m.ToString("0.00", CultureInfo.InvariantCulture)}  {_snapshot.Cpu.LoadAverage15m.ToString("0.00", CultureInfo.InvariantCulture)}")
-                                    <span class="mud-text-secondary ml-1" style="font-family: inherit;">(1 / 5 / 15 мин)</span>
+                                    <span class="mud-text-secondary ml-1" style="font-family: inherit;">@T("(1 / 5 / 15 min)", "(1 / 5 / 15 мин)")</span>
                                 </td>
                             </tr>
                         </tbody>
@@ -208,7 +208,7 @@ else if (_snapshot is not null)
 
                     <div>
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
-                            <MudText Typo="Typo.body2"><b>Загрузка CPU</b></MudText>
+                            <MudText Typo="Typo.body2"><b>@T("CPU usage", "Загрузка CPU")</b></MudText>
                             <MudText Typo="Typo.body2" Class="utools-mono">
                                 @($"{_snapshot.Cpu.UsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%")
                             </MudText>
@@ -222,10 +222,10 @@ else if (_snapshot is not null)
                     <MudDivider Class="my-1" />
 
                     <MudStack Spacing="1">
-                        <MudText Typo="Typo.body2"><b>Температура датчиков</b></MudText>
+                        <MudText Typo="Typo.body2"><b>@T("Thermal sensors", "Температура датчиков")</b></MudText>
                         @if (_snapshot.ThermalSensors.Count == 0)
                         {
-                            <MudText Typo="Typo.body2" Color="Color.Secondary">Датчики температуры недоступны</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">@T("Thermal sensors unavailable", "Датчики температуры недоступны")</MudText>
                         }
                         else
                         {
@@ -237,7 +237,7 @@ else if (_snapshot is not null)
                                              Variant="@(sensor.IsPrimaryCpu ? Variant.Filled : Variant.Outlined)"
                                              Color="@UiText.CpuTemperatureColor(sensor.TemperatureCelsius)"
                                              Icon="@Icons.Material.Filled.DeviceThermostat">
-                                        @($"{sensor.Label}: {sensor.TemperatureCelsius.ToString("0.0", CultureInfo.InvariantCulture)} °C")
+                                        @($"{UiText.ThermalSensorLabel(sensor.Label)}: {sensor.TemperatureCelsius.ToString("0.0", CultureInfo.InvariantCulture)} °C")
                                     </MudChip>
                                 }
                             </MudStack>
@@ -253,12 +253,12 @@ else if (_snapshot is not null)
                 <MudStack Spacing="3">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                         <MudIcon Icon="@Icons.Material.Filled.Speed" Color="Color.Primary" Size="Size.Small" />
-                        <MudText Typo="Typo.subtitle1"><b>Память</b></MudText>
+                        <MudText Typo="Typo.subtitle1"><b>@T("Memory", "Память")</b></MudText>
                     </MudStack>
 
                     <div>
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
-                            <MudText Typo="Typo.body2"><b>Оперативная память (ОЗУ)</b></MudText>
+                            <MudText Typo="Typo.body2"><b>@T("Memory (RAM)", "Оперативная память (ОЗУ)")</b></MudText>
                             <MudText Typo="Typo.body2" Class="utools-mono">
                                 @($"{UiText.FormatBytes(_snapshot.Memory.RamUsedBytes)} / {UiText.FormatBytes(_snapshot.Memory.RamTotalBytes)} ({_snapshot.Memory.RamUsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%)")
                             </MudText>
@@ -268,7 +268,7 @@ else if (_snapshot is not null)
                                            Size="Size.Medium"
                                            Rounded="true" />
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1 d-block">
-                            @($"Доступно: {UiText.FormatBytes(_snapshot.Memory.RamAvailableBytes)} • Буферы и кэш: {UiText.FormatBytes(_snapshot.Memory.RamBuffersCachedBytes)}")
+                            @($"{T("Available:", "Доступно:")} {UiText.FormatBytes(_snapshot.Memory.RamAvailableBytes)} • {T("Buffers & cache:", "Буферы и кэш:")} {UiText.FormatBytes(_snapshot.Memory.RamBuffersCachedBytes)}")
                         </MudText>
                     </div>
 
@@ -277,7 +277,7 @@ else if (_snapshot is not null)
                     <div>
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                                <MudText Typo="Typo.body2"><b>Подкачка (Swap)</b></MudText>
+                                <MudText Typo="Typo.body2"><b>@T("Swap", "Подкачка (Swap)")</b></MudText>
                                 @if (_snapshot.Memory.HasZram)
                                 {
                                     <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">ZRAM</MudChip>
@@ -303,7 +303,7 @@ else if (_snapshot is not null)
                         }
                         else
                         {
-                            <MudText Typo="Typo.body2" Color="Color.Secondary">Подкачка отключена</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">@T("Swap disabled", "Подкачка отключена")</MudText>
                         }
                     </div>
                 </MudStack>
@@ -316,21 +316,21 @@ else if (_snapshot is not null)
                 <MudStack Spacing="2">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                         <MudIcon Icon="@Icons.Material.Filled.Storage" Color="Color.Primary" Size="Size.Small" />
-                        <MudText Typo="Typo.subtitle1"><b>Системный раздел (/)</b></MudText>
+                        <MudText Typo="Typo.subtitle1"><b>@T("Root filesystem (/)", "Системный раздел (/)")</b></MudText>
                         @if (_snapshot.RootFilesystem.IsReadOnly)
                         {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled">Только чтение (ro)</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled">@T("Read-only (ro)", "Только чтение (ro)")</MudChip>
                         }
                     </MudStack>
 
                     <MudSimpleTable Dense="true" Elevation="0">
                         <tbody>
                             <tr>
-                                <td class="utools-label">Устройство</td>
+                                <td class="utools-label">@T("Device", "Устройство")</td>
                                 <td class="utools-mono utools-break">@_snapshot.RootFilesystem.DeviceSource</td>
                             </tr>
                             <tr>
-                                <td class="utools-label">Файловая система</td>
+                                <td class="utools-label">@T("Filesystem", "Файловая система")</td>
                                 <td>
                                     <span class="utools-mono">@_snapshot.RootFilesystem.FilesystemType</span>
                                     <span class="mud-text-secondary ml-2">(@(_snapshot.RootFilesystem.IsReadOnly ? "ro" : "rw"))</span>
@@ -341,7 +341,7 @@ else if (_snapshot is not null)
 
                     <div>
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
-                            <MudText Typo="Typo.body2"><b>Заполнение раздела</b></MudText>
+                            <MudText Typo="Typo.body2"><b>@T("Disk usage", "Заполнение раздела")</b></MudText>
                             <MudText Typo="Typo.body2" Class="utools-mono">
                                 @($"{UiText.FormatBytes(_snapshot.RootFilesystem.UsedBytes)} / {UiText.FormatBytes(_snapshot.RootFilesystem.TotalBytes)} ({_snapshot.RootFilesystem.UsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%)")
                             </MudText>
@@ -351,7 +351,7 @@ else if (_snapshot is not null)
                                            Size="Size.Medium"
                                            Rounded="true" />
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1 d-block">
-                            @($"Свободно (доступно): {UiText.FormatBytes(_snapshot.RootFilesystem.AvailableBytes)}")
+                            @($"{T("Free (available):", "Свободно (доступно):")} {UiText.FormatBytes(_snapshot.RootFilesystem.AvailableBytes)}")
                         </MudText>
                     </div>
                 </MudStack>
@@ -366,7 +366,7 @@ else if (_snapshot is not null)
                     <MudStack Spacing="2">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                             <MudIcon Icon="@Icons.Material.Filled.Monitor" Color="Color.Primary" Size="Size.Small" />
-                            <MudText Typo="Typo.subtitle1"><b>Графика</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("Graphics", "Графика")</b></MudText>
                         </MudStack>
 
                         @foreach (GraphicsAdapterDto gpu in _snapshot.Graphics)
@@ -374,10 +374,10 @@ else if (_snapshot is not null)
                             <MudPaper Outlined="true" Class="pa-3">
                                 <MudStack Spacing="1">
                                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap">
-                                        <MudText Typo="Typo.body2"><b>@gpu.Name</b></MudText>
+                                        <MudText Typo="Typo.body2"><b>@UiText.GpuName(gpu.Name)</b></MudText>
                                         @if (gpu.IsVirtual)
                                         {
-                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">Виртуальный</MudChip>
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">@T("Virtual", "Виртуальный")</MudChip>
                                         }
                                     </MudStack>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
@@ -397,12 +397,12 @@ else if (_snapshot is not null)
                 <MudStack Spacing="2">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
                         <MudIcon Icon="@Icons.Material.Filled.Lan" Color="Color.Primary" Size="Size.Small" />
-                        <MudText Typo="Typo.subtitle1"><b>Сетевая сводка</b></MudText>
+                        <MudText Typo="Typo.subtitle1"><b>@T("Network Summary", "Сетевая сводка")</b></MudText>
                     </MudStack>
 
                     <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="3">
                         <MudText Typo="Typo.body2">
-                            <span class="mud-text-secondary">Шлюз по умолчанию:</span>
+                            <span class="mud-text-secondary">@T("Default gateway:", "Шлюз по умолчанию:")</span>
                             <span class="utools-mono ml-1">@FormatDefaultGateway(_snapshot.Network)</span>
                         </MudText>
                         <MudText Typo="Typo.body2">
@@ -413,18 +413,18 @@ else if (_snapshot is not null)
 
                     @if (_snapshot.Network.ActiveInterfaces.Count == 0)
                     {
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Нет активных сетевых интерфейсов</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@T("No active network interfaces", "Нет активных сетевых интерфейсов")</MudText>
                     }
                     else
                     {
                         <MudSimpleTable Dense="true" Hover="true" Outlined="true" Elevation="0" Style="overflow-x: auto;">
                             <thead>
                                 <tr>
-                                    <th>Интерфейс</th>
-                                    <th>Тип</th>
-                                    <th>Состояние / скорость</th>
+                                    <th>@T("Interface", "Интерфейс")</th>
+                                    <th>@T("Type", "Тип")</th>
+                                    <th>@T("State / speed", "Состояние / скорость")</th>
                                     <th>MAC</th>
-                                    <th>IP-адреса</th>
+                                    <th>@T("IP addresses", "IP-адреса")</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -437,7 +437,7 @@ else if (_snapshot is not null)
                                                 <span class="utools-mono"><b>@iface.Name</b></span>
                                                 @if (iface.IsDefaultRoute)
                                                 {
-                                                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">основной</MudChip>
+                                                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Text">@T("default", "основной")</MudChip>
                                                 }
                                             </MudStack>
                                         </td>
@@ -488,6 +488,7 @@ else if (_snapshot is not null)
     private bool _loading = true;
     private bool _autoRefresh = true;
     private int _refreshInFlight;
+    private bool _disposed;
     private PeriodicTimer? _timer;
     private Task? _pollTask;
 
@@ -500,13 +501,28 @@ else if (_snapshot is not null)
 
     private void StartPollingLoop()
     {
-        if (_pollTask is not null || !SessionState.IsAuthenticated)
+        if (_disposed || _pollTask is not null || !SessionState.IsAuthenticated)
+        {
+            return;
+        }
+
+        CancellationToken ct;
+        try
+        {
+            ct = _lifetimeCts.Token;
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        if (ct.IsCancellationRequested)
         {
             return;
         }
 
         _timer = new PeriodicTimer(AutoRefreshInterval);
-        _pollTask = RunPollingLoopAsync(_timer, _lifetimeCts.Token);
+        _pollTask = RunPollingLoopAsync(_timer, ct);
     }
 
     private async Task RunPollingLoopAsync(PeriodicTimer timer, CancellationToken ct)
@@ -577,7 +593,7 @@ else if (_snapshot is not null)
             }
             else if (result.ErrorCode != ModuleErrorCode.Cancelled)
             {
-                _error = result.ErrorMessage ?? "Не удалось получить информацию о системе.";
+                _error = result.ErrorMessage ?? T("Failed to retrieve system information.", "Не удалось получить информацию о системе.");
                 _errorCode = result.ErrorCode;
             }
         }
@@ -593,7 +609,7 @@ else if (_snapshot is not null)
         {
             _loading = false;
             Interlocked.Exchange(ref _refreshInFlight, 0);
-            if (!ct.IsCancellationRequested)
+            if (!_disposed && !ct.IsCancellationRequested)
             {
                 await InvokeAsync(StateHasChanged);
             }
@@ -605,7 +621,19 @@ else if (_snapshot is not null)
         if (!SessionState.IsAuthenticated)
         {
             _autoRefresh = false;
-            _lifetimeCts.Cancel();
+            if (_disposed)
+            {
+                return;
+            }
+
+            try
+            {
+                _lifetimeCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Component already disposed.
+            }
         }
     }
 
@@ -613,19 +641,24 @@ else if (_snapshot is not null)
     {
         if (cpu.PhysicalCores.HasValue && cpu.PhysicalCores.Value != cpu.LogicalCores)
         {
-            string baseStr = $"{cpu.PhysicalCores.Value} яд. / {cpu.LogicalCores} пот.";
-            return cpu.Sockets is > 1 ? $"{baseStr} ({cpu.Sockets.Value} сок.)" : baseStr;
+            string baseStr = T(
+                $"{cpu.PhysicalCores.Value} cores / {cpu.LogicalCores} threads",
+                $"{cpu.PhysicalCores.Value} яд. / {cpu.LogicalCores} пот.");
+            return cpu.Sockets is > 1
+                ? $"{baseStr} ({cpu.Sockets.Value} {T("sockets", "сок.")})"
+                : baseStr;
         }
 
-        return $"{cpu.LogicalCores} яд.";
+        return T($"{cpu.LogicalCores} cores", $"{cpu.LogicalCores} яд.");
     }
 
     private static string FormatSwapCaption(MemoryOverviewDto mem)
     {
-        string freeText = $"Свободно: {UiText.FormatBytes(mem.SwapFreeBytes)}";
-        if (!string.IsNullOrWhiteSpace(mem.SwapSourcesSummary))
+        string freeText = $"{T("Free:", "Свободно:")} {UiText.FormatBytes(mem.SwapFreeBytes)}";
+        string? sources = UiText.SwapSourcesSummary(mem.SwapSourcesSummary);
+        if (!string.IsNullOrWhiteSpace(sources))
         {
-            return $"{mem.SwapSourcesSummary} • {freeText}";
+            return $"{sources} • {freeText}";
         }
 
         return freeText;
@@ -634,9 +667,9 @@ else if (_snapshot is not null)
     private static string FormatGpuDetails(GraphicsAdapterDto gpu)
     {
         var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(gpu.Vendor)) parts.Add($"Производитель: {gpu.Vendor}");
-        if (!string.IsNullOrWhiteSpace(gpu.KernelDriver)) parts.Add($"Драйвер: {gpu.KernelDriver}");
-        if (!string.IsNullOrWhiteSpace(gpu.BusOrNode)) parts.Add($"Узел: {gpu.BusOrNode}");
+        if (!string.IsNullOrWhiteSpace(gpu.Vendor)) parts.Add($"{T("Vendor:", "Производитель:")} {gpu.Vendor}");
+        if (!string.IsNullOrWhiteSpace(gpu.KernelDriver)) parts.Add($"{T("Driver:", "Драйвер:")} {gpu.KernelDriver}");
+        if (!string.IsNullOrWhiteSpace(gpu.BusOrNode)) parts.Add($"{T("Node:", "Узел:")} {gpu.BusOrNode}");
         return parts.Count > 0 ? string.Join(" • ", parts) : "—";
     }
 
@@ -664,8 +697,17 @@ else if (_snapshot is not null)
 
     public void Dispose()
     {
+        _disposed = true;
         SessionState.Changed -= OnSessionChanged;
-        _lifetimeCts.Cancel();
+        try
+        {
+            _lifetimeCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed.
+        }
+
         _timer?.Dispose();
         _lifetimeCts.Dispose();
     }

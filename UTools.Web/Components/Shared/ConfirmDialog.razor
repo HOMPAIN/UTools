@@ -3,8 +3,8 @@
         <MudText Typo="Typo.body1">@ContentText</MudText>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text">Отмена</MudButton>
-        <MudButton OnClick="Confirm" Color="Color" Variant="Variant.Filled">@ButtonText</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text">@T("Cancel", "Отмена")</MudButton>
+        <MudButton OnClick="Confirm" Color="Color" Variant="Variant.Filled">@(ButtonText ?? T("Confirm", "Подтвердить"))</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -16,7 +16,7 @@
     public string ContentText { get; set; } = string.Empty;
 
     [Parameter]
-    public string ButtonText { get; set; } = "Подтвердить";
+    public string? ButtonText { get; set; }
 
     [Parameter]
     public Color Color { get; set; } = Color.Primary;

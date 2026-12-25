@@ -7,7 +7,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Резервные копии — UTools</PageTitle>
+<PageTitle>@T("Backups — UTools", "Резервные копии — UTools")</PageTitle>
 
 @{
     bool isAuthenticated = SessionState.IsAuthenticated;
@@ -17,17 +17,17 @@
     bool mutateDisabled = !isAuthenticated || !canSudo || jobRunning;
 
     string mutateTooltip = !isAuthenticated
-        ? "Выполните вход в систему"
+        ? T("Please log in", "Выполните вход в систему")
         : !canSudo
-            ? "Требуются права sudo"
+            ? T("Requires sudo privileges", "Требуются права sudo")
             : jobRunning
-                ? "Дождитесь завершения текущей операции резервного копирования"
+                ? T("Wait for the current backup operation to finish", "Дождитесь завершения текущей операции резервного копирования")
                 : string.Empty;
 
     string sudoTooltip = !isAuthenticated
-        ? "Выполните вход в систему"
+        ? T("Please log in", "Выполните вход в систему")
         : !canSudo
-            ? "Требуются права sudo"
+            ? T("Requires sudo privileges", "Требуются права sudo")
             : string.Empty;
 
     BackupCapabilitiesDto? caps = _snapshot?.Capabilities;
@@ -64,7 +64,7 @@
 <MudPaper Outlined="true" Class="pa-3 mb-3">
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
         <MudIcon Icon="@Icons.Material.Filled.Backup" Color="Color.Primary" />
-        <MudText Typo="Typo.subtitle1"><b>Резервные копии</b></MudText>
+        <MudText Typo="Typo.subtitle1"><b>@T("Backups", "Резервные копии")</b></MudText>
 
         @if (caps is not null)
         {
@@ -83,10 +83,10 @@
         }
 
         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
-            Копий: @(_snapshot?.Items.Count ?? 0)
+            @T($"Backups: {_snapshot?.Items.Count ?? 0}", $"Копий: {_snapshot?.Items.Count ?? 0}")
         </MudChip>
         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(schedules.Any(s => s.Enabled) ? Color.Info : Color.Default)">
-            Активных расписаний: @schedules.Count(s => s.Enabled)
+            @T($"Active schedules: {schedules.Count(s => s.Enabled)}", $"Активных расписаний: {schedules.Count(s => s.Enabled)}")
         </MudChip>
 
         <MudSpacer />
@@ -94,7 +94,7 @@
         @if (!canSudo)
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
-                Режим только чтения (нет sudo)
+                @T("Read-only mode (no sudo)", "Режим только чтения (нет sudo)")
             </MudChip>
         }
 
@@ -103,7 +103,7 @@
                    StartIcon="@Icons.Material.Filled.Refresh"
                    OnClick="LoadWorkspaceAsync"
                    Disabled="_loading">
-            Обновить
+            @T("Refresh", "Обновить")
         </MudButton>
     </MudStack>
 </MudPaper>
@@ -112,7 +112,7 @@
 
 @if (_loadError is not null)
 {
-    <ErrorAlert Title="Не удалось загрузить данные резервного копирования" Code="_loadErrorCode" Message="@_loadError" />
+    <ErrorAlert Title="@T("Failed to load backup data", "Не удалось загрузить данные резервного копирования")" Code="_loadErrorCode" Message="@_loadError" />
 }
 
 @if (_loading && _snapshot is null)
@@ -127,7 +127,7 @@ else
              @bind-ActivePanelIndex="_activeTabIndex">
 
         @* ===================== TAB 0: SYSTEM DISK ===================== *@
-        <MudTabPanel Text="Системный диск" Icon="@Icons.Material.Filled.Dns">
+        <MudTabPanel Text="@T("System Disk", "Системный диск")" Icon="@Icons.Material.Filled.Dns">
             <MudStack Spacing="3">
                 @if (sysDisk is not null)
                 {
@@ -139,7 +139,7 @@ else
                         <MudStack Spacing="2">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
                                 <MudIcon Icon="@Icons.Material.Filled.Storage" Color="Color.Primary" />
-                                <MudText Typo="Typo.subtitle1"><b>Текущий системный диск</b></MudText>
+                                <MudText Typo="Typo.subtitle1"><b>@T("Current System Disk", "Текущий системный диск")</b></MudText>
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="utools-mono">
                                     @sysDisk.PhysicalDiskPath
                                 </MudChip>
@@ -152,9 +152,9 @@ else
                             </MudStack>
 
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                Корневой раздел <span class="utools-mono"><b>@sysDisk.RootMountSource</b></span> → <span class="utools-mono">/</span> •
-                                Занято: <b>@UiText.FormatBytes(sysDisk.RootUsedBytes)</b> из <b>@UiText.FormatBytes(sysDisk.RootTotalBytes)</b> •
-                                Свободно: <b>@UiText.FormatBytes(sysDisk.RootAvailableBytes)</b>
+                                @T("Root partition ", "Корневой раздел ")<span class="utools-mono"><b>@sysDisk.RootMountSource</b></span> → <span class="utools-mono">/</span> •
+                                @T("Used:", "Занято:") <b>@UiText.FormatBytes(sysDisk.RootUsedBytes)</b> @T("of", "из") <b>@UiText.FormatBytes(sysDisk.RootTotalBytes)</b> •
+                                @T("Free:", "Свободно:") <b>@UiText.FormatBytes(sysDisk.RootAvailableBytes)</b>
                             </MudText>
 
                             <MudProgressLinear Value="@usedPercent"
@@ -167,7 +167,7 @@ else
                 else
                 {
                     <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                        Не удалось определить физическое устройство корневой файловой системы.
+                        @T("Failed to detect the physical device of the root filesystem.", "Не удалось определить физическое устройство корневой файловой системы.")
                     </MudAlert>
                 }
 
@@ -179,7 +179,7 @@ else
                                        StartIcon="@Icons.Material.Filled.SettingsBackupRestore"
                                        Disabled="mutateDisabled"
                                        OnClick="@(() => OpenCreateSystemBackupDialogAsync(BackupKind.SystemSnapshot))">
-                                Создать снимок системы (rsync)
+                                @T("Create System Snapshot (rsync)", "Создать снимок системы (rsync)")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -191,7 +191,7 @@ else
                                        StartIcon="@Icons.Material.Filled.Album"
                                        Disabled="mutateDisabled"
                                        OnClick="@(() => OpenCreateSystemBackupDialogAsync(BackupKind.SystemDiskImage))">
-                                Создать образ диска (.img)
+                                @T("Create Disk Image (.img)", "Создать образ диска (.img)")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -201,7 +201,7 @@ else
                 {
                     <MudPaper Outlined="true" Class="pa-3">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle2"><b>Расписания без созданных копий</b></MudText>
+                            <MudText Typo="Typo.subtitle2"><b>@T("Schedules without created backups", "Расписания без созданных копий")</b></MudText>
                             @foreach (BackupScheduleDto sched in orphanSystemSchedules)
                             {
                                 <MudPaper Outlined="true"
@@ -245,25 +245,25 @@ else
                           RowClass="utools-clickable-row"
                           OnRowClick="OnBackupRowClickAsync">
                     <HeaderContent>
-                        <MudTh>Название</MudTh>
-                        <MudTh>Тип</MudTh>
-                        <MudTh>Расписание</MudTh>
-                        <MudTh>Дата</MudTh>
-                        <MudTh>Размер</MudTh>
-                        <MudTh>Источник</MudTh>
-                        <MudTh>Хранилище</MudTh>
+                        <MudTh>@T("Title", "Название")</MudTh>
+                        <MudTh>@T("Type", "Тип")</MudTh>
+                        <MudTh>@T("Schedule", "Расписание")</MudTh>
+                        <MudTh>@T("Date", "Дата")</MudTh>
+                        <MudTh>@T("Size", "Размер")</MudTh>
+                        <MudTh>@T("Source", "Источник")</MudTh>
+                        <MudTh>@T("Storage", "Хранилище")</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         @{
                             BackupScheduleDto? sched = ResolveScheduleForItem(context);
                         }
-                        <MudTd DataLabel="Название">
+                        <MudTd DataLabel="@T("Title", "Название")">
                             <MudText Typo="Typo.body2"><b>@context.Title</b></MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
                                 @UiText.BackupArtifactLeafName(context.ArtifactPath)
                             </MudText>
                         </MudTd>
-                        <MudTd DataLabel="Тип">
+                        <MudTd DataLabel="@T("Type", "Тип")">
                             <MudChip T="string"
                                      Size="Size.Small"
                                      Color="@UiText.BackupKindColor(context.Kind)"
@@ -271,14 +271,14 @@ else
                                 @UiText.BackupKindName(context.Kind)
                             </MudChip>
                         </MudTd>
-                        <MudTd DataLabel="Расписание">
+                        <MudTd DataLabel="@T("Schedule", "Расписание")">
                             @if (sched is null)
                             {
-                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Разовый</MudChip>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@T("One-time", "Разовый")</MudChip>
                             }
                             else
                             {
-                                <MudTooltip Text="@($"Следующий запуск: {UiText.DateTime(sched.NextRunAtUtc)} • Последний: {UiText.BackupRunOutcomeName(sched.LastOutcome)}")">
+                                <MudTooltip Text="@T($"Next run: {UiText.DateTime(sched.NextRunAtUtc)} • Last: {UiText.BackupRunOutcomeName(sched.LastOutcome)}", $"Следующий запуск: {UiText.DateTime(sched.NextRunAtUtc)} • Последний: {UiText.BackupRunOutcomeName(sched.LastOutcome)}")">
                                     <MudChip T="string"
                                              Size="Size.Small"
                                              Variant="Variant.Filled"
@@ -288,35 +288,34 @@ else
                                 </MudTooltip>
                             }
                         </MudTd>
-                        <MudTd DataLabel="Дата">@UiText.DateTime(context.CreatedAtUtc)</MudTd>
-                        <MudTd DataLabel="Размер">@UiText.FormatBytes(context.SizeBytes)</MudTd>
-                        <MudTd DataLabel="Источник">
+                        <MudTd DataLabel="@T("Date", "Дата")">@UiText.DateTime(context.CreatedAtUtc)</MudTd>
+                        <MudTd DataLabel="@T("Size", "Размер")">@UiText.FormatBytes(context.SizeBytes)</MudTd>
+                        <MudTd DataLabel="@T("Source", "Источник")">
                             <span class="utools-mono">@(context.SourceDiskDevice ?? context.SourcePath)</span>
                         </MudTd>
-                        <MudTd DataLabel="Хранилище">
+                        <MudTd DataLabel="@T("Storage", "Хранилище")">
                             <span class="utools-mono utools-break">@context.ArtifactPath</span>
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Системные снимки и образы дисков ещё не создавались.
+                            @T("No system snapshots or disk images have been created yet.", "Системные снимки и образы дисков ещё не создавались.")
                         </MudText>
                     </NoRecordsContent>
                 </MudTable>
 
                 <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                    Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, редактирование, перезапись, расписание и удаление).
+                    @T("Click a backup row to open actions (restore, download, edit, overwrite, schedule, and delete).", "Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, редактирование, перезапись, расписание и удаление).")
                 </MudAlert>
 
                 <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                    Образы <span class="utools-mono">.img</span> предназначены для скачивания на ПК и записи на другую SD-карту или диск внешними утилитами.
-                    Прямая перезапись подключённых блочных устройств в UTools отключена для безопасности.
+                    @T("Images ", "Образы ")<span class="utools-mono">.img</span>@T(" are intended to be downloaded to a PC and flashed onto another SD card or disk using external tools. Direct overwriting of mounted block devices is disabled in UTools for safety.", " предназначены для скачивания на ПК и записи на другую SD-карту или диск внешними утилитами. Прямая перезапись подключённых блочных устройств в UTools отключена для безопасности.")
                 </MudAlert>
             </MudStack>
         </MudTabPanel>
 
         @* ===================== TAB 1: FOLDERS ===================== *@
-        <MudTabPanel Text="Отдельные папки" Icon="@Icons.Material.Filled.FolderCopy">
+        <MudTabPanel Text="@T("Folders", "Отдельные папки")" Icon="@Icons.Material.Filled.FolderCopy">
             <MudStack Spacing="3">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
                     <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
@@ -326,7 +325,7 @@ else
                                        StartIcon="@Icons.Material.Filled.CreateNewFolder"
                                        Disabled="mutateDisabled"
                                        OnClick="OpenCreateFolderBackupDialogAsync">
-                                Создать копию папки
+                                @T("Create Folder Backup", "Создать копию папки")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -338,7 +337,7 @@ else
                                        StartIcon="@Icons.Material.Filled.FolderOpen"
                                        Disabled="sudoDisabled"
                                        OnClick="OpenScanStorageDialogAsync">
-                                Сканировать папку хранилища
+                                @T("Scan Storage Folder", "Сканировать папку хранилища")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -348,7 +347,7 @@ else
                 {
                     <MudPaper Outlined="true" Class="pa-3">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle2"><b>Расписания без созданных копий</b></MudText>
+                            <MudText Typo="Typo.subtitle2"><b>@T("Schedules without created backups", "Расписания без созданных копий")</b></MudText>
                             @foreach (BackupScheduleDto sched in orphanFolderSchedules)
                             {
                                 <MudPaper Outlined="true"
@@ -392,25 +391,25 @@ else
                           RowClass="utools-clickable-row"
                           OnRowClick="OnBackupRowClickAsync">
                     <HeaderContent>
-                        <MudTh>Название</MudTh>
-                        <MudTh>Формат</MudTh>
-                        <MudTh>Расписание</MudTh>
-                        <MudTh>Исходная папка</MudTh>
-                        <MudTh>Дата</MudTh>
-                        <MudTh>Размер</MudTh>
-                        <MudTh>Происхождение</MudTh>
+                        <MudTh>@T("Title", "Название")</MudTh>
+                        <MudTh>@T("Format", "Формат")</MudTh>
+                        <MudTh>@T("Schedule", "Расписание")</MudTh>
+                        <MudTh>@T("Source Folder", "Исходная папка")</MudTh>
+                        <MudTh>@T("Date", "Дата")</MudTh>
+                        <MudTh>@T("Size", "Размер")</MudTh>
+                        <MudTh>@T("Origin", "Происхождение")</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         @{
                             BackupScheduleDto? sched = ResolveScheduleForItem(context);
                         }
-                        <MudTd DataLabel="Название">
+                        <MudTd DataLabel="@T("Title", "Название")">
                             <MudText Typo="Typo.body2"><b>@context.Title</b></MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
                                 @UiText.BackupArtifactLeafName(context.ArtifactPath)
                             </MudText>
                         </MudTd>
-                        <MudTd DataLabel="Формат">
+                        <MudTd DataLabel="@T("Format", "Формат")">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
                                 <MudChip T="string"
                                          Size="Size.Small"
@@ -426,7 +425,7 @@ else
                                 }
                                 else if (!string.IsNullOrWhiteSpace(context.UsedHardlinkBase))
                                 {
-                                    <MudTooltip Text="@($"Использованы жёсткие ссылки от {context.UsedHardlinkBase}")">
+                                    <MudTooltip Text="@T($"Hardlinks used from {context.UsedHardlinkBase}", $"Использованы жёсткие ссылки от {context.UsedHardlinkBase}")">
                                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success">
                                             --link-dest
                                         </MudChip>
@@ -434,14 +433,14 @@ else
                                 }
                             </MudStack>
                         </MudTd>
-                        <MudTd DataLabel="Расписание">
+                        <MudTd DataLabel="@T("Schedule", "Расписание")">
                             @if (sched is null)
                             {
-                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Разовый</MudChip>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@T("One-time", "Разовый")</MudChip>
                             }
                             else
                             {
-                                <MudTooltip Text="@($"Следующий запуск: {UiText.DateTime(sched.NextRunAtUtc)} • Последний: {UiText.BackupRunOutcomeName(sched.LastOutcome)}")">
+                                <MudTooltip Text="@T($"Next run: {UiText.DateTime(sched.NextRunAtUtc)} • Last: {UiText.BackupRunOutcomeName(sched.LastOutcome)}", $"Следующий запуск: {UiText.DateTime(sched.NextRunAtUtc)} • Последний: {UiText.BackupRunOutcomeName(sched.LastOutcome)}")">
                                     <MudChip T="string"
                                              Size="Size.Small"
                                              Variant="Variant.Filled"
@@ -451,12 +450,12 @@ else
                                 </MudTooltip>
                             }
                         </MudTd>
-                        <MudTd DataLabel="Исходная папка">
+                        <MudTd DataLabel="@T("Source Folder", "Исходная папка")">
                             <span class="utools-mono utools-break">@context.SourcePath</span>
                         </MudTd>
-                        <MudTd DataLabel="Дата">@UiText.DateTime(context.CreatedAtUtc)</MudTd>
-                        <MudTd DataLabel="Размер">@UiText.FormatBytes(context.SizeBytes)</MudTd>
-                        <MudTd DataLabel="Происхождение">
+                        <MudTd DataLabel="@T("Date", "Дата")">@UiText.DateTime(context.CreatedAtUtc)</MudTd>
+                        <MudTd DataLabel="@T("Size", "Размер")">@UiText.FormatBytes(context.SizeBytes)</MudTd>
+                        <MudTd DataLabel="@T("Origin", "Происхождение")">
                             <MudChip T="string"
                                      Size="Size.Small"
                                      Variant="Variant.Outlined"
@@ -467,13 +466,13 @@ else
                     </RowTemplate>
                     <NoRecordsContent>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Резервные копии папок отсутствуют. Вы можете создать новую копию или просканировать существующее хранилище.
+                            @T("No folder backups found. You can create a new backup or scan an existing storage directory.", "Резервные копии папок отсутствуют. Вы можете создать новую копию или просканировать существующее хранилище.")
                         </MudText>
                     </NoRecordsContent>
                 </MudTable>
 
                 <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                    Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, редактирование, перезапись, расписание и удаление).
+                    @T("Click a backup row to open actions (restore, download, edit, overwrite, schedule, and delete).", "Нажмите на строку копии, чтобы открыть действия (восстановление, скачивание, редактирование, перезапись, расписание и удаление).")
                 </MudAlert>
             </MudStack>
         </MudTabPanel>
@@ -520,13 +519,13 @@ else
         {
             Snackbar.Add(
                 snapshot.SkippedNoChanges
-                    ? $"Операция «{snapshot.Title}»: изменений нет — целевой диск не затрагивался."
-                    : $"Операция «{snapshot.Title}» успешно завершена.",
+                    ? T($"Operation \"{snapshot.Title}\": no changes — target disk was not touched.", $"Операция «{snapshot.Title}»: изменений нет — целевой диск не затрагивался.")
+                    : T($"Operation \"{snapshot.Title}\" completed successfully.", $"Операция «{snapshot.Title}» успешно завершена."),
                 snapshot.SkippedNoChanges ? Severity.Info : Severity.Success);
         }
         else if (snapshot.State == BackupJobState.Failed)
         {
-            Snackbar.Add(snapshot.ErrorMessage ?? $"Операция «{snapshot.Title}» завершилась с ошибкой.", Severity.Error);
+            Snackbar.Add(snapshot.ErrorMessage ?? T($"Operation \"{snapshot.Title}\" failed.", $"Операция «{snapshot.Title}» завершилась с ошибкой."), Severity.Error);
         }
 
         await LoadWorkspaceAsync();
@@ -550,7 +549,7 @@ else
 
             if (!res.Succeeded)
             {
-                _loadError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _loadError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _loadErrorCode = res.ErrorCode;
                 return;
             }
@@ -628,7 +627,7 @@ else
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
         IDialogReference dialog = await DialogService.ShowAsync<BackupItemDetailsDialog>(
-            $"Резервная копия «{item.Title}»",
+            T($"Backup \"{item.Title}\"", $"Резервная копия «{item.Title}»"),
             parameters,
             options);
         DialogResult? result = await dialog.Result;
@@ -648,14 +647,14 @@ else
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
         string title = initialMode == BackupKind.SystemDiskImage
-            ? "Создать образ системного диска (.img)"
-            : "Создать снимок системы (rsync)";
+            ? T("Create System Disk Image (.img)", "Создать образ системного диска (.img)")
+            : T("Create System Snapshot (rsync)", "Создать снимок системы (rsync)");
 
         IDialogReference dialog = await DialogService.ShowAsync<CreateSystemBackupDialog>(title, parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add("Задача резервного копирования системы запущена.", Severity.Info);
+            Snackbar.Add(T("System backup task started.", "Задача резервного копирования системы запущена."), Severity.Info);
             await LoadWorkspaceAsync();
         }
     }
@@ -668,13 +667,13 @@ else
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
         IDialogReference dialog = await DialogService.ShowAsync<CreateFolderBackupDialog>(
-            "Создать резервную копию папки",
+            T("Create Folder Backup", "Создать резервную копию папки"),
             parameters,
             options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add("Задача резервного копирования папки запущена.", Severity.Info);
+            Snackbar.Add(T("Folder backup task started.", "Задача резервного копирования папки запущена."), Severity.Info);
             await LoadWorkspaceAsync();
         }
     }
@@ -683,7 +682,7 @@ else
     {
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
         IDialogReference dialog = await DialogService.ShowAsync<ScanBackupStorageDialog>(
-            "Сканировать папку хранилища",
+            T("Scan Storage Folder", "Сканировать папку хранилища"),
             options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
@@ -691,8 +690,8 @@ else
             int count = result.Data is IReadOnlyList<BackupItemDto> items ? items.Count : 0;
             Snackbar.Add(
                 count > 0
-                    ? $"Сканирование завершено: найдено копий — {count}."
-                    : "Сканирование завершено: новых копий не обнаружено.",
+                    ? T($"Scan complete: found {count} backup(s).", $"Сканирование завершено: найдено копий — {count}.")
+                    : T("Scan complete: no new backups found.", "Сканирование завершено: новых копий не обнаружено."),
                 Severity.Success);
             await LoadWorkspaceAsync();
         }
@@ -714,13 +713,13 @@ else
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
         IDialogReference dialog = await DialogService.ShowAsync<EditBackupScheduleDialog>(
-            $"Изменить расписание «{existing.Title}»",
+            T($"Edit Schedule \"{existing.Title}\"", $"Изменить расписание «{existing.Title}»"),
             parameters,
             options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add("Расписание обновлено.", Severity.Success);
+            Snackbar.Add(T("Schedule updated.", "Расписание обновлено."), Severity.Success);
             await LoadWorkspaceAsync();
         }
     }

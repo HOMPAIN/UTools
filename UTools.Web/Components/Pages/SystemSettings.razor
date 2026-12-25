@@ -1,13 +1,15 @@
 @page "/system"
+@implements IDisposable
 @using System.Globalization
 @inject ISystemSettingsService SystemService
 @inject UToolsLifecycleMonitor LifecycleMonitor
 @inject WebSessionState SessionState
+@inject UiLanguageService LanguageService
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 
-<PageTitle>Системные настройки — UTools</PageTitle>
+<PageTitle>@T("System Settings — UTools", "Системные настройки — UTools")</PageTitle>
 
 @{
     bool isAuthenticated = SessionState.IsAuthenticated;
@@ -20,7 +22,7 @@
 <MudPaper Outlined="true" Class="pa-3 mb-3">
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
         <MudIcon Icon="@Icons.Material.Filled.Tune" Color="Color.Primary" />
-        <MudText Typo="Typo.subtitle1"><b>Системные настройки</b></MudText>
+        <MudText Typo="Typo.subtitle1"><b>@T("System Settings", "Системные настройки")</b></MudText>
 
         @if (_snapshot is not null)
         {
@@ -31,7 +33,7 @@
             @if (_snapshot.Power.RebootRequired)
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.RestartAlt">
-                    Требуется перезагрузка
+                    @T("Reboot required", "Требуется перезагрузка")
                 </MudChip>
             }
 
@@ -42,7 +44,7 @@
             @if (lifecycle.EffectiveMode == UToolsOperatingMode.OneShot && lifecycle.WaitingForBackgroundTasks)
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Info" Icon="@Icons.Material.Filled.HourglassTop">
-                    Ожидание фоновых задач
+                    @T("Waiting for background tasks", "Ожидание фоновых задач")
                 </MudChip>
             }
         }
@@ -52,7 +54,7 @@
         @if (!canSudo)
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
-                Только чтение (нет sudo)
+                @T("Read-only (no sudo)", "Только чтение (нет sudo)")
             </MudChip>
         }
 
@@ -61,7 +63,7 @@
                    StartIcon="@Icons.Material.Filled.Refresh"
                    OnClick="LoadSnapshotAsync"
                    Disabled="_loading">
-            Обновить
+            @T("Refresh", "Обновить")
         </MudButton>
     </MudStack>
 </MudPaper>
@@ -91,17 +93,17 @@ else if (_snapshot is not null)
 
     <MudTabs Outlined="true" Rounded="true" TabPanelsClass="pt-4">
         @* ===================== TAB 1: SSH ===================== *@
-        <MudTabPanel Text="SSH-сервер" Icon="@Icons.Material.Filled.Terminal">
+        <MudTabPanel Text="@T("SSH Server", "SSH-сервер")" Icon="@Icons.Material.Filled.Terminal">
             <MudGrid Spacing="3">
                 <MudItem xs="12" md="5">
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle1"><b>Состояние службы SSH</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("SSH service status", "Состояние службы SSH")</b></MudText>
 
                             @if (!_snapshot.Ssh.IsInstalled)
                             {
                                 <MudAlert Severity="Severity.Warning" Dense="true">
-                                    Пакет <b class="utools-mono">openssh-server</b> не установлен.
+                                    @T("Package ", "Пакет ")<b class="utools-mono">openssh-server</b>@T(" is not installed.", " не установлен.")
                                 </MudAlert>
                             }
                             else
@@ -109,16 +111,16 @@ else if (_snapshot is not null)
                                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                     <MudChip T="string" Size="Size.Small"
                                              Color="@(_snapshot.Ssh.IsActive ? Color.Success : Color.Default)">
-                                        @(_snapshot.Ssh.IsActive ? "Запущен" : "Остановлен")
+                                        @(_snapshot.Ssh.IsActive ? T("Running", "Запущен") : T("Stopped", "Остановлен"))
                                     </MudChip>
                                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
                                              Color="@(_snapshot.Ssh.IsEnabledOnBoot ? Color.Info : Color.Default)">
-                                        @(_snapshot.Ssh.IsEnabledOnBoot ? "Автозапуск включён" : "Автозапуск выключен")
+                                        @(_snapshot.Ssh.IsEnabledOnBoot ? T("Autostart enabled", "Автозапуск включён") : T("Autostart disabled", "Автозапуск выключен"))
                                     </MudChip>
                                 </MudStack>
 
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    Юнит: <span class="utools-mono">@_snapshot.Ssh.ServiceUnitName</span>
+                                    @T("Unit:", "Юнит:") <span class="utools-mono">@_snapshot.Ssh.ServiceUnitName</span>
                                     @if (!string.IsNullOrWhiteSpace(_snapshot.Ssh.SocketUnitName))
                                     {
                                         <span> / <span class="utools-mono">@_snapshot.Ssh.SocketUnitName</span></span>
@@ -133,7 +135,7 @@ else if (_snapshot is not null)
                                                    StartIcon="@Icons.Material.Filled.Stop"
                                                    Disabled="@(!canManage)"
                                                    OnClick="@(() => ToggleSshServiceAsync(false))">
-                                            Выключить SSH
+                                            @T("Disable SSH", "Выключить SSH")
                                         </MudButton>
                                     }
                                     @if (!_snapshot.Ssh.IsActive || !_snapshot.Ssh.IsEnabledOnBoot)
@@ -143,7 +145,7 @@ else if (_snapshot is not null)
                                                    StartIcon="@Icons.Material.Filled.PlayArrow"
                                                    Disabled="@(!canManage)"
                                                    OnClick="@(() => ToggleSshServiceAsync(true))">
-                                            Включить SSH
+                                            @T("Enable SSH", "Включить SSH")
                                         </MudButton>
                                     }
                                 </MudStack>
@@ -152,19 +154,19 @@ else if (_snapshot is not null)
                             <MudDivider Class="my-2" />
 
                             <MudText Typo="Typo.body2">
-                                SSH-ключи пользователя <b class="utools-mono">@_snapshot.Ssh.CurrentUser</b>:
+                                @T("SSH keys for user ", "SSH-ключи пользователя ")<b class="utools-mono">@_snapshot.Ssh.CurrentUser</b>:
                                 <b>@_snapshot.Ssh.CurrentUserAuthorizedKeysCount</b>
                             </MudText>
                             @if (_snapshot.Ssh.CurrentUserAuthorizedKeysCount == 0)
                             {
                                 <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
-                                    У текущего пользователя нет публичных SSH-ключей. Не отключайте вход по паролю до добавления ключа.
+                                    @T("Current user has no public SSH keys. Do not disable password login before adding a key.", "У текущего пользователя нет публичных SSH-ключей. Не отключайте вход по паролю до добавления ключа.")
                                 </MudAlert>
                             }
                             <MudButton Variant="Variant.Text" Size="Size.Small"
                                        StartIcon="@Icons.Material.Filled.Key"
                                        OnClick="@(() => Navigation.NavigateTo("/users"))">
-                                Управление ключами в разделе «Пользователи»
+                                @T("Manage keys in Users", "Управление ключами в разделе «Пользователи»")
                             </MudButton>
                         </MudStack>
                     </MudPaper>
@@ -173,35 +175,35 @@ else if (_snapshot is not null)
                 <MudItem xs="12" md="7">
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="3">
-                            <MudText Typo="Typo.subtitle1"><b>Параметры доступа SSH</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("SSH access settings", "Параметры доступа SSH")</b></MudText>
 
                             <div>
-                                <MudText Typo="Typo.body2" Class="mb-1"><b>Способ входа</b></MudText>
+                                <MudText Typo="Typo.body2" Class="mb-1"><b>@T("Authentication method", "Способ входа")</b></MudText>
                                 <MudRadioGroup T="SshAuthMode" @bind-Value="_sshAuthMode" Disabled="@(!canManage)">
                                     <MudRadio T="SshAuthMode" Value="SshAuthMode.PasswordAndKey" Color="Color.Primary">
-                                        Пароль и SSH-ключ
+                                        @T("Password and SSH key", "Пароль и SSH-ключ")
                                     </MudRadio>
                                     <MudRadio T="SshAuthMode" Value="SshAuthMode.KeyOnly" Color="Color.Warning">
-                                        Только по SSH-ключу (отключить вход по паролю)
+                                        @T("SSH key only (disable password login)", "Только по SSH-ключу (отключить вход по паролю)")
                                     </MudRadio>
                                 </MudRadioGroup>
                             </div>
 
-                            <MudSelect T="SshRootLoginPolicy" Label="Вход для root (PermitRootLogin)"
+                            <MudSelect T="SshRootLoginPolicy" Label="@T("Root login (PermitRootLogin)", "Вход для root (PermitRootLogin)")"
                                        @bind-Value="_sshRootPolicy" Variant="Variant.Outlined"
                                        Disabled="@(!canManage)">
                                 <MudSelectItem T="SshRootLoginPolicy" Value="SshRootLoginPolicy.Disabled">
-                                    Запрещён (no)
+                                    @T("Disabled (no)", "Запрещён (no)")
                                 </MudSelectItem>
                                 <MudSelectItem T="SshRootLoginPolicy" Value="SshRootLoginPolicy.KeyOnly">
-                                    Только по ключу (prohibit-password)
+                                    @T("Key only (prohibit-password)", "Только по ключу (prohibit-password)")
                                 </MudSelectItem>
                                 <MudSelectItem T="SshRootLoginPolicy" Value="SshRootLoginPolicy.Allowed">
-                                    Разрешён (yes)
+                                    @T("Allowed (yes)", "Разрешён (yes)")
                                 </MudSelectItem>
                             </MudSelect>
 
-                            <MudNumericField T="int" Label="Порт SSH" @bind-Value="_sshPort"
+                            <MudNumericField T="int" Label="@T("SSH port", "Порт SSH")" @bind-Value="_sshPort"
                                              Min="1" Max="65535" Variant="Variant.Outlined"
                                              Disabled="@(!canManage)" />
 
@@ -211,16 +213,16 @@ else if (_snapshot is not null)
                                           Dense="true" Variant="Variant.Outlined">
                                     @if (_snapshot.Ssh.IsPortAllowedInUfw && _sshPort == _snapshot.Ssh.Port)
                                     {
-                                        <span>UFW включён: текущий порт <b class="utools-mono">@_snapshot.Ssh.Port/tcp</b> разрешён.</span>
+                                        <span>@T("UFW enabled: current port ", "UFW включён: текущий порт ")<b class="utools-mono">@_snapshot.Ssh.Port/tcp</b>@T(" is allowed.", " разрешён.")</span>
                                     }
                                     else
                                     {
-                                        <span>UFW включён: убедитесь, что порт <b class="utools-mono">@_sshPort/tcp</b> открыт.</span>
+                                        <span>@T("UFW enabled: ensure port ", "UFW включён: убедитесь, что порт ")<b class="utools-mono">@_sshPort/tcp</b>@T(" is open.", " открыт.")</span>
                                     }
                                 </MudAlert>
                                 <MudCheckBox T="bool" @bind-Value="_sshOpenUfw" Color="Color.Primary"
                                              Disabled="@(!canManage)"
-                                             Label="@($"Открыть порт {_sshPort}/tcp в фаерволе UFW при сохранении")" />
+                                             Label="@T($"Allow port {_sshPort}/tcp in UFW firewall when saving", $"Открыть порт {_sshPort}/tcp в фаерволе UFW при сохранении")" />
                             }
 
                             <MudStack Row="true" Justify="Justify.FlexEnd">
@@ -228,7 +230,7 @@ else if (_snapshot is not null)
                                            StartIcon="@Icons.Material.Filled.Save"
                                            Disabled="@(!canManage || !_snapshot.Ssh.IsInstalled)"
                                            OnClick="SaveSshConfigAsync">
-                                    Применить настройки SSH
+                                    @T("Apply SSH settings", "Применить настройки SSH")
                                 </MudButton>
                             </MudStack>
                         </MudStack>
@@ -238,11 +240,11 @@ else if (_snapshot is not null)
         </MudTabPanel>
 
         @* ===================== TAB 2: LOCALE ===================== *@
-        <MudTabPanel Text="Локаль консоли" Icon="@Icons.Material.Filled.Translate">
+        <MudTabPanel Text="@T("Console Locale", "Локаль консоли")" Icon="@Icons.Material.Filled.Translate">
             <MudPaper Outlined="true" Class="pa-4">
                 <MudStack Spacing="3">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
-                        <MudText Typo="Typo.subtitle1"><b>Системная локаль (LANG)</b></MudText>
+                        <MudText Typo="Typo.subtitle1"><b>@T("System locale (LANG)", "Системная локаль (LANG)")</b></MudText>
                         <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="utools-mono">
                             @_snapshot.Locale.CurrentLang
                         </MudChip>
@@ -251,14 +253,14 @@ else if (_snapshot is not null)
                                    StartIcon="@Icons.Material.Filled.Save"
                                    Disabled="@(!canManage)"
                                    OnClick="SaveLocaleAsync">
-                            Сохранить и сгенерировать локали
+                            @T("Save & generate locales", "Сохранить и сгенерировать локали")
                         </MudButton>
                     </MudStack>
 
-                    <MudSelect T="string" Label="Основная системная локаль"
+                    <MudSelect T="string" Label="@T("Default system locale", "Основная системная локаль")"
                                @bind-Value="_selectedLang" Variant="Variant.Outlined"
                                Disabled="@(!canManage)"
-                               HelperText="Изменения применяются для новых консольных и SSH-сессий.">
+                               HelperText="@T("Changes apply to new console and SSH sessions.", "Изменения применяются для новых консольных и SSH-сессий.")">
                         @foreach (string loc in BuildLocaleDropdownOptions())
                         {
                             <MudSelectItem T="string" Value="@loc">@loc</MudSelectItem>
@@ -268,9 +270,9 @@ else if (_snapshot is not null)
                     <MudDivider />
 
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                        <MudText Typo="Typo.subtitle2"><b>Дополнительные UTF-8 локали (/etc/locale.gen)</b></MudText>
+                        <MudText Typo="Typo.subtitle2"><b>@T("Additional UTF-8 locales (/etc/locale.gen)", "Дополнительные UTF-8 локали (/etc/locale.gen)")</b></MudText>
                         <MudSpacer />
-                        <MudTextField T="string" @bind-Value="_localeSearch" Placeholder="Поиск локали (ru_RU, en_US...)"
+                        <MudTextField T="string" @bind-Value="_localeSearch" Placeholder="@T("Search locale (ru_RU, en_US...)", "Поиск локали (ru_RU, en_US...)")"
                                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                                       Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
                                       Style="max-width: 280px;" />
@@ -279,7 +281,7 @@ else if (_snapshot is not null)
                     @if (_snapshot.Locale.AvailableUtf8Locales.Count == 0)
                     {
                         <MudAlert Severity="Severity.Info" Dense="true">
-                            Список доступных локалей из <span class="utools-mono">/etc/locale.gen</span> пуст.
+                            @T("No locales listed in ", "Список доступных локалей из ")<span class="utools-mono">/etc/locale.gen</span>@T(".", " пуст.")
                         </MudAlert>
                     }
                     else
@@ -287,9 +289,9 @@ else if (_snapshot is not null)
                         <MudTable T="LocaleCatalogEntryDto" Items="@FilteredLocales" Dense="true" Hover="true"
                                   Height="340px" FixedHeader="true" Elevation="0" Outlined="true">
                             <HeaderContent>
-                                <MudTh Style="width: 72px;">Вкл.</MudTh>
-                                <MudTh>Локаль</MudTh>
-                                <MudTh>Состояние</MudTh>
+                                <MudTh Style="width: 72px;">@T("On", "Вкл.")</MudTh>
+                                <MudTh>@T("Locale", "Локаль")</MudTh>
+                                <MudTh>@T("State", "Состояние")</MudTh>
                             </HeaderContent>
                             <RowTemplate>
                                 <MudTd>
@@ -302,15 +304,15 @@ else if (_snapshot is not null)
                                 <MudTd>
                                     @if (context.IsGenerated)
                                     {
-                                        <MudChip T="string" Size="Size.Small" Color="Color.Success">Сгенерирована</MudChip>
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Success">@T("Generated", "Сгенерирована")</MudChip>
                                     }
                                     else if (context.IsEnabledInLocaleGen)
                                     {
-                                        <MudChip T="string" Size="Size.Small" Color="Color.Info">Отмечена в locale.gen</MudChip>
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Info">@T("Enabled in locale.gen", "Отмечена в locale.gen")</MudChip>
                                     }
                                     else
                                     {
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Доступна</MudChip>
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@T("Available", "Доступна")</MudChip>
                                     }
                                 </MudTd>
                             </RowTemplate>
@@ -321,14 +323,14 @@ else if (_snapshot is not null)
         </MudTabPanel>
 
         @* ===================== TAB 3: DATE & TIME ===================== *@
-        <MudTabPanel Text="Дата и время" Icon="@Icons.Material.Filled.Schedule">
+        <MudTabPanel Text="@T("Date & Time", "Дата и время")" Icon="@Icons.Material.Filled.Schedule">
             <MudGrid Spacing="3">
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle1"><b>Текущее время и часовой пояс</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("Current time & timezone", "Текущее время и часовой пояс")</b></MudText>
                             <MudText Typo="Typo.body2">
-                                Локальное время: <b class="utools-mono">@_snapshot.DateTime.LocalTimeIso</b>
+                                @T("Local time:", "Локальное время:") <b class="utools-mono">@_snapshot.DateTime.LocalTimeIso</b>
                             </MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
                                 UTC: <span class="utools-mono">@_snapshot.DateTime.UtcTimeIso</span>
@@ -339,17 +341,17 @@ else if (_snapshot is not null)
                                 </MudChip>
                                 <MudChip T="string" Size="Size.Small"
                                          Color="@(_snapshot.DateTime.NtpEnabled ? Color.Success : Color.Default)">
-                                    @(_snapshot.DateTime.NtpEnabled ? "Автообновление NTP вкл." : "Автообновление NTP выкл.")
+                                    @(_snapshot.DateTime.NtpEnabled ? T("NTP enabled", "Автообновление NTP вкл.") : T("NTP disabled", "Автообновление NTP выкл."))
                                 </MudChip>
                                 <MudChip T="string" Size="Size.Small"
                                          Color="@(_snapshot.DateTime.NtpSynchronized ? Color.Success : Color.Warning)">
-                                    @(_snapshot.DateTime.NtpSynchronized ? "Синхронизировано" : "Не синхронизировано")
+                                    @(_snapshot.DateTime.NtpSynchronized ? T("Synchronized", "Синхронизировано") : T("Not synchronized", "Не синхронизировано"))
                                 </MudChip>
                             </MudStack>
 
                             <MudDivider Class="my-2" />
 
-                            <MudAutocomplete T="string" Label="Часовой пояс" @bind-Value="_selectedTimezone"
+                            <MudAutocomplete T="string" Label="@T("Timezone", "Часовой пояс")" @bind-Value="_selectedTimezone"
                                              SearchFunc="SearchTimezonesAsync" Variant="Variant.Outlined"
                                              ResetValueOnEmptyText="false" CoerceText="true"
                                              Disabled="@(!canManage)" MaxItems="40" />
@@ -358,7 +360,7 @@ else if (_snapshot is not null)
                                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                            Disabled="@(!canManage)"
                                            OnClick="SaveTimezoneAsync">
-                                    Сменить часовой пояс
+                                    @T("Set timezone", "Сменить часовой пояс")
                                 </MudButton>
                             </MudStack>
                         </MudStack>
@@ -368,30 +370,30 @@ else if (_snapshot is not null)
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-4 mb-3">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle1"><b>Автообновление по сети (NTP)</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("Network Time Sync (NTP)", "Автообновление по сети (NTP)")</b></MudText>
 
                             <MudSwitch T="bool" @bind-Value="_ntpEnabled" Color="Color.Primary"
                                        Disabled="@(!canManage)"
-                                       Label="Автоматически синхронизировать время по сети" />
+                                       Label="@T("Automatically sync time over network", "Автоматически синхронизировать время по сети")" />
 
-                            <MudTextField T="string" Label="Свои NTP-серверы (необязательно, через пробел)"
+                            <MudTextField T="string" Label="@T("Custom NTP servers (optional, space-separated)", "Свои NTP-серверы (необязательно, через пробел)")"
                                           @bind-Value="_customNtpText" Variant="Variant.Outlined"
                                           Disabled="@(!canManage)"
                                           Placeholder="pool.ntp.org 192.168.1.1"
-                                          HelperText="Оставьте пустым, чтобы использовать серверы дистрибутива по умолчанию." />
+                                          HelperText="@T("Leave empty to use distribution default servers.", "Оставьте пустым, чтобы использовать серверы дистрибутива по умолчанию.")" />
 
                             <MudStack Row="true" Spacing="2" Justify="Justify.FlexEnd" Wrap="Wrap.Wrap">
                                 <MudButton Variant="Variant.Outlined" Color="Color.Info"
                                            StartIcon="@Icons.Material.Filled.Sync"
                                            Disabled="@(!canManage)"
                                            OnClick="SyncTimeNowAsync">
-                                    Обновить по сети сейчас
+                                    @T("Sync time now", "Обновить по сети сейчас")
                                 </MudButton>
                                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                            StartIcon="@Icons.Material.Filled.Save"
                                            Disabled="@(!canManage)"
                                            OnClick="SaveNtpSettingsAsync">
-                                    Сохранить NTP
+                                    @T("Save NTP", "Сохранить NTP")
                                 </MudButton>
                             </MudStack>
                         </MudStack>
@@ -399,20 +401,20 @@ else if (_snapshot is not null)
 
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle1"><b>Ручная установка даты и времени</b></MudText>
-                            <MudTextField T="string" Label="Локальные дата и время (ГГГГ-ММ-ДД ЧЧ:ММ:СС)"
+                            <MudText Typo="Typo.subtitle1"><b>@T("Manual date & time", "Ручная установка даты и времени")</b></MudText>
+                            <MudTextField T="string" Label="@T("Local date & time (YYYY-MM-DD HH:MM:SS)", "Локальные дата и время (ГГГГ-ММ-ДД ЧЧ:ММ:СС)")"
                                           @bind-Value="_manualDateTimeText" Variant="Variant.Outlined"
                                           Disabled="@(!canManage)"
                                           Placeholder="2026-12-23 14:30:00" />
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                При ручной установке автообновление по сети (NTP) будет автоматически выключено.
+                                @T("Setting time manually automatically disables NTP synchronization.", "При ручной установке автообновление по сети (NTP) будет автоматически выключено.")
                             </MudText>
                             <MudStack Row="true" Justify="Justify.FlexEnd">
                                 <MudButton Variant="Variant.Outlined" Color="Color.Warning"
                                            StartIcon="@Icons.Material.Filled.EditCalendar"
                                            Disabled="@(!canManage)"
                                            OnClick="SetManualDateTimeAsync">
-                                    Установить вручную
+                                    @T("Set manually", "Установить вручную")
                                 </MudButton>
                             </MudStack>
                         </MudStack>
@@ -427,7 +429,7 @@ else if (_snapshot is not null)
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle1"><b>Память и активный swap</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("Memory & active swap", "Память и активный swap")</b></MudText>
 
                             @{
                                 long ramUsed = Math.Max(0, _snapshot.Swap.MemTotalBytes - _snapshot.Swap.MemAvailableBytes);
@@ -438,7 +440,7 @@ else if (_snapshot is not null)
 
                             <div>
                                 <MudStack Row="true">
-                                    <MudText Typo="Typo.body2">ОЗУ (RAM)</MudText>
+                                    <MudText Typo="Typo.body2">@T("RAM", "ОЗУ (RAM)")</MudText>
                                     <MudSpacer />
                                     <MudText Typo="Typo.body2" Class="utools-mono">
                                         @($"{UiText.FormatBytes(ramUsed)} / {UiText.FormatBytes(_snapshot.Swap.MemTotalBytes)}")
@@ -459,10 +461,10 @@ else if (_snapshot is not null)
                             </div>
 
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                Текущий <span class="utools-mono">vm.swappiness</span>: <b>@_snapshot.Swap.Swappiness</b>
+                                @T("Current ", "Текущий ")<span class="utools-mono">vm.swappiness</span>: <b>@_snapshot.Swap.Swappiness</b>
                                 @if (_snapshot.Swap.ConfiguredSwappiness is { } cfgSw)
                                 {
-                                    <span> (в конфиге: <b>@cfgSw</b>)</span>
+                                    <span>@T(" (configured: ", " (в конфиге: ")<b>@cfgSw</b>)</span>
                                 }
                             </MudText>
 
@@ -470,10 +472,10 @@ else if (_snapshot is not null)
 
                             <MudTable T="ActiveSwapEntryDto" Items="@_snapshot.Swap.ActiveSwaps" Dense="true" Elevation="0" Outlined="true">
                                 <HeaderContent>
-                                    <MudTh>Путь</MudTh>
-                                    <MudTh>Тип</MudTh>
-                                    <MudTh>Размер</MudTh>
-                                    <MudTh>Занято</MudTh>
+                                    <MudTh>@T("Path", "Путь")</MudTh>
+                                    <MudTh>@T("Type", "Тип")</MudTh>
+                                    <MudTh>@T("Size", "Размер")</MudTh>
+                                    <MudTh>@T("Used", "Занято")</MudTh>
                                 </HeaderContent>
                                 <RowTemplate>
                                     <MudTd Class="utools-mono">
@@ -488,7 +490,7 @@ else if (_snapshot is not null)
                                     <MudTd Class="utools-mono">@UiText.FormatBytes(context.UsedBytes)</MudTd>
                                 </RowTemplate>
                                 <NoRecordsContent>
-                                    <MudText Typo="Typo.body2" Color="Color.Secondary">Активный swap отсутствует.</MudText>
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">@T("No active swap.", "Активный swap отсутствует.")</MudText>
                                 </NoRecordsContent>
                             </MudTable>
                         </MudStack>
@@ -498,20 +500,20 @@ else if (_snapshot is not null)
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-4 mb-3">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle1"><b>Файл подкачки (управляемый utools.swap)</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("Swap file (managed utools.swap)", "Файл подкачки (управляемый utools.swap)")</b></MudText>
 
-                            <MudSelect T="string" Label="Диск / точка монтирования"
+                            <MudSelect T="string" Label="@T("Disk / mount point", "Диск / точка монтирования")"
                                        @bind-Value="_swapMountPoint" Variant="Variant.Outlined"
                                        Disabled="@(!canManage)">
                                 @foreach (SwapTargetDiskDto disk in _snapshot.Swap.EligibleDisks)
                                 {
                                     <MudSelectItem T="string" Value="@disk.MountPoint">
-                                        @($"{disk.MountPoint} ({disk.Filesystem}, свободно {UiText.FormatBytes(disk.AvailableBytes)})")
+                                        @($"{disk.MountPoint} ({disk.Filesystem}, {T("free", "свободно")} {UiText.FormatBytes(disk.AvailableBytes)})")
                                     </MudSelectItem>
                                 }
                             </MudSelect>
 
-                            <MudNumericField T="int" Label="Размер swap-файла (МБ, 0 — отключить)"
+                            <MudNumericField T="int" Label="@T("Swap file size (MB, 0 to disable)", "Размер swap-файла (МБ, 0 — отключить)")"
                                              @bind-Value="_swapSizeMb" Min="0" Max="131072"
                                              Variant="Variant.Outlined" Disabled="@(!canManage)" />
 
@@ -533,7 +535,7 @@ else if (_snapshot is not null)
                                            StartIcon="@Icons.Material.Filled.Save"
                                            Disabled="@(!canManage)"
                                            OnClick="ApplySwapAsync">
-                                    Применить размер swap
+                                    @T("Apply swap size", "Применить размер swap")
                                 </MudButton>
                             </MudStack>
                         </MudStack>
@@ -541,11 +543,11 @@ else if (_snapshot is not null)
 
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle1"><b>Интенсивность использования (vm.swappiness)</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("Swappiness (vm.swappiness)", "Интенсивность использования (vm.swappiness)")</b></MudText>
                             <MudNumericField T="int" Label="vm.swappiness (0–100)"
                                              @bind-Value="_swappiness" Min="0" Max="100"
                                              Variant="Variant.Outlined" Disabled="@(!canManage)"
-                                             HelperText="Рекомендуется 10 для SSD / SD / eMMC, чтобы снизить износ памяти." />
+                                             HelperText="@T("10 is recommended for SSD / SD / eMMC to reduce flash wear.", "Рекомендуется 10 для SSD / SD / eMMC, чтобы снизить износ памяти.")" />
                             <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
                                 @foreach (int preset in SwappinessPresets)
                                 {
@@ -560,7 +562,7 @@ else if (_snapshot is not null)
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                                            Disabled="@(!canManage)"
                                            OnClick="ApplySwappinessAsync">
-                                    Сохранить swappiness
+                                    @T("Save swappiness", "Сохранить swappiness")
                                 </MudButton>
                             </MudStack>
                         </MudStack>
@@ -570,24 +572,24 @@ else if (_snapshot is not null)
         </MudTabPanel>
 
         @* ===================== TAB 5: POWER & UTOOLS (NO OS/KERNEL VERSION) ===================== *@
-        <MudTabPanel Text="Питание и UTools" Icon="@Icons.Material.Filled.PowerSettingsNew">
+        <MudTabPanel Text="@T("Power & UTools", "Питание и UTools")" Icon="@Icons.Material.Filled.PowerSettingsNew">
             <MudGrid Spacing="3">
                 <MudItem xs="12" md="5">
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.subtitle1"><b>Питание и статус системы</b></MudText>
+                            <MudText Typo="Typo.subtitle1"><b>@T("Power & system status", "Питание и статус системы")</b></MudText>
 
                             <MudText Typo="Typo.body2">
-                                Время непрерывной работы: <b>@UiText.FormatUptime(_snapshot.Power.UptimeSeconds)</b>
+                                @T("Uptime:", "Время непрерывной работы:") <b>@UiText.FormatUptime(_snapshot.Power.UptimeSeconds)</b>
                             </MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                Последний запуск: <b>@UiText.DateTime(_snapshot.Power.BootTimeUtc)</b>
+                                @T("Boot time:", "Последний запуск:") <b>@UiText.DateTime(_snapshot.Power.BootTimeUtc)</b>
                             </MudText>
 
                             @if (_snapshot.Power.RebootRequired)
                             {
                                 <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
-                                    <div><b>Требуется перезагрузка</b> после обновления системных компонентов.</div>
+                                    <div><b>@T("Reboot required", "Требуется перезагрузка")</b>@T(" after system component updates.", " после обновления системных компонентов.")</div>
                                     @if (_snapshot.Power.RebootRequiredPackages.Count > 0)
                                     {
                                         <div class="mt-1 utools-mono">
@@ -599,7 +601,7 @@ else if (_snapshot is not null)
                             else
                             {
                                 <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
-                                    Перезагрузка не требуется.
+                                    @T("No reboot required.", "Перезагрузка не требуется.")
                                 </MudAlert>
                             }
 
@@ -608,7 +610,7 @@ else if (_snapshot is not null)
                                 <MudAlert Severity="Severity.Error" Dense="true">
                                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                         <span>
-                                            Запланировано действие: <b>@(_snapshot.Power.ScheduledShutdownMode ?? "shutdown")</b>
+                                            @T("Scheduled action:", "Запланированное действие:") <b>@(_snapshot.Power.ScheduledShutdownMode ?? "shutdown")</b>
                                             @if (_snapshot.Power.ScheduledShutdownTimeUtc is { } st)
                                             {
                                                 <span> (@UiText.DateTime(st))</span>
@@ -618,7 +620,7 @@ else if (_snapshot is not null)
                                         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Default"
                                                    Disabled="@(!canManage)"
                                                    OnClick="@(() => ExecutePowerActionAsync(SystemPowerAction.CancelScheduled))">
-                                            Отменить
+                                            @T("Cancel", "Отменить")
                                         </MudButton>
                                     </MudStack>
                                 </MudAlert>
@@ -631,13 +633,13 @@ else if (_snapshot is not null)
                                            StartIcon="@Icons.Material.Filled.RestartAlt"
                                            Disabled="@(!canManage)"
                                            OnClick="@(() => ConfirmPowerActionAsync(SystemPowerAction.RebootNow))">
-                                    Перезагрузить
+                                    @T("Reboot", "Перезагрузить")
                                 </MudButton>
                                 <MudButton Variant="Variant.Filled" Color="Color.Error"
                                            StartIcon="@Icons.Material.Filled.PowerSettingsNew"
                                            Disabled="@(!canManage)"
                                            OnClick="@(() => ConfirmPowerActionAsync(SystemPowerAction.PowerOffNow))">
-                                    Выключить
+                                    @T("Power off", "Выключить")
                                 </MudButton>
                             </MudStack>
                         </MudStack>
@@ -648,7 +650,7 @@ else if (_snapshot is not null)
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="3">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
-                                <MudText Typo="Typo.subtitle1"><b>Панель UTools</b></MudText>
+                                <MudText Typo="Typo.subtitle1"><b>@T("UTools Panel", "Панель UTools")</b></MudText>
                                 <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="utools-mono">
                                     @($"v{_snapshot.UToolsPanel.Version}")
                                 </MudChip>
@@ -657,9 +659,24 @@ else if (_snapshot is not null)
                                 </MudChip>
                             </MudStack>
 
+                            <MudSelect T="UiLanguage"
+                                       Label="@T("Interface language", "Язык интерфейса")"
+                                       Value="LanguageService.CurrentLanguage"
+                                       ValueChanged="OnUiLanguageChanged"
+                                       Variant="Variant.Outlined"
+                                       Adornment="Adornment.Start"
+                                       AdornmentIcon="@Icons.Material.Filled.Language"
+                                       HelperText="@T("Applies immediately and is saved for future launches.", "Применяется сразу и сохраняется для следующих запусков.")"
+                                       ToStringFunc="NativeName">
+                                @foreach (UiLanguage lang in SupportedLanguages)
+                                {
+                                    <MudSelectItem T="UiLanguage" Value="@lang">@NativeName(lang)</MudSelectItem>
+                                }
+                            </MudSelect>
+
                             <MudGrid Spacing="2">
                                 <MudItem xs="12" sm="7">
-                                    <MudSelect T="string" Label="Адрес прослушивания"
+                                    <MudSelect T="string" Label="@T("Bind address", "Адрес прослушивания")"
                                                @bind-Value="_utoolsBindAddress" Variant="Variant.Outlined"
                                                Disabled="@(!canManage)">
                                         @foreach (string addr in _snapshot.UToolsPanel.AvailableBindAddresses)
@@ -669,7 +686,7 @@ else if (_snapshot is not null)
                                     </MudSelect>
                                 </MudItem>
                                 <MudItem xs="12" sm="5">
-                                    <MudNumericField T="int" Label="Порт (1024–65535)"
+                                    <MudNumericField T="int" Label="@T("Port (1024–65535)", "Порт (1024–65535)")"
                                                      @bind-Value="_utoolsPort" Min="1024" Max="65535"
                                                      Variant="Variant.Outlined" Disabled="@(!canManage)" />
                                 </MudItem>
@@ -677,20 +694,20 @@ else if (_snapshot is not null)
 
                             <MudSwitch T="bool" @bind-Value="_utoolsHttps" Color="Color.Success"
                                        Disabled="@(!canManage)"
-                                       Label="Использовать HTTPS (автоматический самоподписанный сертификат)" />
+                                       Label="@T("Use HTTPS (automatic self-signed certificate)", "Использовать HTTPS (автоматический самоподписанный сертификат)")" />
 
                             <div>
-                                <MudText Typo="Typo.body2" Class="mb-1"><b>Режим работы UTools</b></MudText>
+                                <MudText Typo="Typo.body2" Class="mb-1"><b>@T("UTools operating mode", "Режим работы UTools")</b></MudText>
                                 <MudRadioGroup T="UToolsOperatingMode" @bind-Value="_utoolsMode" Disabled="@(!canManage)">
                                     <MudStack Spacing="1">
                                         <MudRadio T="UToolsOperatingMode" Value="UToolsOperatingMode.Service" Color="Color.Success">
-                                            <b>Служба</b> — автозапуск вместе с системой и постоянная работа.
+                                            <b>@T("Service", "Служба")</b>@T(" — starts automatically on boot and runs continuously.", " — автозапуск вместе с системой и постоянная работа.")
                                         </MudRadio>
                                         <MudRadio T="UToolsOperatingMode" Value="UToolsOperatingMode.Manual" Color="Color.Info">
-                                            <b>Обычное приложение</b> — автозапуск отключён; ручной запуск и остановка через <span class="utools-mono">utools</span> или ярлык.
+                                            <b>@T("Standard application", "Обычное приложение")</b>@T(" — autostart disabled; start and stop manually via ", " — автозапуск отключён; ручной запуск и остановка через ")<span class="utools-mono">utools</span>@T(" or desktop shortcut.", " или ярлык.")
                                         </MudRadio>
                                         <MudRadio T="UToolsOperatingMode" Value="UToolsOperatingMode.OneShot" Color="Color.Warning">
-                                            <b>Разовый запуск</b> — автовыключение через 10 минут после отключения пользователя или без входа (с ожиданием завершения фоновых задач).
+                                            <b>@T("One-shot", "Разовый запуск")</b>@T(" — automatically stops 10 minutes after user disconnect or without login (waits for background tasks).", " — автовыключение через 10 минут после отключения пользователя или без входа (с ожиданием завершения фоновых задач).")
                                         </MudRadio>
                                     </MudStack>
                                 </MudRadioGroup>
@@ -699,7 +716,7 @@ else if (_snapshot is not null)
                             @if (lifecycle.ActiveBackgroundTasks.Count > 0)
                             {
                                 <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                                    <div><b>Активные фоновые задачи (@lifecycle.ActiveBackgroundTasks.Count):</b></div>
+                                    <div><b>@T($"Active background tasks ({lifecycle.ActiveBackgroundTasks.Count}):", $"Активные фоновые задачи ({lifecycle.ActiveBackgroundTasks.Count}):")</b></div>
                                     @foreach (string t in lifecycle.ActiveBackgroundTasks)
                                     {
                                         <div>• @t</div>
@@ -708,8 +725,8 @@ else if (_snapshot is not null)
                             }
 
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Новый адрес: <span class="utools-mono">@SystemSettingsValidatorsPreview()</span>
-                                • Файл настроек: <span class="utools-mono">@_snapshot.UToolsPanel.ConfigFilePath</span>
+                                @T("New URL:", "Новый адрес:") <span class="utools-mono">@SystemSettingsValidatorsPreview()</span>
+                                • @T("Config file:", "Файл настроек:") <span class="utools-mono">@_snapshot.UToolsPanel.ConfigFilePath</span>
                             </MudText>
 
                             <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Justify="Justify.FlexEnd">
@@ -719,20 +736,20 @@ else if (_snapshot is not null)
                                                StartIcon="@Icons.Material.Filled.StopCircle"
                                                Disabled="@(!canManage)"
                                                OnClick="RequestStopUToolsAsync">
-                                        Завершить работу UTools
+                                        @T("Stop UTools", "Завершить работу UTools")
                                     </MudButton>
                                 }
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                                            StartIcon="@Icons.Material.Filled.Save"
                                            Disabled="@(!canManage)"
                                            OnClick="@(() => SaveUToolsPanelAsync(applyImmediately: false))">
-                                    Сохранить
+                                    @T("Save", "Сохранить")
                                 </MudButton>
                                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                            StartIcon="@Icons.Material.Filled.RestartAlt"
                                            Disabled="@(!canManage)"
                                            OnClick="@(() => SaveUToolsPanelAsync(applyImmediately: true))">
-                                    Сохранить и применить
+                                    @T("Save & apply", "Сохранить и применить")
                                 </MudButton>
                             </MudStack>
                         </MudStack>
@@ -744,14 +761,14 @@ else if (_snapshot is not null)
 }
 
 @code {
-    private static readonly (string Label, int Megabytes)[] SwapPresets =
+    private static IReadOnlyList<(string Label, int Megabytes)> SwapPresets =>
     [
-        ("Отключить (0)", 0),
-        ("512 МБ", 512),
-        ("1 ГБ", 1024),
-        ("2 ГБ", 2048),
-        ("4 ГБ", 4096),
-        ("8 ГБ", 8192)
+        (T("Off (0)", "Отключить (0)"), 0),
+        (T("512 MB", "512 МБ"), 512),
+        (T("1 GB", "1 ГБ"), 1024),
+        (T("2 GB", "2 ГБ"), 2048),
+        (T("4 GB", "4 ГБ"), 4096),
+        (T("8 GB", "8 ГБ"), 8192)
     ];
 
     private static readonly int[] SwappinessPresets = [10, 30, 60];
@@ -811,7 +828,23 @@ else if (_snapshot is not null)
 
     protected override async Task OnInitializedAsync()
     {
+        LanguageService.Changed += OnLanguageChanged;
         await LoadSnapshotAsync();
+    }
+
+    private void OnLanguageChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnUiLanguageChanged(UiLanguage language)
+    {
+        LanguageService.SetLanguage(language);
+        Snackbar.Add(
+            T("Interface language changed to English.", "Язык интерфейса изменён на русский."),
+            Severity.Success);
+    }
+
+    public void Dispose()
+    {
+        LanguageService.Changed -= OnLanguageChanged;
     }
 
     private async Task LoadSnapshotAsync()
@@ -829,7 +862,7 @@ else if (_snapshot is not null)
             if (!res.Succeeded || res.Value is null)
             {
                 _errorCode = res.ErrorCode;
-                _error = res.ErrorMessage ?? "Не удалось загрузить системные настройки.";
+                _error = res.ErrorMessage ?? T("Failed to load system settings.", "Не удалось загрузить системные настройки.");
                 return;
             }
 
@@ -936,16 +969,16 @@ else if (_snapshot is not null)
         if (!enable)
         {
             bool confirmed = await ConfirmAsync(
-                "Отключение SSH-сервера",
-                "Вы уверены, что хотите остановить и отключить SSH-сервер? Убедитесь, что у вас есть доступ через консоль или веб-панель.",
-                "Выключить SSH",
+                T("Disable SSH server", "Отключение SSH-сервера"),
+                T("Are you sure you want to stop and disable the SSH server? Make sure you have console or web panel access.", "Вы уверены, что хотите остановить и отключить SSH-сервер? Убедитесь, что у вас есть доступ через консоль или веб-панель."),
+                T("Disable SSH", "Выключить SSH"),
                 Color.Warning);
             if (!confirmed) return;
         }
 
         await RunActionAsync(
             () => SystemService.SetSshServiceEnabledAsync(enable, session),
-            enable ? "SSH-сервер включён." : "SSH-сервер остановлен и отключён.");
+            enable ? T("SSH server enabled.", "SSH-сервер включён.") : T("SSH server stopped and disabled.", "SSH-сервер остановлен и отключён."));
     }
 
     private async Task SaveSshConfigAsync()
@@ -955,42 +988,42 @@ else if (_snapshot is not null)
         if (_sshAuthMode == SshAuthMode.KeyOnly && _snapshot.Ssh.CurrentUserAuthorizedKeysCount == 0)
         {
             bool proceed = await ConfirmAsync(
-                "Предупреждение о самоблокировке",
-                $"У пользователя '{_snapshot.Ssh.CurrentUser}' не найдено публичных ключей в ~/.ssh/authorized_keys. Отключить вход по паролю всё равно?",
-                "Всё равно отключить",
+                T("Self-lockout warning", "Предупреждение о самоблокировке"),
+                T($"User '{_snapshot.Ssh.CurrentUser}' has no public keys in ~/.ssh/authorized_keys. Disable password login anyway?", $"У пользователя '{_snapshot.Ssh.CurrentUser}' не найдено публичных ключей в ~/.ssh/authorized_keys. Отключить вход по паролю всё равно?"),
+                T("Disable anyway", "Всё равно отключить"),
                 Color.Error);
             if (!proceed) return;
             forceNoKeys = true;
         }
 
         var req = new SshConfigUpdateRequest(_sshAuthMode, _sshRootPolicy, _sshPort, forceNoKeys, _sshOpenUfw);
-        await RunActionAsync(() => SystemService.UpdateSshConfigAsync(req, session), "Настройки SSH применены.");
+        await RunActionAsync(() => SystemService.UpdateSshConfigAsync(req, session), T("SSH settings applied.", "Настройки SSH применены."));
     }
 
     private async Task SaveLocaleAsync()
     {
         if (SessionState.Session is not { } session) return;
         var req = new LocaleUpdateRequest(_selectedLang, _selectedLocalesToGenerate.ToList());
-        await RunActionAsync(() => SystemService.UpdateLocaleAsync(req, session), "Системная локаль обновлена.");
+        await RunActionAsync(() => SystemService.UpdateLocaleAsync(req, session), T("System locale updated.", "Системная локаль обновлена."));
     }
 
     private async Task SaveTimezoneAsync()
     {
         if (SessionState.Session is not { } session) return;
-        await RunActionAsync(() => SystemService.SetTimezoneAsync(_selectedTimezone, session), "Часовой пояс изменён.");
+        await RunActionAsync(() => SystemService.SetTimezoneAsync(_selectedTimezone, session), T("Timezone changed.", "Часовой пояс изменён."));
     }
 
     private async Task SaveNtpSettingsAsync()
     {
         if (SessionState.Session is not { } session) return;
         string[] servers = _customNtpText.Split([' ', ',', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        await RunActionAsync(() => SystemService.SetNtpSettingsAsync(new TimeNtpUpdateRequest(_ntpEnabled, servers), session), "Настройки NTP сохранены.");
+        await RunActionAsync(() => SystemService.SetNtpSettingsAsync(new TimeNtpUpdateRequest(_ntpEnabled, servers), session), T("NTP settings saved.", "Настройки NTP сохранены."));
     }
 
     private async Task SyncTimeNowAsync()
     {
         if (SessionState.Session is not { } session) return;
-        await RunActionAsync(() => SystemService.SyncTimeNowAsync(session), "Запущена синхронизация времени по сети.");
+        await RunActionAsync(() => SystemService.SyncTimeNowAsync(session), T("Network time sync started.", "Запущена синхронизация времени по сети."));
     }
 
     private async Task SetManualDateTimeAsync()
@@ -998,7 +1031,7 @@ else if (_snapshot is not null)
         if (SessionState.Session is not { } session) return;
         await RunActionAsync(
             () => SystemService.SetManualDateTimeAsync(new ManualDateTimeUpdateRequest(_manualDateTimeText, DisableNtpIfActive: true), session),
-            "Дата и время установлены вручную.");
+            T("Date and time set manually.", "Дата и время установлены вручную."));
     }
 
     private async Task ApplySwapAsync()
@@ -1007,33 +1040,35 @@ else if (_snapshot is not null)
         if (_swapSizeMb == 0)
         {
             bool confirmed = await ConfirmAsync(
-                "Отключение swap-файла",
-                "Управляемый файл подкачки utools.swap будет отключён и удалён. Продолжить?",
-                "Отключить",
+                T("Disable swap file", "Отключение swap-файла"),
+                T("The managed utools.swap file will be disabled and removed. Continue?", "Управляемый файл подкачки utools.swap будет отключён и удалён. Продолжить?"),
+                T("Disable", "Отключить"),
                 Color.Warning);
             if (!confirmed) return;
         }
 
         await RunActionAsync(
             () => SystemService.ConfigureSwapAsync(new SwapConfigureRequest(_swapMountPoint, _swapSizeMb, _swappiness), session),
-            _swapSizeMb == 0 ? "Файл подкачки отключён." : $"Файл подкачки ({_swapSizeMb} МБ) настроен.");
+            _swapSizeMb == 0
+                ? T("Swap file disabled.", "Файл подкачки отключён.")
+                : T($"Swap file ({_swapSizeMb} MB) configured.", $"Файл подкачки ({_swapSizeMb} МБ) настроен."));
     }
 
     private async Task ApplySwappinessAsync()
     {
         if (SessionState.Session is not { } session) return;
-        await RunActionAsync(() => SystemService.SetSwappinessAsync(_swappiness, session), $"Параметр vm.swappiness={_swappiness} применён.");
+        await RunActionAsync(() => SystemService.SetSwappinessAsync(_swappiness, session), T($"vm.swappiness={_swappiness} applied.", $"Параметр vm.swappiness={_swappiness} применён."));
     }
 
     private async Task ConfirmPowerActionAsync(SystemPowerAction action)
     {
         bool isReboot = action == SystemPowerAction.RebootNow;
         bool confirmed = await ConfirmAsync(
-            isReboot ? "Перезагрузка системы" : "Выключение системы",
+            isReboot ? T("Reboot system", "Перезагрузка системы") : T("Power off system", "Выключение системы"),
             isReboot
-                ? "Система будет немедленно перезагружена. Связь с веб-интерфейсом прервётся."
-                : "Система будет немедленно выключена.",
-            isReboot ? "Перезагрузить" : "Выключить",
+                ? T("The system will reboot immediately. The web UI connection will drop.", "Система будет немедленно перезагружена. Связь с веб-интерфейсом прервётся.")
+                : T("The system will power off immediately.", "Система будет немедленно выключена."),
+            isReboot ? T("Reboot", "Перезагрузить") : T("Power off", "Выключить"),
             isReboot ? Color.Warning : Color.Error);
         if (!confirmed) return;
 
@@ -1045,9 +1080,9 @@ else if (_snapshot is not null)
         if (SessionState.Session is not { } session) return;
         string msg = action switch
         {
-            SystemPowerAction.RebootNow => "Команда перезагрузки отправлена.",
-            SystemPowerAction.PowerOffNow => "Команда выключения отправлена.",
-            _ => "Запланированное выключение отменено."
+            SystemPowerAction.RebootNow => T("Reboot command sent.", "Команда перезагрузки отправлена."),
+            SystemPowerAction.PowerOffNow => T("Power-off command sent.", "Команда выключения отправлена."),
+            _ => T("Scheduled shutdown cancelled.", "Запланированное выключение отменено.")
         };
         await RunActionAsync(() => SystemService.ExecutePowerActionAsync(action, session), msg);
     }
@@ -1061,9 +1096,9 @@ else if (_snapshot is not null)
             if (tasks.Count > 0)
             {
                 bool proceed = await ConfirmAsync(
-                    "Идут фоновые задачи",
-                    $"Сейчас выполняются фоновые задачи ({tasks.Count}): {string.Join("; ", tasks)}. Перезапуск прервёт их. Продолжить?",
-                    "Перезапустить",
+                    T("Background tasks running", "Идут фоновые задачи"),
+                    T($"Background tasks are running ({tasks.Count}): {string.Join("; ", tasks)}. Restarting will interrupt them. Continue?", $"Сейчас выполняются фоновые задачи ({tasks.Count}): {string.Join("; ", tasks)}. Перезапуск прервёт их. Продолжить?"),
+                    T("Restart", "Перезапустить"),
                     Color.Error);
                 if (!proceed) return;
             }
@@ -1078,7 +1113,7 @@ else if (_snapshot is not null)
             if (!res.Succeeded || res.Value is null)
             {
                 _errorCode = res.ErrorCode;
-                _error = res.ErrorMessage ?? "Не удалось сохранить настройки панели UTools.";
+                _error = res.ErrorMessage ?? T("Failed to save UTools Panel settings.", "Не удалось сохранить настройки панели UTools.");
                 return;
             }
 
@@ -1090,8 +1125,8 @@ else if (_snapshot is not null)
 
             Snackbar.Add(
                 res.Value.RestartScheduled
-                    ? $"Настройки сохранены. Перезапуск запланирован. Новый адрес: {res.Value.TargetUrl}"
-                    : $"Настройки UTools сохранены. Адрес: {res.Value.TargetUrl}",
+                    ? T($"Settings saved. Restart scheduled. New URL: {res.Value.TargetUrl}", $"Настройки сохранены. Перезапуск запланирован. Новый адрес: {res.Value.TargetUrl}")
+                    : T($"UTools settings saved. URL: {res.Value.TargetUrl}", $"Настройки UTools сохранены. Адрес: {res.Value.TargetUrl}"),
                 res.Value.RestartScheduled ? Severity.Info : Severity.Success);
 
             await LoadSnapshotAsync();
@@ -1108,15 +1143,15 @@ else if (_snapshot is not null)
         if (!accepted)
         {
             bool force = await ConfirmAsync(
-                "Активные фоновые задачи",
-                $"Перед остановкой обнаружены активные фоновые задачи: {string.Join("; ", blocking)}. Всё равно завершить работу UTools?",
-                "Завершить принудительно",
+                T("Active background tasks", "Активные фоновые задачи"),
+                T($"Active background tasks detected before stopping: {string.Join("; ", blocking)}. Stop UTools anyway?", $"Перед остановкой обнаружены активные фоновые задачи: {string.Join("; ", blocking)}. Всё равно завершить работу UTools?"),
+                T("Force stop", "Завершить принудительно"),
                 Color.Error);
             if (!force) return;
             LifecycleMonitor.RequestManualShutdown(force: true);
         }
 
-        Snackbar.Add("UTools завершает работу...", Severity.Warning);
+        Snackbar.Add(T("Stopping UTools...", "UTools завершает работу..."), Severity.Warning);
     }
 
     private async Task RunActionAsync(Func<Task<ModuleResult>> action, string successMessage)
@@ -1129,7 +1164,7 @@ else if (_snapshot is not null)
             if (!res.Succeeded)
             {
                 _errorCode = res.ErrorCode;
-                _error = res.ErrorMessage ?? "Операция завершилась с ошибкой.";
+                _error = res.ErrorMessage ?? T("Operation failed.", "Операция завершилась с ошибкой.");
                 return;
             }
 

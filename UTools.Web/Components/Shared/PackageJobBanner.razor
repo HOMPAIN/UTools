@@ -22,12 +22,12 @@
                 </MudChip>
                 <MudText Typo="Typo.subtitle1"><b>@job.Title</b></MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Инициатор: @job.InitiatedBy • @UiText.Duration(elapsed)
+                    @T("Initiated by:", "Инициатор:") @job.InitiatedBy • @UiText.Duration(elapsed)
                 </MudText>
                 <MudSpacer />
                 @if (isRunning)
                 {
-                    <MudTooltip Text="@(job.CanCancel ? "Прервать выполнение операции" : "Отмена недоступна после начала работы dpkg")">
+                    <MudTooltip Text="@(job.CanCancel ? T("Cancel operation", "Прервать выполнение операции") : T("Cancellation is unavailable after dpkg has started", "Отмена недоступна после начала работы dpkg"))">
                         <span class="d-inline-block">
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Warning"
@@ -35,7 +35,7 @@
                                        StartIcon="@Icons.Material.Filled.Cancel"
                                        OnClick="CancelJob"
                                        Disabled="@(!job.CanCancel || _cancelling)">
-                                Отменить
+                                @T("Cancel", "Отменить")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -46,7 +46,7 @@
                                Size="Size.Small"
                                StartIcon="@Icons.Material.Filled.Close"
                                OnClick="@(() => Dismiss(job.JobId))">
-                        Скрыть
+                        @T("Dismiss", "Скрыть")
                     </MudButton>
                 }
             </MudStack>
@@ -78,10 +78,10 @@
             }
 
             <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
-                <MudExpansionPanel Text="@($"Лог выполнения ({job.LogLines.Count})")">
+                <MudExpansionPanel Text="@T($"Execution log ({job.LogLines.Count})", $"Лог выполнения ({job.LogLines.Count})")">
                     @if (job.LogLines.Count == 0)
                     {
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Ожидание вывода…</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Waiting for output…", "Ожидание вывода…")</MudText>
                     }
                     else
                     {
@@ -137,7 +137,7 @@
         if (!res.Succeeded)
         {
             _cancelling = false;
-            Snackbar.Add(res.ErrorMessage ?? "Не удалось отменить операцию.", Severity.Warning);
+            Snackbar.Add(res.ErrorMessage ?? T("Failed to cancel operation.", "Не удалось отменить операцию."), Severity.Warning);
         }
     }
 

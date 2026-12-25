@@ -2,26 +2,46 @@
 @inject ILinuxAuthService AuthService
 @inject WebSessionState SessionState
 @inject LoginThrottle Throttle
+@inject UiLanguageService LanguageService
 @inject ILogger<LoginForm> Logger
 
 <div class="utools-login-wrapper">
     <MudPaper Elevation="3" Class="pa-8 utools-login-card">
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3" Class="mb-6">
-            <img src="icon.png" alt="UTools" class="utools-login-icon" width="52" height="52" />
-            <MudStack Spacing="0">
+        <MudStack Spacing="1" Class="mb-6">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                <img src="icon.png" alt="UTools" class="utools-login-icon" width="52" height="52" />
                 <MudText Typo="Typo.h4">UTools</MudText>
-                <MudText Typo="Typo.body2" Color="Color.Secondary">Вход под системной учётной записью Linux</MudText>
+                <MudSpacer />
+                <MudSelect T="UiLanguage"
+                           Value="LanguageService.CurrentLanguage"
+                           ValueChanged="OnLanguageChanged"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Dense="true"
+                           Adornment="Adornment.Start"
+                           AdornmentIcon="@Icons.Material.Filled.Language"
+                           Style="max-width: 145px;"
+                           aria-label="@T("Interface language", "Язык интерфейса")"
+                           ToStringFunc="NativeName">
+                    @foreach (UiLanguage lang in SupportedLanguages)
+                    {
+                        <MudSelectItem T="UiLanguage" Value="@lang">@NativeName(lang)</MudSelectItem>
+                    }
+                </MudSelect>
             </MudStack>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                @T("Sign in with your Linux system account", "Вход под системной учётной записью Linux")
+            </MudText>
         </MudStack>
 
         <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Text" Class="mb-4">
-            Соединение не шифруется (HTTP). Используйте только в доверенной сети.
+            @T("Connection is unencrypted (HTTP). Use only on a trusted network.", "Соединение не шифруется (HTTP). Используйте только в доверенной сети.")
         </MudAlert>
 
         <form @onsubmit="SignInAsync">
             <MudStack Spacing="4">
                 <MudTextField @bind-Value="_username"
-                              Label="Логин"
+                              Label="@T("Username", "Логин")"
                               Variant="Variant.Outlined"
                               Immediate="true"
                               Disabled="_busy"
@@ -31,7 +51,7 @@
                               AdornmentIcon="@Icons.Material.Filled.Person" />
 
                 <MudTextField @bind-Value="_password"
-                              Label="Пароль"
+                              Label="@T("Password", "Пароль")"
                               Variant="Variant.Outlined"
                               InputType="InputType.Password"
                               Immediate="true"
@@ -40,9 +60,9 @@
                               Adornment="Adornment.Start"
                               AdornmentIcon="@Icons.Material.Filled.Lock" />
 
-                @if (_error is not null)
+                @if (ErrorMessage is { } errorMsg)
                 {
-                    <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+                    <MudAlert Severity="Severity.Error" Dense="true">@errorMsg</MudAlert>
                 }
 
                 <MudButton ButtonType="ButtonType.Submit"
@@ -54,11 +74,11 @@
                     @if (_busy)
                     {
                         <MudProgressCircular Class="mr-3" Size="Size.Small" Indeterminate="true" />
-                        <span>Проверка…</span>
+                        <span>@T("Checking…", "Проверка…")</span>
                     }
                     else
                     {
-                        <span>Войти</span>
+                        <span>@T("Sign in", "Войти")</span>
                     }
                 </MudButton>
             </MudStack>
@@ -67,15 +87,50 @@
 </div>
 
 @code {
+    private enum LoginErrorKind
+    {
+        None,
+        Timeout,
+        InternalError,
+        Cancelled,
+        ToolsNotFound,
+        NotLinux,
+        InvalidCredentials
+    }
+
     private static readonly TimeSpan LoginTimeout = TimeSpan.FromSeconds(30);
 
     private readonly CancellationTokenSource _lifetimeCts = new();
     private string _username = string.Empty;
     private string _password = string.Empty;
-    private string? _error;
+    private LoginErrorKind _errorKind;
     private bool _busy;
 
     private bool CanSubmit => !string.IsNullOrWhiteSpace(_username) && !string.IsNullOrEmpty(_password);
+
+    private string? ErrorMessage => _errorKind switch
+    {
+        LoginErrorKind.None => null,
+        LoginErrorKind.Timeout => T("Password verification timed out.", "Превышено время ожидания проверки пароля."),
+        LoginErrorKind.InternalError => T("Internal sign-in error. Check server logs for details.", "Внутренняя ошибка при входе. Подробности в журнале сервера."),
+        LoginErrorKind.Cancelled => T("Sign-in cancelled.", "Вход отменён."),
+        LoginErrorKind.ToolsNotFound => T("Password verification utilities (script / su) were not found on the server.", "На сервере не найдены утилиты для проверки пароля (script / su)."),
+        LoginErrorKind.NotLinux => T("Sign-in is only supported when running on Linux.", "Вход возможен только при запуске сервера на Linux."),
+        // Do not distinguish "unknown user" from "wrong password".
+        _ => T("Invalid username or password.", "Неверный логин или пароль.")
+    };
+
+    protected override void OnInitialized()
+    {
+        LanguageService.Changed += OnExternalLanguageChanged;
+    }
+
+    private void OnLanguageChanged(UiLanguage lang)
+    {
+        LanguageService.SetLanguage(lang);
+    }
+
+    private void OnExternalLanguageChanged() => _ = InvokeAsync(StateHasChanged);
 
     private async Task SignInAsync()
     {
@@ -85,7 +140,7 @@
         }
 
         _busy = true;
-        _error = null;
+        _errorKind = LoginErrorKind.None;
         string username = _username.Trim();
         char[] passwordChars = _password.ToCharArray();
         _password = string.Empty;
@@ -109,7 +164,7 @@
 
             result.Session?.Dispose();
             Logger.LogWarning("Web login failed for user {Username}: {FailureKind}.", username, result.FailureKind);
-            _error = DescribeFailure(result);
+            _errorKind = ClassifyFailure(result);
         }
         catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
         {
@@ -117,12 +172,12 @@
         }
         catch (OperationCanceledException)
         {
-            _error = "Превышено время ожидания проверки пароля.";
+            _errorKind = LoginErrorKind.Timeout;
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Unexpected error during web login for user {Username}.", username);
-            _error = "Внутренняя ошибка при входе. Подробности в журнале сервера.";
+            _errorKind = LoginErrorKind.InternalError;
         }
         finally
         {
@@ -131,20 +186,18 @@
         }
     }
 
-    private static string DescribeFailure(AuthResult result) => result.FailureKind switch
+    private static LoginErrorKind ClassifyFailure(AuthResult result) => result.FailureKind switch
     {
-        UTools.CommandRunner.Models.CommandFailureKind.TimedOut => "Превышено время ожидания проверки пароля.",
-        UTools.CommandRunner.Models.CommandFailureKind.Cancelled => "Вход отменён.",
-        UTools.CommandRunner.Models.CommandFailureKind.CommandNotFound =>
-            "На сервере не найдены утилиты для проверки пароля (script / su).",
-        UTools.CommandRunner.Models.CommandFailureKind.NonZeroExit when !OperatingSystem.IsLinux() =>
-            "Вход возможен только при запуске сервера на Linux.",
-        // Do not distinguish "unknown user" from "wrong password".
-        _ => "Неверный логин или пароль."
+        UTools.CommandRunner.Models.CommandFailureKind.TimedOut => LoginErrorKind.Timeout,
+        UTools.CommandRunner.Models.CommandFailureKind.Cancelled => LoginErrorKind.Cancelled,
+        UTools.CommandRunner.Models.CommandFailureKind.CommandNotFound => LoginErrorKind.ToolsNotFound,
+        UTools.CommandRunner.Models.CommandFailureKind.NonZeroExit when !OperatingSystem.IsLinux() => LoginErrorKind.NotLinux,
+        _ => LoginErrorKind.InvalidCredentials
     };
 
     public void Dispose()
     {
+        LanguageService.Changed -= OnExternalLanguageChanged;
         _password = string.Empty;
         _lifetimeCts.Cancel();
         _lifetimeCts.Dispose();

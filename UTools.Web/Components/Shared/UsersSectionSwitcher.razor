@@ -3,12 +3,12 @@
                StartIcon="@Icons.Material.Filled.People"
                Variant="@(!IsGroups ? Variant.Filled : Variant.Outlined)"
                Color="Color.Primary"
-               DropShadow="false">Пользователи</MudButton>
+               DropShadow="false">@T("Users", "Пользователи")</MudButton>
     <MudButton Href="/groups"
                StartIcon="@Icons.Material.Filled.Groups"
                Variant="@(IsGroups ? Variant.Filled : Variant.Outlined)"
                Color="Color.Primary"
-               DropShadow="false">Группы</MudButton>
+               DropShadow="false">@T("Groups", "Группы")</MudButton>
 </MudStack>
 
 @code {

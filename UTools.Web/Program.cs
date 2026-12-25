@@ -99,8 +99,11 @@ builder.Services.AddSingleton<BackupDownloadTicketService>();
 builder.Services.AddSingleton<LogDownloadTicketService>();
 builder.Services.AddSingleton<UToolsLifecycleMonitor>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UToolsLifecycleMonitor>());
+builder.Services.AddSingleton<UiLanguageService>();
 
 var app = builder.Build();
+// Initialize UiLang.Current from persisted preferences before handling the first request.
+_ = app.Services.GetRequiredService<UiLanguageService>();
 if (selfSignedCert is not null)
 {
     app.Lifetime.ApplicationStopped.Register(() => selfSignedCert.Dispose());
@@ -138,7 +141,7 @@ app.MapGet("/api/backups/download/{token}", async (
             .GetDownloadMetadataAsync(backupId, clonedSession, context.RequestAborted);
         if (!metaRes.Succeeded)
         {
-            string err = metaRes.ErrorMessage ?? "Не удалось подготовить скачивание резервной копии.";
+            string err = metaRes.ErrorMessage ?? UiLang.T("Failed to prepare backup download.", "Не удалось подготовить скачивание резервной копии.");
             return metaRes.ErrorCode switch
             {
                 ModuleErrorCode.NotFound => Results.Text(err, "text/plain; charset=utf-8", statusCode: StatusCodes.Status404NotFound),
@@ -167,7 +170,7 @@ app.MapGet("/api/backups/download/{token}", async (
             context.Response.StatusCode = StatusCodes.Status500InternalServerError;
             context.Response.ContentType = "text/plain; charset=utf-8";
             await context.Response.WriteAsync(
-                streamRes.ErrorMessage ?? "Ошибка потоковой передачи резервной копии.",
+                streamRes.ErrorMessage ?? UiLang.T("Error streaming backup download.", "Ошибка потоковой передачи резервной копии."),
                 context.RequestAborted);
         }
 
@@ -207,7 +210,7 @@ app.MapGet("/api/logs/download/{token}", async (
             .BuildExportArchiveAsync(exportRequest, zipFile, clonedSession, context.RequestAborted);
         if (!exportRes.Succeeded || exportRes.Value is null)
         {
-            string err = exportRes.ErrorMessage ?? "Не удалось сформировать архив логов.";
+            string err = exportRes.ErrorMessage ?? UiLang.T("Failed to build log archive.", "Не удалось сформировать архив логов.");
             return exportRes.ErrorCode switch
             {
                 ModuleErrorCode.ValidationError => Results.Text(err, "text/plain; charset=utf-8", statusCode: StatusCodes.Status400BadRequest),

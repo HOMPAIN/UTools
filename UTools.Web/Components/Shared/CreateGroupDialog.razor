@@ -6,18 +6,18 @@
     <DialogContent>
         <MudStack Spacing="3">
             <MudTextField @bind-Value="_name"
-                          Label="Имя группы"
+                          Label="@T("Group name", "Имя группы")"
                           Required="true"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Immediate="true"
                           AutoFocus="true"
                           Disabled="_busy"
-                          HelperText="строчные латинские буквы, цифры, _, -" />
+                          HelperText="@T("lowercase Latin letters, digits, _, -", "строчные латинские буквы, цифры, _, -")" />
 
             <MudNumericField T="int?"
                              @bind-Value="_gid"
-                             Label="GID (необязательно)"
+                             Label="@T("GID (optional)", "GID (необязательно)")"
                              Variant="Variant.Outlined"
                              Margin="Margin.Dense"
                              Min="1"
@@ -25,18 +25,18 @@
 
             <MudCheckBox T="bool"
                          @bind-Value="_isSystemGroup"
-                         Label="Системная группа (-r)"
+                         Label="@T("System group (-r)", "Системная группа (-r)")"
                          Color="Color.Primary"
                          Disabled="_busy" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось создать группу" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to create group", "Не удалось создать группу")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -44,11 +44,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Создание…</span>
+                <span>@T("Creating…", "Создание…")</span>
             }
             else
             {
-                <span>Создать</span>
+                <span>@T("Create", "Создать")</span>
             }
         </MudButton>
     </DialogActions>
@@ -78,7 +78,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия не активна.";
+            _error = T("Session is not active.", "Сессия не активна.");
             _errorCode = ModuleErrorCode.AuthenticationFailed;
             return;
         }
@@ -97,7 +97,7 @@
                 return;
             }
 
-            _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+            _error = result.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
             _errorCode = result.ErrorCode;
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)

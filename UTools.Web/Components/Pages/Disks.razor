@@ -10,7 +10,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 
-<PageTitle>Диски — UTools</PageTitle>
+<PageTitle>@T("Disks — UTools", "Диски — UTools")</PageTitle>
 
 @{
     bool isAuthenticated = SessionState.IsAuthenticated;
@@ -19,11 +19,11 @@
     bool mutateDisabled = !isAuthenticated || !canSudo || jobRunning || _actionBusy;
 
     string mutateTooltip = !isAuthenticated
-        ? "Выполните вход в систему"
+        ? T("Please sign in first", "Выполните вход в систему")
         : !canSudo
-            ? "Требуются права sudo"
+            ? T("sudo privileges required", "Требуются права sudo")
             : jobRunning
-                ? "Дождитесь завершения текущей фоновой операции с дисками"
+                ? T("Wait for the current background disk operation to finish", "Дождитесь завершения текущей фоновой операции с дисками")
                 : string.Empty;
 
     DiskSummaryDto? selectedDisk = GetSelectedDisk();
@@ -33,9 +33,9 @@
 <MudPaper Outlined="true" Class="pa-3 mb-3">
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
         <MudIcon Icon="@Icons.Material.Filled.Storage" Color="Color.Primary" />
-        <MudText Typo="Typo.subtitle1"><b>Управление дисками</b></MudText>
+        <MudText Typo="Typo.subtitle1"><b>@T("Disk Management", "Управление дисками")</b></MudText>
         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
-            Накопителей: @_disks.Count
+            @T($"Drives: {_disks.Count}", $"Накопителей: {_disks.Count}")
         </MudChip>
         @if (_capabilities is not null)
         {
@@ -52,7 +52,7 @@
         @if (!canSudo)
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
-                Режим только чтения (нет sudo)
+                @T("Read-only mode (no sudo)", "Режим только чтения (нет sudo)")
             </MudChip>
         }
         <MudButton Variant="Variant.Outlined"
@@ -60,7 +60,7 @@
                    StartIcon="@Icons.Material.Filled.Refresh"
                    OnClick="RefreshActiveTabAsync"
                    Disabled="@(_disksLoading || _mountsLoading || _raidLoading || _healthLoading)">
-            Обновить
+            @T("Refresh", "Обновить")
         </MudButton>
     </MudStack>
 </MudPaper>
@@ -74,10 +74,10 @@
          ActivePanelIndexChanged="OnTabIndexChangedAsync">
 
     @* ===================== TAB 0: DISKS & PARTITIONS ===================== *@
-    <MudTabPanel Text="Диски и разметка" Icon="@Icons.Material.Filled.Storage">
+    <MudTabPanel Text="@T("Disks & Partitions", "Диски и разметка")" Icon="@Icons.Material.Filled.Storage">
         @if (_disksError is not null)
         {
-            <ErrorAlert Title="Не удалось загрузить список дисков" Code="_disksErrorCode" Message="@_disksError" />
+            <ErrorAlert Title="@T("Failed to load disk list", "Не удалось загрузить список дисков")" Code="_disksErrorCode" Message="@_disksError" />
         }
 
         @if (_disksLoading && _disks.Count == 0)
@@ -87,7 +87,7 @@
         else if (_disks.Count == 0 && _disksError is null)
         {
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-                Блочные устройства не обнаружены.
+                @T("No block devices detected.", "Блочные устройства не обнаружены.")
             </MudAlert>
         }
         else
@@ -108,7 +108,7 @@
                                                  Color="@(isSelected ? Color.Primary : Color.Default)"
                                                  Class="flex-shrink-0" />
                                         <MudText Typo="Typo.subtitle2" Class="utools-disk-card-title">
-                                            <b>@disk.DisplayName</b>
+                                            <b>@UiText.DiskDisplayName(disk.DisplayName)</b>
                                         </MudText>
                                         <MudText Typo="Typo.body2" Class="utools-disk-card-size">
                                             <b>@UiText.FormatBytes(disk.SizeBytes)</b>
@@ -132,7 +132,7 @@
                                             @($"{temp} °C")
                                         </MudChip>
                                     }
-                                    <MudTooltip Text="@(disk.HealthReason ?? UiText.DiskHealthStateName(disk.HealthState))" Arrow="true">
+                                    <MudTooltip Text="@(disk.HealthReason is not null ? UiText.SmartSummaryText(disk.HealthReason) : UiText.DiskHealthStateName(disk.HealthState))" Arrow="true">
                                         <MudChip T="string"
                                                  Size="Size.Small"
                                                  Color="@UiText.DiskHealthStateColor(disk.HealthState)"
@@ -142,9 +142,9 @@
                                     </MudTooltip>
                                     @if (disk.IsSystemProtected)
                                     {
-                                        <MudTooltip Text="@(disk.ProtectionReason ?? "Системный диск защищён")" Arrow="true">
+                                        <MudTooltip Text="@(disk.ProtectionReason is not null ? UiText.DiskProtectionReason(disk.ProtectionReason) : T("System disk is protected", "Системный диск защищён"))" Arrow="true">
                                             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">
-                                                Защищён
+                                                @T("Protected", "Защищён")
                                             </MudChip>
                                         </MudTooltip>
                                     }
@@ -159,7 +159,7 @@
                     @if (selectedDisk is null)
                     {
                         <MudPaper Outlined="true" Class="pa-4">
-                            <MudText Typo="Typo.body1" Color="Color.Secondary">Выберите накопитель слева для просмотра разметки.</MudText>
+                            <MudText Typo="Typo.body1" Color="Color.Secondary">@T("Select a drive on the left to view its partition layout.", "Выберите накопитель слева для просмотра разметки.")</MudText>
                         </MudPaper>
                     }
                     else
@@ -170,7 +170,7 @@
                                     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
                                         <MudIcon Icon="@UiText.DiskMediaKindIcon(selectedDisk.MediaKind)" Color="Color.Primary" />
                                         <div>
-                                            <MudText Typo="Typo.h6"><b>@selectedDisk.DisplayName</b></MudText>
+                                            <MudText Typo="Typo.h6"><b>@UiText.DiskDisplayName(selectedDisk.DisplayName)</b></MudText>
                                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
                                                 @selectedDisk.DevicePath • @UiText.DiskMediaKindName(selectedDisk.MediaKind)
                                             </MudText>
@@ -181,11 +181,11 @@
                                             string initTip = !string.IsNullOrEmpty(mutateTooltip)
                                                 ? mutateTooltip
                                                 : selectedDisk.IsSystemProtected
-                                                    ? (selectedDisk.ProtectionReason ?? "Системный диск защищён от переразметки")
+                                                    ? (selectedDisk.ProtectionReason is not null ? UiText.DiskProtectionReason(selectedDisk.ProtectionReason) : T("System disk is protected from repartitioning", "Системный диск защищён от переразметки"))
                                                     : selectedDisk.IsReadOnly
-                                                        ? "Устройство доступно только для чтения"
+                                                        ? T("Device is read-only", "Устройство доступно только для чтения")
                                                         : !selectedDisk.CanInitializeTable
-                                                            ? "Для переразметки сначала размонтируйте все разделы диска"
+                                                            ? T("Unmount all partitions on this drive before creating a partition table", "Для переразметки сначала размонтируйте все разделы диска")
                                                             : string.Empty;
 
                                             bool showEject = selectedDisk.CanEject || ((selectedDisk.IsUsb || selectedDisk.IsRemovable) && selectedDisk.BusKind is not (DiskBusKind.Loop or DiskBusKind.Raid));
@@ -193,9 +193,9 @@
                                             string ejectTip = !string.IsNullOrEmpty(mutateTooltip)
                                                 ? mutateTooltip
                                                 : selectedDisk.IsSystemProtected
-                                                    ? (selectedDisk.ProtectionReason ?? "Системный диск нельзя извлечь")
+                                                    ? (selectedDisk.ProtectionReason is not null ? UiText.DiskProtectionReason(selectedDisk.ProtectionReason) : T("System disk cannot be ejected", "Системный диск нельзя извлечь"))
                                                     : !selectedDisk.CanEject
-                                                        ? "Безопасное извлечение недоступно для данного накопителя"
+                                                        ? T("Safe eject is not available for this drive", "Безопасное извлечение недоступно для данного накопителя")
                                                         : string.Empty;
 
                                             bool showDetach = selectedDisk.BusKind == DiskBusKind.Loop || selectedDisk.CanDetachLoop;
@@ -203,7 +203,7 @@
                                             string detachTip = !string.IsNullOrEmpty(mutateTooltip)
                                                 ? mutateTooltip
                                                 : !selectedDisk.CanDetachLoop
-                                                    ? "Сначала размонтируйте все разделы образа"
+                                                    ? T("Unmount all image partitions first", "Сначала размонтируйте все разделы образа")
                                                     : string.Empty;
                                         }
                                         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
@@ -217,7 +217,7 @@
                                                                    StartIcon="@Icons.Material.Filled.Eject"
                                                                    Disabled="ejectDisabled"
                                                                    OnClick="@(() => EjectDiskAsync(selectedDisk))">
-                                                            Безопасно извлечь
+                                                            @T("Safely eject", "Безопасно извлечь")
                                                         </MudButton>
                                                     </span>
                                                 </MudTooltip>
@@ -232,7 +232,7 @@
                                                                    StartIcon="@Icons.Material.Filled.LinkOff"
                                                                    Disabled="detachDisabled"
                                                                    OnClick="@(() => DetachLoopAsync(selectedDisk))">
-                                                            Отключить образ
+                                                            @T("Detach image", "Отключить образ")
                                                         </MudButton>
                                                     </span>
                                                 </MudTooltip>
@@ -245,7 +245,7 @@
                                                                StartIcon="@Icons.Material.Filled.TableChart"
                                                                Disabled="initDisabled"
                                                                OnClick="@(() => OpenInitializeDiskDialogAsync(selectedDisk))">
-                                                        Создать таблицу разделов
+                                                        @T("Create partition table", "Создать таблицу разделов")
                                                     </MudButton>
                                                 </span>
                                             </MudTooltip>
@@ -254,19 +254,19 @@
 
                                     <MudGrid Spacing="2">
                                         <MudItem xs="6" sm="3">
-                                            <MudText Typo="Typo.caption" Color="Color.Secondary">Объём</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Capacity", "Объём")</MudText>
                                             <MudText Typo="Typo.body2"><b>@UiText.FormatBytes(selectedDisk.SizeBytes)</b></MudText>
                                         </MudItem>
                                         <MudItem xs="6" sm="3">
-                                            <MudText Typo="Typo.caption" Color="Color.Secondary">Таблица разделов</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Partition table", "Таблица разделов")</MudText>
                                             <MudText Typo="Typo.body2"><b>@UiText.PartitionTableKindName(selectedDisk.PartitionTable)</b></MudText>
                                         </MudItem>
                                         <MudItem xs="6" sm="3">
-                                            <MudText Typo="Typo.caption" Color="Color.Secondary">Секторы (лог./физ.)</MudText>
-                                            <MudText Typo="Typo.body2" Class="utools-mono">@selectedDisk.LogicalSectorSize / @selectedDisk.PhysicalSectorSize Б</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Sectors (log./phys.)", "Секторы (лог./физ.)")</MudText>
+                                            <MudText Typo="Typo.body2" Class="utools-mono">@selectedDisk.LogicalSectorSize / @selectedDisk.PhysicalSectorSize @T("B", "Б")</MudText>
                                         </MudItem>
                                         <MudItem xs="6" sm="3">
-                                            <MudText Typo="Typo.caption" Color="Color.Secondary">Серийный номер</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Serial number", "Серийный номер")</MudText>
                                             <MudText Typo="Typo.body2" Class="utools-mono utools-break">@UiText.OrDash(selectedDisk.Serial)</MudText>
                                         </MudItem>
                                     </MudGrid>
@@ -274,14 +274,14 @@
                                     @if (!string.IsNullOrWhiteSpace(selectedDisk.LoopBackingFile))
                                     {
                                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                            Файл образа: <span class="utools-mono">@selectedDisk.LoopBackingFile</span>
+                                            @T("Image file: ", "Файл образа: ")<span class="utools-mono">@selectedDisk.LoopBackingFile</span>
                                         </MudText>
                                     }
 
                                     @if (selectedDisk.IsSystemProtected)
                                     {
                                         <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
-                                            <b>Защищённый диск:</b> @(selectedDisk.ProtectionReason ?? "Содержит системные разделы ОС.")
+                                            <b>@T("Protected disk:", "Защищённый диск:")</b> @(selectedDisk.ProtectionReason is not null ? UiText.DiskProtectionReason(selectedDisk.ProtectionReason) : T("Contains system OS partitions.", "Содержит системные разделы ОС."))
                                         </MudAlert>
                                     }
 
@@ -306,22 +306,22 @@
                                         string createTip = !string.IsNullOrEmpty(mutateTooltip)
                                             ? mutateTooltip
                                             : !hasTable
-                                                ? "Сначала создайте таблицу разделов (GPT или MBR)"
+                                                ? T("Create a partition table (GPT or MBR) first", "Сначала создайте таблицу разделов (GPT или MBR)")
                                                 : selectedDisk.IsReadOnly
-                                                    ? "Устройство открыто только для чтения"
+                                                    ? T("Device is opened read-only", "Устройство открыто только для чтения")
                                                     : !hasPartTool
-                                                        ? "Не найдены утилиты parted или sfdisk"
+                                                        ? T("Neither parted nor sfdisk utility was found", "Не найдены утилиты parted или sfdisk")
                                                         : !canCreateGap
-                                                            ? "Свободная область меньше минимальных 4 МБ"
+                                                            ? T("Free region is smaller than the 4 MB minimum", "Свободная область меньше минимальных 4 МБ")
                                                             : string.Empty;
 
                                         <MudStack Spacing="2">
                                             <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
                                                 <MudIcon Icon="@Icons.Material.Filled.AddBox" Color="Color.Primary" />
                                                 <div>
-                                                    <MudText Typo="Typo.subtitle1"><b>Неразмеченное свободное пространство</b></MudText>
+                                                    <MudText Typo="Typo.subtitle1"><b>@T("Unallocated free space", "Неразмеченное свободное пространство")</b></MudText>
                                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                                        Размер: @UiText.FormatBytes(selectedSegment.SizeBytes) • Смещение: @UiText.FormatBytes(selectedSegment.StartBytes)
+                                                        @T("Size", "Размер"): @UiText.FormatBytes(selectedSegment.SizeBytes) • @T("Offset", "Смещение"): @UiText.FormatBytes(selectedSegment.StartBytes)
                                                     </MudText>
                                                 </div>
                                                 <MudSpacer />
@@ -332,7 +332,7 @@
                                                                    StartIcon="@Icons.Material.Filled.Add"
                                                                    Disabled="createDisabled"
                                                                    OnClick="@(() => OpenCreatePartitionDialogAsync(selectedDisk, selectedSegment))">
-                                                            Создать раздел
+                                                            @T("Create partition", "Создать раздел")
                                                         </MudButton>
                                                     </span>
                                                 </MudTooltip>
@@ -359,7 +359,7 @@
                                                 @if (part.IsMounted)
                                                 {
                                                     <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Folder">
-                                                        Смонтирован
+                                                        @T("Mounted", "Смонтирован")
                                                     </MudChip>
                                                 }
                                                 @if (part.HasFstabEntry)
@@ -373,25 +373,25 @@
                                             @if (part.IsSystemProtected)
                                             {
                                                 <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
-                                                    @(part.ProtectionReason ?? "Системный раздел защищён от разрушающих операций.")
+                                                    @(part.ProtectionReason is not null ? UiText.DiskProtectionReason(part.ProtectionReason) : T("System partition is protected from destructive operations.", "Системный раздел защищён от разрушающих операций."))
                                                 </MudAlert>
                                             }
 
                                             <MudGrid Spacing="2">
                                                 <MudItem xs="6" sm="3">
-                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Размер</MudText>
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Size", "Размер")</MudText>
                                                     <MudText Typo="Typo.body2"><b>@UiText.FormatBytes(part.SizeBytes)</b></MudText>
                                                 </MudItem>
                                                 <MudItem xs="6" sm="3">
-                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Файловая система</MudText>
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Filesystem", "Файловая система")</MudText>
                                                     <MudText Typo="Typo.body2" Class="utools-mono">@UiText.OrDash(part.Filesystem)</MudText>
                                                 </MudItem>
                                                 <MudItem xs="6" sm="3">
-                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Метка тома</MudText>
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Volume label", "Метка тома")</MudText>
                                                     <MudText Typo="Typo.body2">@UiText.OrDash(part.Label)</MudText>
                                                 </MudItem>
                                                 <MudItem xs="6" sm="3">
-                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Точка монтирования</MudText>
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Mount point", "Точка монтирования")</MudText>
                                                     <MudText Typo="Typo.body2" Class="utools-mono utools-break">@UiText.OrDash(part.PrimaryMountPoint)</MudText>
                                                 </MudItem>
                                                 @if (!string.IsNullOrWhiteSpace(part.Uuid))
@@ -405,7 +405,7 @@
                                                 {
                                                     <MudItem xs="12" sm="6">
                                                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                                            Занято: @UiText.FormatBytes(usedBytes) (@fsUse%) • Доступно: @UiText.FormatBytes(part.FsAvailableBytes ?? 0)
+                                                            @T("Used", "Занято"): @UiText.FormatBytes(usedBytes) (@fsUse%) • @T("Available", "Доступно"): @UiText.FormatBytes(part.FsAvailableBytes ?? 0)
                                                         </MudText>
                                                         <MudProgressLinear Value="@fsUse"
                                                                            Color="@(fsUse >= 90 ? Color.Error : fsUse >= 75 ? Color.Warning : Color.Primary)"
@@ -425,9 +425,9 @@
                                                     string mountTip = !string.IsNullOrEmpty(mutateTooltip)
                                                         ? mutateTooltip
                                                         : string.IsNullOrWhiteSpace(part.Filesystem)
-                                                            ? "Раздел не отформатирован"
+                                                            ? T("Partition is not formatted", "Раздел не отформатирован")
                                                             : isSpecialRole || isExtended
-                                                                ? "Специальный раздел нельзя смонтировать напрямую"
+                                                                ? T("Special partitions cannot be mounted directly", "Специальный раздел нельзя смонтировать напрямую")
                                                                 : string.Empty;
 
                                                     <MudTooltip Text="@mountTip" Disabled="@(!mountDisabled)">
@@ -438,7 +438,7 @@
                                                                        StartIcon="@Icons.Material.Filled.FolderOpen"
                                                                        Disabled="mountDisabled"
                                                                        OnClick="@(() => OpenMountPartitionDialogAsync(part))">
-                                                                Смонтировать
+                                                                @T("Mount", "Смонтировать")
                                                             </MudButton>
                                                         </span>
                                                     </MudTooltip>
@@ -449,7 +449,7 @@
                                                     string unmountTip = !string.IsNullOrEmpty(mutateTooltip)
                                                         ? mutateTooltip
                                                         : part.IsSystemProtected
-                                                            ? (part.ProtectionReason ?? "Системный раздел нельзя размонтировать")
+                                                            ? (part.ProtectionReason is not null ? UiText.DiskProtectionReason(part.ProtectionReason) : T("System partition cannot be unmounted", "Системный раздел нельзя размонтировать"))
                                                             : string.Empty;
 
                                                     <MudTooltip Text="@unmountTip" Disabled="@(!unmountDisabled)">
@@ -460,7 +460,7 @@
                                                                        StartIcon="@Icons.Material.Filled.Eject"
                                                                        Disabled="unmountDisabled"
                                                                        OnClick="@(() => UnmountTargetAsync(part.DevicePath))">
-                                                                Размонтировать
+                                                                @T("Unmount", "Размонтировать")
                                                             </MudButton>
                                                         </span>
                                                     </MudTooltip>
@@ -469,7 +469,7 @@
                                                                Size="Size.Small"
                                                                StartIcon="@Icons.Material.Filled.ManageSearch"
                                                                OnClick="@(() => OpenBusyProcessesDialogAsync(part.PrimaryMountPoint ?? part.DevicePath, allowUnmount: !part.IsSystemProtected))">
-                                                        Кто занимает?
+                                                        @T("Busy processes", "Кто занимает?")
                                                     </MudButton>
                                                 }
 
@@ -478,13 +478,13 @@
                                                     string formatTip = !string.IsNullOrEmpty(mutateTooltip)
                                                         ? mutateTooltip
                                                         : part.IsSystemProtected
-                                                            ? (part.ProtectionReason ?? "Системный раздел защищён от форматирования")
+                                                            ? (part.ProtectionReason is not null ? UiText.DiskProtectionReason(part.ProtectionReason) : T("System partition is protected from formatting", "Системный раздел защищён от форматирования"))
                                                             : part.IsMounted
-                                                                ? "Сначала размонтируйте раздел"
+                                                                ? T("Unmount the partition first", "Сначала размонтируйте раздел")
                                                                 : selectedDisk.IsReadOnly
-                                                                    ? "Диск открыт только для чтения"
+                                                                    ? T("Disk is opened read-only", "Диск открыт только для чтения")
                                                                     : isExtended
-                                                                        ? "Расширенный контейнер не форматируется"
+                                                                        ? T("Extended container cannot be formatted", "Расширенный контейнер не форматируется")
                                                                         : string.Empty;
                                                 }
                                                 <MudTooltip Text="@formatTip" Disabled="@(!formatDisabled)">
@@ -495,7 +495,7 @@
                                                                    StartIcon="@Icons.Material.Filled.CleaningServices"
                                                                    Disabled="formatDisabled"
                                                                    OnClick="@(() => OpenFormatPartitionDialogAsync(part))">
-                                                            Форматировать
+                                                            @T("Format", "Форматировать")
                                                         </MudButton>
                                                     </span>
                                                 </MudTooltip>
@@ -505,9 +505,9 @@
                                                     string labelTip = !string.IsNullOrEmpty(mutateTooltip)
                                                         ? mutateTooltip
                                                         : string.IsNullOrWhiteSpace(part.Filesystem)
-                                                            ? "У раздела нет файловой системы"
+                                                            ? T("Partition has no filesystem", "У раздела нет файловой системы")
                                                             : fsSupport is { CanLabel: false }
-                                                                ? $"Изменение метки для {part.Filesystem} не поддерживается"
+                                                                ? T($"Changing label is not supported for {part.Filesystem}", $"Изменение метки для {part.Filesystem} не поддерживается")
                                                                 : string.Empty;
                                                 }
                                                 <MudTooltip Text="@labelTip" Disabled="@(!labelDisabled)">
@@ -517,7 +517,7 @@
                                                                    StartIcon="@Icons.Material.Filled.Label"
                                                                    Disabled="labelDisabled"
                                                                    OnClick="@(() => OpenRenamePartitionDialogAsync(part))">
-                                                            Переименовать
+                                                            @T("Rename", "Переименовать")
                                                         </MudButton>
                                                     </span>
                                                 </MudTooltip>
@@ -527,9 +527,9 @@
                                                     string growTip = !string.IsNullOrEmpty(mutateTooltip)
                                                         ? mutateTooltip
                                                         : part.MaxGrowableAdditionalBytes < 4_194_304L
-                                                            ? "Нет свободного пространства сразу после этого раздела"
+                                                            ? T("No free space immediately after this partition", "Нет свободного пространства сразу после этого раздела")
                                                             : !part.CanGrow
-                                                                ? "Расширение этой ФС в текущем состоянии недоступно"
+                                                                ? T("Growing this filesystem is not available in its current state", "Расширение этой ФС в текущем состоянии недоступно")
                                                                 : string.Empty;
                                                 }
                                                 <MudTooltip Text="@growTip" Disabled="@(!growDisabled)">
@@ -540,7 +540,7 @@
                                                                    StartIcon="@Icons.Material.Filled.OpenInFull"
                                                                    Disabled="growDisabled"
                                                                    OnClick="@(() => OpenGrowPartitionDialogAsync(part))">
-                                                            Расширить
+                                                            @T("Grow", "Расширить")
                                                         </MudButton>
                                                     </span>
                                                 </MudTooltip>
@@ -550,11 +550,11 @@
                                                     string deleteTip = !string.IsNullOrEmpty(mutateTooltip)
                                                         ? mutateTooltip
                                                         : part.IsSystemProtected
-                                                            ? (part.ProtectionReason ?? "Системный раздел защищён от удаления")
+                                                            ? (part.ProtectionReason is not null ? UiText.DiskProtectionReason(part.ProtectionReason) : T("System partition is protected from deletion", "Системный раздел защищён от удаления"))
                                                             : part.IsMounted
-                                                                ? "Сначала размонтируйте раздел"
+                                                                ? T("Unmount the partition first", "Сначала размонтируйте раздел")
                                                                 : selectedDisk.IsReadOnly
-                                                                    ? "Диск открыт только для чтения"
+                                                                    ? T("Disk is opened read-only", "Диск открыт только для чтения")
                                                                     : string.Empty;
                                                 }
                                                 <MudTooltip Text="@deleteTip" Disabled="@(!deleteDisabled)">
@@ -565,7 +565,7 @@
                                                                    StartIcon="@Icons.Material.Filled.Delete"
                                                                    Disabled="deleteDisabled"
                                                                    OnClick="@(() => DeletePartitionAsync(part))">
-                                                            Удалить раздел
+                                                            @T("Delete partition", "Удалить раздел")
                                                         </MudButton>
                                                     </span>
                                                 </MudTooltip>
@@ -582,7 +582,7 @@
     </MudTabPanel>
 
     @* ===================== TAB 1: MOUNTS & FSTAB ===================== *@
-    <MudTabPanel Text="Монтирование и автозагрузка" Icon="@Icons.Material.Filled.FolderOpen">
+    <MudTabPanel Text="@T("Mounts & fstab", "Монтирование и автозагрузка")" Icon="@Icons.Material.Filled.FolderOpen">
         <MudPaper Outlined="true" Class="pa-3 mb-3">
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                 <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
@@ -592,7 +592,7 @@
                                    StartIcon="@Icons.Material.Filled.Album"
                                    Disabled="@(mutateDisabled || (_capabilities is { HasLosetup: false }))"
                                    OnClick="OpenAttachLoopImageDialogAsync">
-                            Подключить образ .iso/.img
+                            @T("Attach .iso/.img image", "Подключить образ .iso/.img")
                         </MudButton>
                     </span>
                 </MudTooltip>
@@ -603,7 +603,7 @@
                                    StartIcon="@Icons.Material.Filled.CloudQueue"
                                    Disabled="mutateDisabled"
                                    OnClick="@(() => OpenMountNetworkShareDialogAsync())">
-                            Подключить сетевой диск (SMB/NFS)
+                            @T("Mount network share (SMB/NFS)", "Подключить сетевой диск (SMB/NFS)")
                         </MudButton>
                     </span>
                 </MudTooltip>
@@ -612,10 +612,10 @@
 
         @if (_mountsError is not null)
         {
-            <ErrorAlert Title="Не удалось загрузить данные монтирования" Code="_mountsErrorCode" Message="@_mountsError" />
+            <ErrorAlert Title="@T("Failed to load mount data", "Не удалось загрузить данные монтирования")" Code="_mountsErrorCode" Message="@_mountsError" />
         }
 
-        <MudText Typo="Typo.subtitle1" Class="mb-2"><b>Активные и доступные тома</b></MudText>
+        <MudText Typo="Typo.subtitle1" Class="mb-2"><b>@T("Active and available volumes", "Активные и доступные тома")</b></MudText>
         <MudTable T="DiskMountEntryDto"
                   Items="@(_mountsOverview?.Entries ?? Array.Empty<DiskMountEntryDto>())"
                   Loading="_mountsLoading"
@@ -625,15 +625,15 @@
                   Breakpoint="Breakpoint.Sm"
                   Class="mb-4">
             <HeaderContent>
-                <MudTh>Устройство</MudTh>
-                <MudTh>ФС</MudTh>
-                <MudTh>Точка монтирования</MudTh>
-                <MudTh>Использование</MudTh>
+                <MudTh>@T("Device", "Устройство")</MudTh>
+                <MudTh>@T("FS", "ФС")</MudTh>
+                <MudTh>@T("Mount point", "Точка монтирования")</MudTh>
+                <MudTh>@T("Usage", "Использование")</MudTh>
                 <MudTh>fstab</MudTh>
-                <MudTh>Действия</MudTh>
+                <MudTh>@T("Actions", "Действия")</MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Устройство">
+                <MudTd DataLabel="@T("Device", "Устройство")">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="flex-wrap">
                         <MudText Typo="Typo.body2" Class="utools-mono utools-break"><b>@context.SourceDevice</b></MudText>
                         @if (context.IsNetworkMount)
@@ -645,17 +645,17 @@
                     </MudStack>
                     @if (!string.IsNullOrWhiteSpace(context.Label))
                     {
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Метка: @context.Label</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Label: ", "Метка: ")@context.Label</MudText>
                     }
                     @if (context.IsLoopMount && !string.IsNullOrWhiteSpace(context.LoopBackingFile))
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
-                            Образ: @context.LoopBackingFile
+                            @T("Image: ", "Образ: ")@context.LoopBackingFile
                         </MudText>
                     }
                 </MudTd>
-                <MudTd DataLabel="ФС" Class="utools-mono">@UiText.OrDash(context.Filesystem)</MudTd>
-                <MudTd DataLabel="Точка монтирования">
+                <MudTd DataLabel="@T("FS", "ФС")" Class="utools-mono">@UiText.OrDash(context.Filesystem)</MudTd>
+                <MudTd DataLabel="@T("Mount point", "Точка монтирования")">
                     @if (context.IsMounted && !string.IsNullOrWhiteSpace(context.MountPoint))
                     {
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
@@ -672,10 +672,10 @@
                     }
                     else
                     {
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Не смонтирован</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Not mounted", "Не смонтирован")</MudText>
                     }
                 </MudTd>
-                <MudTd DataLabel="Использование">
+                <MudTd DataLabel="@T("Usage", "Использование")">
                     @if (context.IsMounted && context.TotalBytes is { } total && context.UsedBytes is { } used && context.UsePercent is { } pct)
                     {
                         <MudStack Spacing="0" Style="min-width: 160px;">
@@ -700,14 +700,14 @@
                 <MudTd DataLabel="fstab">
                     @if (context.HasFstabEntry)
                     {
-                        <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">Да</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">@T("Yes", "Да")</MudChip>
                     }
                     else
                     {
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Нет</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("No", "Нет")</MudText>
                     }
                 </MudTd>
-                <MudTd DataLabel="Действия">
+                <MudTd DataLabel="@T("Actions", "Действия")">
                     <MudStack Row="true" Spacing="1">
                         @{
                             string devTarget = context.ResolvedDevicePath ?? context.SourceDevice;
@@ -715,7 +715,7 @@
                         @if (context.IsMounted)
                         {
                             bool unmountDisabled = mutateDisabled || context.IsSystemProtected;
-                            <MudTooltip Text="@(context.IsSystemProtected ? (context.ProtectionReason ?? "Системный ресурс защищён") : mutateTooltip)"
+                            <MudTooltip Text="@(context.IsSystemProtected ? (context.ProtectionReason is not null ? UiText.DiskProtectionReason(context.ProtectionReason) : T("System resource is protected", "Системный ресурс защищён")) : mutateTooltip)"
                                         Disabled="@(!unmountDisabled)">
                                 <span class="d-inline-block">
                                     <MudButton Variant="Variant.Outlined"
@@ -723,11 +723,11 @@
                                                Size="Size.Small"
                                                Disabled="unmountDisabled"
                                                OnClick="@(() => UnmountTargetAsync(context.MountPoint ?? devTarget))">
-                                        Размонтировать
+                                        @T("Unmount", "Размонтировать")
                                     </MudButton>
                                 </span>
                             </MudTooltip>
-                            <MudTooltip Text="Показать процессы, удерживающие ресурс">
+                            <MudTooltip Text="@T("Show processes holding this resource", "Показать процессы, удерживающие ресурс")">
                                 <MudIconButton Icon="@Icons.Material.Filled.ManageSearch"
                                                Size="Size.Small"
                                                OnClick="@(() => OpenBusyProcessesDialogAsync(context.MountPoint ?? devTarget, allowUnmount: !context.IsSystemProtected))" />
@@ -742,7 +742,7 @@
                                                Size="Size.Small"
                                                Disabled="mutateDisabled"
                                                OnClick="@(() => OpenMountEntryDialogAsync(context))">
-                                        Смонтировать
+                                        @T("Mount", "Смонтировать")
                                     </MudButton>
                                 </span>
                             </MudTooltip>
@@ -751,11 +751,11 @@
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <MudText Typo="Typo.body2" Color="Color.Secondary">Записи отсутствуют.</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">@T("No entries found.", "Записи отсутствуют.")</MudText>
             </NoRecordsContent>
         </MudTable>
 
-        <MudText Typo="Typo.subtitle1" Class="mb-2"><b>Правила автозагрузки (<span class="utools-mono">/etc/fstab</span>)</b></MudText>
+        <MudText Typo="Typo.subtitle1" Class="mb-2"><b>@T("Boot mount rules (", "Правила автозагрузки (")<span class="utools-mono">/etc/fstab</span>)</b></MudText>
         <MudTable T="FstabRecordDto"
                   Items="@(_mountsOverview?.FstabRecords ?? Array.Empty<FstabRecordDto>())"
                   Loading="_mountsLoading"
@@ -765,43 +765,43 @@
                   Breakpoint="Breakpoint.Sm">
             <HeaderContent>
                 <MudTh>#</MudTh>
-                <MudTh>Идентификатор / Устройство</MudTh>
-                <MudTh>Точка монтирования</MudTh>
-                <MudTh>ФС</MudTh>
-                <MudTh>Опции</MudTh>
-                <MudTh>Состояние</MudTh>
-                <MudTh>Действия</MudTh>
+                <MudTh>@T("Identifier / Device", "Идентификатор / Устройство")</MudTh>
+                <MudTh>@T("Mount point", "Точка монтирования")</MudTh>
+                <MudTh>@T("FS", "ФС")</MudTh>
+                <MudTh>@T("Options", "Опции")</MudTh>
+                <MudTh>@T("Status", "Состояние")</MudTh>
+                <MudTh>@T("Actions", "Действия")</MudTh>
             </HeaderContent>
             <RowTemplate>
                 <MudTd DataLabel="#" Class="utools-mono">@context.LineNumber</MudTd>
-                <MudTd DataLabel="Идентификатор" Class="utools-mono utools-break">@context.Spec</MudTd>
-                <MudTd DataLabel="Точка монтирования" Class="utools-mono">@context.MountPoint</MudTd>
-                <MudTd DataLabel="ФС" Class="utools-mono">@context.Filesystem</MudTd>
-                <MudTd DataLabel="Опции" Class="utools-mono utools-break">@MaskSensitiveMountOptions(context.Options)</MudTd>
-                <MudTd DataLabel="Состояние">
+                <MudTd DataLabel="@T("Identifier", "Идентификатор")" Class="utools-mono utools-break">@context.Spec</MudTd>
+                <MudTd DataLabel="@T("Mount point", "Точка монтирования")" Class="utools-mono">@context.MountPoint</MudTd>
+                <MudTd DataLabel="@T("FS", "ФС")" Class="utools-mono">@context.Filesystem</MudTd>
+                <MudTd DataLabel="@T("Options", "Опции")" Class="utools-mono utools-break">@MaskSensitiveMountOptions(context.Options)</MudTd>
+                <MudTd DataLabel="@T("Status", "Состояние")">
                     <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
                         <MudChip T="string" Size="Size.Small" Color="@(context.IsEnabled ? Color.Success : Color.Default)">
-                            @(context.IsEnabled ? "Включено" : "Отключено")
+                            @(context.IsEnabled ? T("Enabled", "Включено") : T("Disabled", "Отключено"))
                         </MudChip>
                         @if (context.IsSystemProtected)
                         {
                             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">
-                                Системная
+                                @T("System", "Системная")
                             </MudChip>
                         }
                     </MudStack>
                 </MudTd>
-                <MudTd DataLabel="Действия">
+                <MudTd DataLabel="@T("Actions", "Действия")">
                     @{
                         bool fstabDisabled = mutateDisabled || context.IsSystemProtected;
                         string fstabTip = !string.IsNullOrEmpty(mutateTooltip)
                             ? mutateTooltip
                             : context.IsSystemProtected
-                                ? "Системную запись /etc/fstab изменять запрещено"
+                                ? T("System /etc/fstab entries cannot be modified", "Системную запись /etc/fstab изменять запрещено")
                                 : string.Empty;
                     }
                     <MudStack Row="true" Spacing="1">
-                        <MudTooltip Text="@(fstabDisabled ? fstabTip : (context.IsEnabled ? "Отключить (закомментировать)" : "Включить"))">
+                        <MudTooltip Text="@(fstabDisabled ? fstabTip : (context.IsEnabled ? T("Disable (comment out)", "Отключить (закомментировать)") : T("Enable", "Включить")))">
                             <span class="d-inline-block">
                                 <MudIconButton Icon="@(context.IsEnabled ? Icons.Material.Filled.PauseCircleOutline : Icons.Material.Filled.PlayCircleOutline)"
                                                Size="Size.Small"
@@ -810,7 +810,7 @@
                                                OnClick="@(() => ToggleFstabEntryAsync(context))" />
                             </span>
                         </MudTooltip>
-                        <MudTooltip Text="@(fstabDisabled ? fstabTip : "Удалить запись из /etc/fstab")">
+                        <MudTooltip Text="@(fstabDisabled ? fstabTip : T("Remove entry from /etc/fstab", "Удалить запись из /etc/fstab"))">
                             <span class="d-inline-block">
                                 <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                Size="Size.Small"
@@ -823,26 +823,26 @@
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <MudText Typo="Typo.body2" Color="Color.Secondary">Записи /etc/fstab отсутствуют.</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">@T("No /etc/fstab entries found.", "Записи /etc/fstab отсутствуют.")</MudText>
             </NoRecordsContent>
         </MudTable>
     </MudTabPanel>
 
     @* ===================== TAB 2: RAID ARRAYS ===================== *@
-    <MudTabPanel Text="RAID-массивы" Icon="@Icons.Material.Filled.ViewModule">
+    <MudTabPanel Text="@T("RAID Arrays", "RAID-массивы")" Icon="@Icons.Material.Filled.ViewModule">
         @{
             bool mdadmMissing = _raidOverview is not { IsMdadmInstalled: true };
             bool raidActionDisabled = mutateDisabled || mdadmMissing;
             string raidTip = !string.IsNullOrEmpty(mutateTooltip)
                 ? mutateTooltip
                 : mdadmMissing
-                    ? "Установите пакет mdadm для управления RAID-массивами"
+                    ? T("Install the mdadm package to manage RAID arrays", "Установите пакет mdadm для управления RAID-массивами")
                     : string.Empty;
         }
 
         @if (_raidError is not null)
         {
-            <ErrorAlert Title="Не удалось загрузить состояние RAID" Code="_raidErrorCode" Message="@_raidError" />
+            <ErrorAlert Title="@T("Failed to load RAID status", "Не удалось загрузить состояние RAID")" Code="_raidErrorCode" Message="@_raidError" />
         }
 
         @if (_raidOverview is { IsMdadmInstalled: false })
@@ -850,9 +850,9 @@
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-3">
                 <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                     <div>
-                        <MudText Typo="Typo.subtitle2">Утилита <span class="utools-mono">mdadm</span> не установлена</MudText>
+                        <MudText Typo="Typo.subtitle2">@T("The ", "Утилита ")<span class="utools-mono">mdadm</span>@T(" utility is not installed", " не установлена")</MudText>
                         <MudText Typo="Typo.body2">
-                            Мониторинг состояния массивов через ядро (<span class="utools-mono">/proc/mdstat</span>) работает, но для создания, сборки и управления участниками RAID требуется пакет <span class="utools-mono">mdadm</span>.
+                            @T("Kernel array monitoring (", "Мониторинг состояния массивов через ядро (")<span class="utools-mono">/proc/mdstat</span>@T(") works, but creating, assembling, and managing RAID members requires the ", ") работает, но для создания, сборки и управления участниками RAID требуется пакет ")<span class="utools-mono">mdadm</span>.
                         </MudText>
                     </div>
                     <MudSpacer />
@@ -861,7 +861,7 @@
                                Size="Size.Small"
                                StartIcon="@Icons.Material.Filled.Inventory2"
                                OnClick="@(() => Navigation.NavigateTo("/packages"))">
-                        Перейти в «Пакеты»
+                        @T("Go to Packages", "Перейти в «Пакеты»")
                     </MudButton>
                 </MudStack>
             </MudAlert>
@@ -876,7 +876,7 @@
                                    StartIcon="@Icons.Material.Filled.Add"
                                    Disabled="raidActionDisabled"
                                    OnClick="OpenCreateRaidDialogAsync">
-                            Создать RAID-массив
+                            @T("Create RAID array", "Создать RAID-массив")
                         </MudButton>
                     </span>
                 </MudTooltip>
@@ -886,7 +886,7 @@
                                    StartIcon="@Icons.Material.Filled.BuildCircle"
                                    Disabled="raidActionDisabled"
                                    OnClick="AssembleRaidArraysAsync">
-                            Собрать массивы
+                            @T("Assemble arrays", "Собрать массивы")
                         </MudButton>
                     </span>
                 </MudTooltip>
@@ -900,7 +900,7 @@
         else if (_raidOverview is { Arrays.Count: 0 })
         {
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-                Активные программные RAID-массивы не обнаружены.
+                @T("No active software RAID arrays detected.", "Активные программные RAID-массивы не обнаружены.")
             </MudAlert>
         }
         else if (_raidOverview is { Arrays: var arrays })
@@ -915,7 +915,7 @@
                                 <div>
                                     <MudText Typo="Typo.h6"><b>@arr.Name</b> — @arr.HumanLevelTitle</MudText>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
-                                        @arr.DevicePath • @UiText.FormatBytes(arr.SizeBytes) • Активных дисков: @arr.ActiveDisksCount / @arr.RaidDisksCount
+                                        @arr.DevicePath • @UiText.FormatBytes(arr.SizeBytes) • @T("Active drives", "Активных дисков"): @arr.ActiveDisksCount / @arr.RaidDisksCount
                                     </MudText>
                                 </div>
                                 <MudChip T="string" Size="Size.Small" Color="@UiText.RaidArrayStateColor(arr.State)">
@@ -933,7 +933,7 @@
                                     string stopTip = !string.IsNullOrEmpty(raidTip)
                                         ? raidTip
                                         : arr.IsMounted
-                                            ? "Сначала размонтируйте массив перед остановкой"
+                                            ? T("Unmount the array before stopping it", "Сначала размонтируйте массив перед остановкой")
                                             : string.Empty;
                                 }
                                 <MudTooltip Text="@stopTip" Disabled="@(!stopDisabled)">
@@ -944,7 +944,7 @@
                                                    StartIcon="@Icons.Material.Filled.StopCircle"
                                                    Disabled="stopDisabled"
                                                    OnClick="@(() => StopRaidArrayAsync(arr))">
-                                            Остановить массив
+                                            @T("Stop array", "Остановить массив")
                                         </MudButton>
                                     </span>
                                 </MudTooltip>
@@ -956,17 +956,17 @@
                                     <MudStack Spacing="1">
                                         <MudStack Row="true" Justify="Justify.SpaceBetween">
                                             <MudText Typo="Typo.caption">
-                                                Операция: <b>@(arr.SyncAction ?? "синхронизация")</b>
+                                                @T("Operation: ", "Операция: ")<b>@(arr.SyncAction ?? T("sync", "синхронизация"))</b>
                                             </MudText>
                                             <MudText Typo="Typo.caption" Color="Color.Secondary">
                                                 @syncPct.ToString("0.0", CultureInfo.InvariantCulture)%
                                                 @if (arr.SyncSpeedKbps is { } spd)
                                                 {
-                                                    <span> • @UiText.FormatBytes(spd * 1024L)/с</span>
+                                                    <span> • @UiText.FormatBytes(spd * 1024L)@T("/s", "/с")</span>
                                                 }
                                                 @if (arr.SyncEtaMinutes is { } eta)
                                                 {
-                                                    <span> • ~@eta.ToString("0.#", CultureInfo.InvariantCulture) мин</span>
+                                                    <span> • ~@eta.ToString("0.#", CultureInfo.InvariantCulture) @T("min", "мин")</span>
                                                 }
                                             </MudText>
                                         </MudStack>
@@ -975,7 +975,7 @@
                                 </MudPaper>
                             }
 
-                            <MudText Typo="Typo.subtitle2">Слоты участников</MudText>
+                            <MudText Typo="Typo.subtitle2">@T("Member slots", "Слоты участников")</MudText>
                             <MudGrid Spacing="2">
                                 @foreach (RaidMemberDto member in arr.Members)
                                 {
@@ -999,7 +999,7 @@
                                                                    Color="Color.Warning"
                                                                    Disabled="raidActionDisabled"
                                                                    OnClick="@(() => ManageRaidMemberAsync(arr.DevicePath, member.DevicePath, RaidMemberAction.MarkFaulty))">
-                                                            Пометить сбойным
+                                                            @T("Mark faulty", "Пометить сбойным")
                                                         </MudButton>
                                                     }
                                                     <MudButton Variant="Variant.Text"
@@ -1007,7 +1007,7 @@
                                                                Color="Color.Error"
                                                                Disabled="raidActionDisabled"
                                                                OnClick="@(() => ManageRaidMemberAsync(arr.DevicePath, member.DevicePath, RaidMemberAction.Remove))">
-                                                        Удалить
+                                                        @T("Remove", "Удалить")
                                                     </MudButton>
                                                 </MudStack>
                                             </MudStack>
@@ -1023,7 +1023,7 @@
                                     <MudSelect T="string"
                                                Value="selectedSpare"
                                                ValueChanged="@(v => _spareSelectionByArray[arr.DevicePath] = v)"
-                                               Label="Добавить резервный диск (Spare)"
+                                               Label="@T("Add spare drive", "Добавить резервный диск (Spare)")"
                                                Variant="Variant.Outlined"
                                                Margin="Margin.Dense"
                                                Style="max-width: 340px;">
@@ -1039,7 +1039,7 @@
                                                Size="Size.Small"
                                                Disabled="@(string.IsNullOrWhiteSpace(selectedSpare))"
                                                OnClick="@(() => ManageRaidMemberAsync(arr.DevicePath, selectedSpare, RaidMemberAction.AddSpare))">
-                                        Добавить spare
+                                        @T("Add spare", "Добавить spare")
                                     </MudButton>
                                 </MudStack>
                             }
@@ -1051,20 +1051,20 @@
     </MudTabPanel>
 
     @* ===================== TAB 3: HEALTH & S.M.A.R.T. ===================== *@
-    <MudTabPanel Text="Здоровье и S.M.A.R.T." Icon="@Icons.Material.Filled.MonitorHeart">
+    <MudTabPanel Text="@T("Health & S.M.A.R.T.", "Здоровье и S.M.A.R.T.")" Icon="@Icons.Material.Filled.MonitorHeart">
         <MudPaper Outlined="true" Class="pa-3 mb-3">
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                 <MudSelect T="string"
                            Value="_healthDiskPath"
                            ValueChanged="OnHealthDiskChangedAsync"
-                           Label="Накопитель"
+                           Label="@T("Drive", "Накопитель")"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Style="min-width: 280px; max-width: 440px;">
                     @foreach (DiskSummaryDto d in _disks)
                     {
                         <MudSelectItem T="string" Value="@d.DevicePath">
-                            @d.DisplayName (@d.DevicePath)
+                            @UiText.DiskDisplayName(d.DisplayName) (@d.DevicePath)
                         </MudSelectItem>
                     }
                 </MudSelect>
@@ -1080,7 +1080,7 @@
                                        StartIcon="@Icons.Material.Filled.Speed"
                                        Disabled="smartDisabled"
                                        OnClick="@(() => StartSmartTestAsync(longTest: false))">
-                                Быстрая проверка S.M.A.R.T.
+                                @T("Short S.M.A.R.T. test", "Быстрая проверка S.M.A.R.T.")
                             </MudButton>
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Secondary"
@@ -1088,7 +1088,7 @@
                                        StartIcon="@Icons.Material.Filled.FactCheck"
                                        Disabled="smartDisabled"
                                        OnClick="@(() => StartSmartTestAsync(longTest: true))">
-                                Полная проверка S.M.A.R.T.
+                                @T("Extended S.M.A.R.T. test", "Полная проверка S.M.A.R.T.")
                             </MudButton>
                         </MudStack>
                     </MudTooltip>
@@ -1098,7 +1098,7 @@
 
         @if (_healthError is not null)
         {
-            <ErrorAlert Title="Не удалось загрузить показатели здоровья" Code="_healthErrorCode" Message="@_healthError" />
+            <ErrorAlert Title="@T("Failed to load health metrics", "Не удалось загрузить показатели здоровья")" Code="_healthErrorCode" Message="@_healthError" />
         }
 
         @if (_healthLoading)
@@ -1110,33 +1110,33 @@
             @if (_capabilities is { HasSmartctl: false })
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-3">
-                    Пакет <span class="utools-mono">smartmontools</span> (<span class="utools-mono">smartctl</span>) не установлен — показаны базовые показатели ядра/sysfs (eMMC/SD/NVMe).
+                    @T("The ", "Пакет ")<span class="utools-mono">smartmontools</span> (<span class="utools-mono">smartctl</span>)@T(" package is not installed — showing basic kernel/sysfs metrics (eMMC/SD/NVMe).", " не установлен — показаны базовые показатели ядра/sysfs (eMMC/SD/NVMe).")
                 </MudAlert>
             }
             else if (h.RequiresSudoForSmart && !canSudo)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined" Class="mb-3">
-                    Для чтения полных таблиц S.M.A.R.T. и запуска самодиагностики требуются права <span class="utools-mono">sudo</span>.
+                    @T("Reading full S.M.A.R.T. tables and starting self-tests requires ", "Для чтения полных таблиц S.M.A.R.T. и запуска самодиагностики требуются права ")<span class="utools-mono">sudo</span>.
                 </MudAlert>
             }
             else if (!h.SmartSupported)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-3">
-                    Данный накопитель или контроллер не поддерживает стандартную телеметрию S.M.A.R.T.
+                    @T("This drive or controller does not support standard S.M.A.R.T. telemetry.", "Данный накопитель или контроллер не поддерживает стандартную телеметрию S.M.A.R.T.")
                 </MudAlert>
             }
 
             <MudPaper Outlined="true" Class="pa-4 mb-3">
                 <MudStack Spacing="2">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
-                        <MudTooltip Text="@h.SummaryText" Arrow="true">
+                        <MudTooltip Text="@UiText.SmartSummaryText(h.SummaryText)" Arrow="true">
                             <MudChip T="string"
                                      Color="@UiText.DiskHealthStateColor(h.OverallHealth)"
                                      Icon="@UiText.DiskHealthStateIcon(h.OverallHealth)">
                                 @UiText.DiskHealthStateName(h.OverallHealth)
                             </MudChip>
                         </MudTooltip>
-                        <MudText Typo="Typo.h6"><b>@h.DisplayName</b></MudText>
+                        <MudText Typo="Typo.h6"><b>@UiText.DiskDisplayName(h.DisplayName)</b></MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">@h.DevicePath</MudText>
                         @if (h.SmartPassed is { } passed)
                         {
@@ -1146,45 +1146,45 @@
                         }
                     </MudStack>
 
-                    <MudText Typo="Typo.body2">@h.SummaryText</MudText>
+                    <MudText Typo="Typo.body2">@UiText.SmartSummaryText(h.SummaryText)</MudText>
 
                     <MudGrid Spacing="2">
                         <MudItem xs="6" sm="3">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Температура</MudText>
-                            <MudText Typo="Typo.body1"><b>@(h.TemperatureCelsius is { } t ? $"{t} °C" : "Н/Д")</b></MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Temperature", "Температура")</MudText>
+                            <MudText Typo="Typo.body1"><b>@(h.TemperatureCelsius is { } t ? $"{t} °C" : T("N/A", "Н/Д"))</b></MudText>
                         </MudItem>
                         <MudItem xs="6" sm="3">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Наработка</MudText>
-                            <MudText Typo="Typo.body1"><b>@(h.PowerOnHours is { } poh ? $"{poh} ч" : "—")</b></MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Power-on hours", "Наработка")</MudText>
+                            <MudText Typo="Typo.body1"><b>@(h.PowerOnHours is { } poh ? $"{poh} {T("h", "ч")}" : "—")</b></MudText>
                         </MudItem>
                         <MudItem xs="6" sm="3">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Циклы включения</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Power cycles", "Циклы включения")</MudText>
                             <MudText Typo="Typo.body1"><b>@(h.PowerCycleCount?.ToString() ?? "—")</b></MudText>
                         </MudItem>
                         <MudItem xs="6" sm="3">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Всего записано</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Total bytes written", "Всего записано")</MudText>
                             <MudText Typo="Typo.body1"><b>@(h.TotalBytesWritten is { } tbw ? UiText.FormatBytes(tbw) : "—")</b></MudText>
                         </MudItem>
                         <MudItem xs="6" sm="3">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Переназначенные секторы</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Reallocated sectors", "Переназначенные секторы")</MudText>
                             <MudText Typo="Typo.body1" Color="@(h.ReallocatedSectors > 0 ? Color.Warning : Color.Default)">
                                 <b>@(h.ReallocatedSectors?.ToString() ?? "—")</b>
                             </MudText>
                         </MudItem>
                         <MudItem xs="6" sm="3">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Ожидающие секторы (Pending)</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Pending sectors", "Ожидающие секторы (Pending)")</MudText>
                             <MudText Typo="Typo.body1" Color="@(h.PendingSectors > 0 ? Color.Warning : Color.Default)">
                                 <b>@(h.PendingSectors?.ToString() ?? "—")</b>
                             </MudText>
                         </MudItem>
                         <MudItem xs="6" sm="3">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Неисправимые ошибки</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Uncorrectable errors", "Неисправимые ошибки")</MudText>
                             <MudText Typo="Typo.body1" Color="@(h.UncorrectableErrors > 0 ? Color.Error : Color.Default)">
                                 <b>@(h.UncorrectableErrors?.ToString() ?? "—")</b>
                             </MudText>
                         </MudItem>
                         <MudItem xs="6" sm="3">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Остаток ресурса (SSD/eMMC)</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Remaining life (SSD/eMMC)", "Остаток ресурса (SSD/eMMC)")</MudText>
                             @if (h.WearRemainingPercent is { } wear)
                             {
                                 <MudText Typo="Typo.body2"><b>@wear%</b></MudText>
@@ -1206,11 +1206,11 @@
                             <b>eMMC / Flash:</b>
                             @if (!string.IsNullOrWhiteSpace(h.EmmcPreEolStatus))
                             {
-                                <span> Pre-EOL: <span class="utools-mono">@h.EmmcPreEolStatus</span></span>
+                                <span> Pre-EOL: <span class="utools-mono">@UiText.EmmcStatusText(h.EmmcPreEolStatus)</span></span>
                             }
                             @if (!string.IsNullOrWhiteSpace(h.EmmcLifeTimeStatus))
                             {
-                                <span> • LifeTime: <span class="utools-mono">@h.EmmcLifeTimeStatus</span></span>
+                                <span> • LifeTime: <span class="utools-mono">@UiText.EmmcStatusText(h.EmmcLifeTimeStatus)</span></span>
                             }
                         </MudAlert>
                     }
@@ -1220,10 +1220,10 @@
                         <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
                                 <span>
-                                    <b>Выполняется самотестирование S.M.A.R.T.:</b> @h.ActiveSelfTestStatus
+                                    <b>@T("S.M.A.R.T. self-test in progress:", "Выполняется самотестирование S.M.A.R.T.:")</b> @h.ActiveSelfTestStatus
                                     @if (h.ActiveSelfTestRemainingPercent is { } activeRem)
                                     {
-                                        <span> (осталось @activeRem%)</span>
+                                        <span> (@T($"{activeRem}% remaining", $"осталось {activeRem}%"))</span>
                                     }
                                 </span>
                                 <MudSpacer />
@@ -1231,7 +1231,7 @@
                                            Size="Size.Small"
                                            StartIcon="@Icons.Material.Filled.Refresh"
                                            OnClick="LoadHealthAsync">
-                                    Обновить статус
+                                    @T("Refresh status", "Обновить статус")
                                 </MudButton>
                             </MudStack>
                         </MudAlert>
@@ -1240,13 +1240,13 @@
                     <MudDivider />
 
                     <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="4">
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Модель: <b>@UiText.OrDash(h.ModelFamily)</b></MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Серийный: <b class="utools-mono">@UiText.OrDash(h.SerialNumber)</b></MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Прошивка: <b class="utools-mono">@UiText.OrDash(h.FirmwareVersion)</b></MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Интерфейс: <b>@UiText.OrDash(h.InterfaceSpeed)</b></MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Model:", "Модель:") <b>@UiText.OrDash(h.ModelFamily)</b></MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Serial:", "Серийный:") <b class="utools-mono">@UiText.OrDash(h.SerialNumber)</b></MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Firmware:", "Прошивка:") <b class="utools-mono">@UiText.OrDash(h.FirmwareVersion)</b></MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Interface:", "Интерфейс:") <b>@UiText.OrDash(h.InterfaceSpeed)</b></MudText>
                         @if (h.RotationRateRpm is { } rpm and > 0)
                         {
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Скорость шпинделя: <b>@rpm об/мин</b></MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Spindle speed:", "Скорость шпинделя:") <b>@rpm @T("RPM", "об/мин")</b></MudText>
                         }
                     </MudStack>
                 </MudStack>
@@ -1254,7 +1254,7 @@
 
             @if (h.Attributes.Count > 0)
             {
-                <MudText Typo="Typo.subtitle1" Class="mb-2"><b>Атрибуты S.M.A.R.T.</b></MudText>
+                <MudText Typo="Typo.subtitle1" Class="mb-2"><b>@T("S.M.A.R.T. Attributes", "Атрибуты S.M.A.R.T.")</b></MudText>
                 <MudTable T="DiskSmartAttributeDto"
                           Items="h.Attributes"
                           Dense="true"
@@ -1264,27 +1264,27 @@
                           Class="mb-4">
                     <HeaderContent>
                         <MudTh>ID</MudTh>
-                        <MudTh>Атрибут</MudTh>
-                        <MudTh>Значение</MudTh>
-                        <MudTh>Худшее</MudTh>
-                        <MudTh>Порог</MudTh>
+                        <MudTh>@T("Attribute", "Атрибут")</MudTh>
+                        <MudTh>@T("Value", "Значение")</MudTh>
+                        <MudTh>@T("Worst", "Худшее")</MudTh>
+                        <MudTh>@T("Threshold", "Порог")</MudTh>
                         <MudTh>Raw</MudTh>
-                        <MudTh>Состояние</MudTh>
+                        <MudTh>@T("Status", "Состояние")</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd DataLabel="ID" Class="utools-mono">@context.Id</MudTd>
-                        <MudTd DataLabel="Атрибут">
-                            <MudText Typo="Typo.body2"><b>@context.HumanName</b></MudText>
+                        <MudTd DataLabel="@T("Attribute", "Атрибут")">
+                            <MudText Typo="Typo.body2"><b>@UiText.SmartAttributeName(context.Id, context.HumanName)</b></MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">@context.Name</MudText>
                         </MudTd>
-                        <MudTd DataLabel="Значение" Class="utools-mono">@context.Value</MudTd>
-                        <MudTd DataLabel="Худшее" Class="utools-mono">@context.Worst</MudTd>
-                        <MudTd DataLabel="Порог" Class="utools-mono">@context.Threshold</MudTd>
+                        <MudTd DataLabel="@T("Value", "Значение")" Class="utools-mono">@context.Value</MudTd>
+                        <MudTd DataLabel="@T("Worst", "Худшее")" Class="utools-mono">@context.Worst</MudTd>
+                        <MudTd DataLabel="@T("Threshold", "Порог")" Class="utools-mono">@context.Threshold</MudTd>
                         <MudTd DataLabel="Raw" Class="utools-mono">@context.RawText</MudTd>
-                        <MudTd DataLabel="Состояние">
+                        <MudTd DataLabel="@T("Status", "Состояние")">
                             @if (context.IsProblematic)
                             {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Error">Внимание</MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Error">@T("Warning", "Внимание")</MudChip>
                             }
                             else if (context.PreFailure)
                             {
@@ -1292,7 +1292,7 @@
                             }
                             else
                             {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Норма</MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">@T("OK", "Норма")</MudChip>
                             }
                         </MudTd>
                     </RowTemplate>
@@ -1301,7 +1301,7 @@
 
             @if (h.SelfTests.Count > 0)
             {
-                <MudText Typo="Typo.subtitle1" Class="mb-2"><b>Журнал самодиагностики S.M.A.R.T.</b></MudText>
+                <MudText Typo="Typo.subtitle1" Class="mb-2"><b>@T("S.M.A.R.T. Self-Test Log", "Журнал самодиагностики S.M.A.R.T.")</b></MudText>
                 <MudTable T="DiskSmartSelfTestDto"
                           Items="h.SelfTests"
                           Dense="true"
@@ -1309,11 +1309,11 @@
                           Outlined="true">
                     <HeaderContent>
                         <MudTh>#</MudTh>
-                        <MudTh>Тип проверки</MudTh>
-                        <MudTh>Статус</MudTh>
-                        <MudTh>Осталось</MudTh>
-                        <MudTh>Наработка (ч)</MudTh>
-                        <MudTh>LBA ошибки</MudTh>
+                        <MudTh>@T("Test type", "Тип проверки")</MudTh>
+                        <MudTh>@T("Status", "Статус")</MudTh>
+                        <MudTh>@T("Remaining", "Осталось")</MudTh>
+                        <MudTh>@T("Lifetime (h)", "Наработка (ч)")</MudTh>
+                        <MudTh>@T("First error LBA", "LBA ошибки")</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         @{
@@ -1328,15 +1328,15 @@
                                         : Color.Warning;
                         }
                         <MudTd DataLabel="#" Class="utools-mono">@context.Number</MudTd>
-                        <MudTd DataLabel="Тип">@context.Type</MudTd>
-                        <MudTd DataLabel="Статус">
+                        <MudTd DataLabel="@T("Type", "Тип")">@context.Type</MudTd>
+                        <MudTd DataLabel="@T("Status", "Статус")">
                             <MudChip T="string" Size="Size.Small" Color="@testStatusColor" Variant="Variant.Outlined">
                                 @context.Status
                             </MudChip>
                         </MudTd>
-                        <MudTd DataLabel="Осталось" Class="utools-mono">@context.RemainingPercent%</MudTd>
-                        <MudTd DataLabel="Наработка" Class="utools-mono">@context.LifetimeHours ч</MudTd>
-                        <MudTd DataLabel="LBA ошибки" Class="utools-mono">
+                        <MudTd DataLabel="@T("Remaining", "Осталось")" Class="utools-mono">@context.RemainingPercent%</MudTd>
+                        <MudTd DataLabel="@T("Lifetime", "Наработка")" Class="utools-mono">@context.LifetimeHours @T("h", "ч")</MudTd>
+                        <MudTd DataLabel="@T("First error LBA", "LBA ошибки")" Class="utools-mono">
                             @if (context.LbaOfFirstError is { } errLba)
                             {
                                 <MudText Typo="Typo.body2" Color="Color.Error" Class="utools-mono"><b>@errLba</b></MudText>
@@ -1353,7 +1353,7 @@
     </MudTabPanel>
 
     @* ===================== TAB 4: FSCK & BENCHMARK ===================== *@
-    <MudTabPanel Text="Проверка и скорость" Icon="@Icons.Material.Filled.Speed">
+    <MudTabPanel Text="@T("Check & Benchmark", "Проверка и скорость")" Icon="@Icons.Material.Filled.Speed">
         <MudGrid Spacing="3">
             @* Left card: fsck *@
             <MudItem xs="12" md="6">
@@ -1361,10 +1361,10 @@
                     <MudStack Spacing="2">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                             <MudIcon Icon="@Icons.Material.Filled.FactCheck" Color="Color.Primary" />
-                            <MudText Typo="Typo.h6"><b>Проверка файловой системы (fsck)</b></MudText>
+                            <MudText Typo="Typo.h6"><b>@T("Filesystem Check (fsck)", "Проверка файловой системы (fsck)")</b></MudText>
                         </MudStack>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Проверяет целостность метаданных и структуры файловой системы на разделе.
+                            @T("Verifies metadata and filesystem structure integrity on a partition.", "Проверяет целостность метаданных и структуры файловой системы на разделе.")
                         </MudText>
 
                         @{
@@ -1375,7 +1375,7 @@
 
                         <MudSelect T="string"
                                    @bind-Value="_fsckPartitionPath"
-                                   Label="Раздел для проверки"
+                                   Label="@T("Partition to check", "Раздел для проверки")"
                                    Variant="Variant.Outlined"
                                    Margin="Margin.Dense"
                                    Disabled="mutateDisabled">
@@ -1391,12 +1391,12 @@
                                    @bind-Value="_fsckRepairErrors"
                                    Color="Color.Warning"
                                    Disabled="@(mutateDisabled || fsckRepairBlocked)"
-                                   Label="Автоматически исправлять найденные ошибки" />
+                                   Label="@T("Automatically repair detected errors", "Автоматически исправлять найденные ошибки")" />
 
                         @if (fsckRepairBlocked && fsckPart is not null)
                         {
                             <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                                Раздел <span class="utools-mono">@fsckPart.DevicePath</span> @(fsckPart.IsSystemProtected ? "защищён системой" : "сейчас смонтирован") — доступен только безопасный режим без записи.
+                                @T("Partition ", "Раздел ")<span class="utools-mono">@fsckPart.DevicePath</span> @(fsckPart.IsSystemProtected ? T("is system-protected", "защищён системой") : T("is currently mounted", "сейчас смонтирован"))@T(" — only safe read-only mode is available.", " — доступен только безопасный режим без записи.")
                             </MudAlert>
                         }
 
@@ -1407,7 +1407,7 @@
                                            StartIcon="@Icons.Material.Filled.PlayArrow"
                                            Disabled="@(mutateDisabled || string.IsNullOrWhiteSpace(_fsckPartitionPath))"
                                            OnClick="StartFsckJobAsync">
-                                    Запустить проверку ФС
+                                    @T("Run filesystem check", "Запустить проверку ФС")
                                 </MudButton>
                             </span>
                         </MudTooltip>
@@ -1421,22 +1421,22 @@
                     <MudStack Spacing="2">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                             <MudIcon Icon="@Icons.Material.Filled.Speed" Color="Color.Secondary" />
-                            <MudText Typo="Typo.h6"><b>Тест скорости чтения</b></MudText>
+                            <MudText Typo="Typo.h6"><b>@T("Read Speed Benchmark", "Тест скорости чтения")</b></MudText>
                         </MudStack>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Измеряет линейную скорость чтения с устройства (без изменения данных на диске).
+                            @T("Measures sequential read speed from the device (non-destructive, read-only).", "Измеряет линейную скорость чтения с устройства (без изменения данных на диске).")
                         </MudText>
 
                         <MudSelect T="string"
                                    @bind-Value="_benchTargetPath"
-                                   Label="Диск или раздел"
+                                   Label="@T("Disk or partition", "Диск или раздел")"
                                    Variant="Variant.Outlined"
                                    Margin="Margin.Dense"
                                    Disabled="mutateDisabled">
                             @foreach (DiskSummaryDto d in _disks)
                             {
                                 <MudSelectItem T="string" Value="@d.DevicePath">
-                                    [Диск] @d.DisplayName (@d.DevicePath, @UiText.FormatBytes(d.SizeBytes))
+                                    [@T("Disk", "Диск")] @UiText.DiskDisplayName(d.DisplayName) (@d.DevicePath, @UiText.FormatBytes(d.SizeBytes))
                                 </MudSelectItem>
                                 @foreach (DiskPartitionDto p in d.Partitions)
                                 {
@@ -1449,14 +1449,14 @@
 
                         <MudSelect T="int"
                                    @bind-Value="_benchSampleMb"
-                                   Label="Объём тестового чтения"
+                                   Label="@T("Test read size", "Объём тестового чтения")"
                                    Variant="Variant.Outlined"
                                    Margin="Margin.Dense"
                                    Disabled="mutateDisabled">
-                            <MudSelectItem T="int" Value="64">64 МБ (быстро, для USB 2.0 / SD)</MudSelectItem>
-                            <MudSelectItem T="int" Value="128">128 МБ (сбалансированно)</MudSelectItem>
-                            <MudSelectItem T="int" Value="256">256 МБ (рекомендуется для SSD/HDD)</MudSelectItem>
-                            <MudSelectItem T="int" Value="512">512 МБ (точно для быстрых NVMe)</MudSelectItem>
+                            <MudSelectItem T="int" Value="64">@T("64 MB (fast, for USB 2.0 / SD)", "64 МБ (быстро, для USB 2.0 / SD)")</MudSelectItem>
+                            <MudSelectItem T="int" Value="128">@T("128 MB (balanced)", "128 МБ (сбалансированно)")</MudSelectItem>
+                            <MudSelectItem T="int" Value="256">@T("256 MB (recommended for SSD/HDD)", "256 МБ (рекомендуется для SSD/HDD)")</MudSelectItem>
+                            <MudSelectItem T="int" Value="512">@T("512 MB (accurate for fast NVMe)", "512 МБ (точно для быстрых NVMe)")</MudSelectItem>
                         </MudSelect>
 
                         <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
@@ -1466,34 +1466,34 @@
                                            StartIcon="@Icons.Material.Filled.Speed"
                                            Disabled="@(mutateDisabled || string.IsNullOrWhiteSpace(_benchTargetPath))"
                                            OnClick="StartBenchmarkJobAsync">
-                                    Запустить тест скорости
+                                    @T("Run speed benchmark", "Запустить тест скорости")
                                 </MudButton>
                             </span>
                         </MudTooltip>
 
                         <MudDivider Class="my-1" />
 
-                        <MudText Typo="Typo.caption" Color="Color.Secondary"><b>Ориентиры скорости чтения:</b></MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary"><b>@T("Read speed reference:", "Ориентиры скорости чтения:")</b></MudText>
                         <MudStack Spacing="1">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                 <MudText Typo="Typo.caption" Style="width: 140px;">USB 2.0 / SD</MudText>
                                 <MudProgressLinear Value="8" Color="Color.Warning" Rounded="true" Size="Size.Small" Style="flex:1;" />
-                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">20–40 МБ/с</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">20–40 @T("MB/s", "МБ/с")</MudText>
                             </MudStack>
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                 <MudText Typo="Typo.caption" Style="width: 140px;">USB 3.0 / HDD</MudText>
                                 <MudProgressLinear Value="25" Color="Color.Primary" Rounded="true" Size="Size.Small" Style="flex:1;" />
-                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">80–200 МБ/с</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">80–200 @T("MB/s", "МБ/с")</MudText>
                             </MudStack>
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                 <MudText Typo="Typo.caption" Style="width: 140px;">SATA SSD</MudText>
                                 <MudProgressLinear Value="55" Color="Color.Info" Rounded="true" Size="Size.Small" Style="flex:1;" />
-                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">450–560 МБ/с</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">450–560 @T("MB/s", "МБ/с")</MudText>
                             </MudStack>
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                 <MudText Typo="Typo.caption" Style="width: 140px;">NVMe SSD</MudText>
                                 <MudProgressLinear Value="95" Color="Color.Success" Rounded="true" Size="Size.Small" Style="flex:1;" />
-                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">1500+ МБ/с</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">1500+ @T("MB/s", "МБ/с")</MudText>
                             </MudStack>
                         </MudStack>
                     </MudStack>
@@ -1555,11 +1555,11 @@
     {
         if (snapshot.State == DiskJobState.Succeeded)
         {
-            Snackbar.Add($"Операция «{snapshot.Title}» успешно завершена.", Severity.Success);
+            Snackbar.Add(T($"Operation \"{snapshot.Title}\" completed successfully.", $"Операция «{snapshot.Title}» успешно завершена."), Severity.Success);
         }
         else if (snapshot.State == DiskJobState.Failed)
         {
-            Snackbar.Add(snapshot.ErrorMessage ?? $"Операция «{snapshot.Title}» завершилась с ошибкой.", Severity.Error);
+            Snackbar.Add(snapshot.ErrorMessage ?? T($"Operation \"{snapshot.Title}\" failed.", $"Операция «{snapshot.Title}» завершилась с ошибкой."), Severity.Error);
         }
 
         await LoadDisksAsync(forceRefresh: true);
@@ -1659,7 +1659,7 @@
                 await DiskService.GetDisksAsync(session, forceRefresh, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _disksError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _disksError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _disksErrorCode = res.ErrorCode;
                 return;
             }
@@ -1727,7 +1727,7 @@
                 await DiskService.GetMountsOverviewAsync(session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _mountsError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _mountsError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _mountsErrorCode = res.ErrorCode;
                 return;
             }
@@ -1762,7 +1762,7 @@
                 await DiskService.GetRaidOverviewAsync(session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _raidError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _raidError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _raidErrorCode = res.ErrorCode;
                 return;
             }
@@ -1803,7 +1803,7 @@
                 await DiskService.GetDiskHealthAsync(_healthDiskPath, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _healthError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _healthError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _healthErrorCode = res.ErrorCode;
                 _healthDetails = null;
                 return;
@@ -1873,11 +1873,11 @@
             { x => x.Disk, disk }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<InitializeDiskDialog>("Создать таблицу разделов", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<InitializeDiskDialog>(T("Create partition table", "Создать таблицу разделов"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Таблица разделов на {disk.DevicePath} создана.", Severity.Success);
+            Snackbar.Add(T($"Partition table created on {disk.DevicePath}.", $"Таблица разделов на {disk.DevicePath} создана."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
         }
     }
@@ -1892,11 +1892,11 @@
             { x => x.Capabilities, _capabilities }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<CreatePartitionDialog>("Создать раздел", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<CreatePartitionDialog>(T("Create partition", "Создать раздел"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add("Раздел создан.", Severity.Success);
+            Snackbar.Add(T("Partition created.", "Раздел создан."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
         }
     }
@@ -1909,11 +1909,11 @@
             { x => x.Capabilities, _capabilities }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<FormatPartitionDialog>("Форматировать раздел", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<FormatPartitionDialog>(T("Format partition", "Форматировать раздел"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Запущено форматирование {part.DevicePath}.", Severity.Info);
+            Snackbar.Add(T($"Formatting started for {part.DevicePath}.", $"Запущено форматирование {part.DevicePath}."), Severity.Info);
         }
     }
 
@@ -1925,11 +1925,11 @@
             { x => x.Capabilities, _capabilities }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<RenamePartitionDialog>("Переименовать раздел", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<RenamePartitionDialog>(T("Rename partition", "Переименовать раздел"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Метка раздела {part.DevicePath} обновлена.", Severity.Success);
+            Snackbar.Add(T($"Partition label updated for {part.DevicePath}.", $"Метка раздела {part.DevicePath} обновлена."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
         }
     }
@@ -1941,11 +1941,11 @@
             { x => x.Partition, part }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<GrowPartitionDialog>("Расширить раздел", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<GrowPartitionDialog>(T("Grow partition", "Расширить раздел"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Раздел {part.DevicePath} расширен.", Severity.Success);
+            Snackbar.Add(T($"Partition {part.DevicePath} grown.", $"Раздел {part.DevicePath} расширен."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
         }
     }
@@ -1954,12 +1954,12 @@
     {
         var parameters = new DialogParameters<ConfirmDialog>
         {
-            { x => x.ContentText, $"Удалить раздел {part.DevicePath} ({UiText.FormatBytes(part.SizeBytes)})? Все данные на разделе станут недоступны." },
-            { x => x.ButtonText, "Удалить раздел" },
+            { x => x.ContentText, T($"Delete partition {part.DevicePath} ({UiText.FormatBytes(part.SizeBytes)})? All data on this partition will become inaccessible.", $"Удалить раздел {part.DevicePath} ({UiText.FormatBytes(part.SizeBytes)})? Все данные на разделе станут недоступны.") },
+            { x => x.ButtonText, T("Delete partition", "Удалить раздел") },
             { x => x.Color, Color.Error }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Удаление раздела", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>(T("Delete partition", "Удаление раздела"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is not { Canceled: false }) return;
 
@@ -1972,11 +1972,11 @@
             ModuleResult res = await DiskService.DeletePartitionAsync(part.DevicePath, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось удалить раздел.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to delete partition.", "Не удалось удалить раздел."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"Раздел {part.DevicePath} удалён.", Severity.Success);
+            Snackbar.Add(T($"Partition {part.DevicePath} deleted.", $"Раздел {part.DevicePath} удалён."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
         }
         finally
@@ -1996,11 +1996,11 @@
             { x => x.ExistingFstab, part.HasFstabEntry }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<MountPartitionDialog>("Смонтировать раздел", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<MountPartitionDialog>(T("Mount partition", "Смонтировать раздел"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Раздел {part.DevicePath} смонтирован.", Severity.Success);
+            Snackbar.Add(T($"Partition {part.DevicePath} mounted.", $"Раздел {part.DevicePath} смонтирован."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
             if (_activeTabIndex == 1) await LoadMountsAsync();
         }
@@ -2046,11 +2046,11 @@
             { x => x.ExistingFstab, entry.HasFstabEntry }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<MountPartitionDialog>("Смонтировать том", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<MountPartitionDialog>(T("Mount volume", "Смонтировать том"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Том {dev} смонтирован.", Severity.Success);
+            Snackbar.Add(T($"Volume {dev} mounted.", $"Том {dev} смонтирован."), Severity.Success);
             await LoadMountsAsync();
             await LoadDisksAsync(forceRefresh: true);
         }
@@ -2071,12 +2071,12 @@
 
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Устройство занято или не удалось размонтировать.", Severity.Warning);
+                Snackbar.Add(res.ErrorMessage ?? T("Device is busy or failed to unmount.", "Устройство занято или не удалось размонтировать."), Severity.Warning);
                 await OpenBusyProcessesDialogAsync(targetOrDevicePath, allowUnmount: true);
                 return;
             }
 
-            Snackbar.Add($"Ресурс {targetOrDevicePath} размонтирован.", Severity.Success);
+            Snackbar.Add(T($"Resource {targetOrDevicePath} unmounted.", $"Ресурс {targetOrDevicePath} размонтирован."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
             if (_activeTabIndex == 1) await LoadMountsAsync();
         }
@@ -2094,11 +2094,11 @@
             { x => x.AllowUnmountActions, allowUnmount }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<BusyProcessesDialog>("Процессы, занимающие устройство", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<BusyProcessesDialog>(T("Processes holding the device", "Процессы, занимающие устройство"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Ресурс {targetOrDevicePath} размонтирован.", Severity.Success);
+            Snackbar.Add(T($"Resource {targetOrDevicePath} unmounted.", $"Ресурс {targetOrDevicePath} размонтирован."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
             if (_activeTabIndex == 1) await LoadMountsAsync();
         }
@@ -2115,11 +2115,11 @@
             ModuleResult res = await DiskService.EjectDiskAsync(disk.DevicePath, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось извлечь устройство.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to eject device.", "Не удалось извлечь устройство."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"Устройство {disk.DisplayName} безопасно подготовлено к извлечению.", Severity.Success);
+            Snackbar.Add(T($"Device {UiText.DiskDisplayName(disk.DisplayName)} safely prepared for removal.", $"Устройство {disk.DisplayName} безопасно подготовлено к извлечению."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
         }
         finally
@@ -2139,11 +2139,11 @@
             ModuleResult res = await DiskService.DetachLoopDeviceAsync(disk.DevicePath, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось отключить loop-образ.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to detach loop image.", "Не удалось отключить loop-образ."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"Образ {disk.DevicePath} отключён.", Severity.Success);
+            Snackbar.Add(T($"Image {disk.DevicePath} detached.", $"Образ {disk.DevicePath} отключён."), Severity.Success);
             await LoadDisksAsync(forceRefresh: true);
             if (_activeTabIndex == 1) await LoadMountsAsync();
         }
@@ -2156,11 +2156,11 @@
     private async Task OpenAttachLoopImageDialogAsync()
     {
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<AttachLoopImageDialog>("Подключить образ .iso/.img", options);
+        IDialogReference dialog = await DialogService.ShowAsync<AttachLoopImageDialog>(T("Attach .iso/.img image", "Подключить образ .iso/.img"), options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add("Образ диска подключён.", Severity.Success);
+            Snackbar.Add(T("Disk image attached.", "Образ диска подключён."), Severity.Success);
             await LoadMountsAsync();
             await LoadDisksAsync(forceRefresh: true);
         }
@@ -2181,11 +2181,11 @@
             { x => x.InitialMountPoint, initialMountPoint }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<MountNetworkShareDialog>("Подключить сетевой диск (SMB/NFS)", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<MountNetworkShareDialog>(T("Mount network share (SMB/NFS)", "Подключить сетевой диск (SMB/NFS)"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Сетевой ресурс подключён ({result.Data}).", Severity.Success);
+            Snackbar.Add(T($"Network share mounted ({result.Data}).", $"Сетевой ресурс подключён ({result.Data})."), Severity.Success);
             await LoadMountsAsync();
         }
     }
@@ -2201,11 +2201,11 @@
             ModuleResult res = await DiskService.MountFromFstabAsync(mountPoint, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? $"Не удалось смонтировать '{mountPoint}'.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T($"Failed to mount '{mountPoint}'.", $"Не удалось смонтировать '{mountPoint}'."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"Сетевой ресурс '{mountPoint}' смонтирован.", Severity.Success);
+            Snackbar.Add(T($"Network share '{mountPoint}' mounted.", $"Сетевой ресурс '{mountPoint}' смонтирован."), Severity.Success);
             await LoadMountsAsync();
         }
         finally
@@ -2253,11 +2253,11 @@
                 _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось обновить /etc/fstab.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to update /etc/fstab.", "Не удалось обновить /etc/fstab."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add(record.IsEnabled ? "Запись отключена в /etc/fstab." : "Запись включена в /etc/fstab.", Severity.Success);
+            Snackbar.Add(record.IsEnabled ? T("Entry disabled in /etc/fstab.", "Запись отключена в /etc/fstab.") : T("Entry enabled in /etc/fstab.", "Запись включена в /etc/fstab."), Severity.Success);
             await LoadMountsAsync();
         }
         finally
@@ -2270,12 +2270,12 @@
     {
         var parameters = new DialogParameters<ConfirmDialog>
         {
-            { x => x.ContentText, $"Удалить правило монтирования «{record.Spec} → {record.MountPoint}» из /etc/fstab?" },
-            { x => x.ButtonText, "Удалить" },
+            { x => x.ContentText, T($"Remove mount rule \"{record.Spec} → {record.MountPoint}\" from /etc/fstab?", $"Удалить правило монтирования «{record.Spec} → {record.MountPoint}» из /etc/fstab?") },
+            { x => x.ButtonText, T("Remove", "Удалить") },
             { x => x.Color, Color.Error }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Удаление записи /etc/fstab", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>(T("Remove /etc/fstab entry", "Удаление записи /etc/fstab"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is not { Canceled: false }) return;
 
@@ -2288,11 +2288,11 @@
             ModuleResult res = await DiskService.RemoveFstabEntryAsync(record.LineNumber, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось удалить запись из /etc/fstab.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to remove entry from /etc/fstab.", "Не удалось удалить запись из /etc/fstab."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add("Запись удалена из /etc/fstab.", Severity.Success);
+            Snackbar.Add(T("Entry removed from /etc/fstab.", "Запись удалена из /etc/fstab."), Severity.Success);
             await LoadMountsAsync();
         }
         finally
@@ -2312,11 +2312,11 @@
             { x => x.CandidateDevices, _raidOverview.CandidateDevices }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<CreateRaidDialog>("Создать RAID-массив", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<CreateRaidDialog>(T("Create RAID array", "Создать RAID-массив"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add("Запущено создание RAID-массива.", Severity.Info);
+            Snackbar.Add(T("RAID array creation started.", "Запущено создание RAID-массива."), Severity.Info);
         }
     }
 
@@ -2331,11 +2331,11 @@
             ModuleResult res = await DiskService.AssembleRaidArraysAsync(session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось собрать RAID-массивы.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to assemble RAID arrays.", "Не удалось собрать RAID-массивы."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add("Сканирование и сборка RAID-массивов выполнены.", Severity.Success);
+            Snackbar.Add(T("RAID arrays scanned and assembled.", "Сканирование и сборка RAID-массивов выполнены."), Severity.Success);
             await LoadRaidAsync();
             await LoadDisksAsync(forceRefresh: true);
         }
@@ -2349,20 +2349,20 @@
     {
         string actionName = action switch
         {
-            RaidMemberAction.AddSpare => $"Добавить {memberDevicePath} как горячий резерв (spare) в {arrayDevicePath}?",
-            RaidMemberAction.MarkFaulty => $"Пометить участник {memberDevicePath} в массиве {arrayDevicePath} как сбойный (faulty)?",
-            RaidMemberAction.Remove => $"Удалить участник {memberDevicePath} из массива {arrayDevicePath}?",
-            _ => "Выполнить действие?"
+            RaidMemberAction.AddSpare => T($"Add {memberDevicePath} as a hot spare to {arrayDevicePath}?", $"Добавить {memberDevicePath} как горячий резерв (spare) в {arrayDevicePath}?"),
+            RaidMemberAction.MarkFaulty => T($"Mark member {memberDevicePath} in array {arrayDevicePath} as faulty?", $"Пометить участник {memberDevicePath} в массиве {arrayDevicePath} как сбойный (faulty)?"),
+            RaidMemberAction.Remove => T($"Remove member {memberDevicePath} from array {arrayDevicePath}?", $"Удалить участник {memberDevicePath} из массива {arrayDevicePath}?"),
+            _ => T("Perform this action?", "Выполнить действие?")
         };
 
         var parameters = new DialogParameters<ConfirmDialog>
         {
             { x => x.ContentText, actionName },
-            { x => x.ButtonText, "Подтвердить" },
+            { x => x.ButtonText, T("Confirm", "Подтвердить") },
             { x => x.Color, action == RaidMemberAction.AddSpare ? Color.Primary : Color.Warning }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Управление участником RAID", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>(T("Manage RAID member", "Управление участником RAID"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is not { Canceled: false }) return;
 
@@ -2378,11 +2378,11 @@
                 _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Ошибка управления участником RAID.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to manage RAID member.", "Ошибка управления участником RAID."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add("Состояние RAID-массива обновлено.", Severity.Success);
+            Snackbar.Add(T("RAID array state updated.", "Состояние RAID-массива обновлено."), Severity.Success);
             await LoadRaidAsync();
         }
         finally
@@ -2395,12 +2395,12 @@
     {
         var parameters = new DialogParameters<ConfirmDialog>
         {
-            { x => x.ContentText, $"Остановить RAID-массив {arr.DevicePath} ({arr.Name})?" },
-            { x => x.ButtonText, "Остановить" },
+            { x => x.ContentText, T($"Stop RAID array {arr.DevicePath} ({arr.Name})?", $"Остановить RAID-массив {arr.DevicePath} ({arr.Name})?") },
+            { x => x.ButtonText, T("Stop", "Остановить") },
             { x => x.Color, Color.Error }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Остановка RAID-массива", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>(T("Stop RAID array", "Остановка RAID-массива"), parameters, options);
         DialogResult? result = await dialog.Result;
         if (result is not { Canceled: false }) return;
 
@@ -2413,11 +2413,11 @@
             ModuleResult res = await DiskService.StopRaidArrayAsync(arr.DevicePath, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось остановить массив.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to stop array.", "Не удалось остановить массив."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"Массив {arr.DevicePath} остановлен.", Severity.Success);
+            Snackbar.Add(T($"Array {arr.DevicePath} stopped.", $"Массив {arr.DevicePath} остановлен."), Severity.Success);
             await LoadRaidAsync();
             await LoadDisksAsync(forceRefresh: true);
         }
@@ -2440,13 +2440,13 @@
             ModuleResult res = await DiskService.StartSmartSelfTestAsync(_healthDiskPath, longTest, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось запустить тест S.M.A.R.T.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to start S.M.A.R.T. self-test.", "Не удалось запустить тест S.M.A.R.T."), Severity.Error);
                 return;
             }
 
             Snackbar.Add(longTest
-                ? $"Полный тест S.M.A.R.T. для {_healthDiskPath} запущен в фоне контроллера."
-                : $"Быстрый тест S.M.A.R.T. для {_healthDiskPath} запущен.",
+                ? T($"Extended S.M.A.R.T. self-test started in controller background for {_healthDiskPath}.", $"Полный тест S.M.A.R.T. для {_healthDiskPath} запущен в фоне контроллера.")
+                : T($"Short S.M.A.R.T. self-test started for {_healthDiskPath}.", $"Быстрый тест S.M.A.R.T. для {_healthDiskPath} запущен."),
                 Severity.Success);
             await LoadHealthAsync();
         }
@@ -2475,11 +2475,11 @@
             ModuleResult<DiskJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось запустить проверку ФС.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to start filesystem check.", "Не удалось запустить проверку ФС."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"Запущена проверка {_fsckPartitionPath}.", Severity.Info);
+            Snackbar.Add(T($"Filesystem check started for {_fsckPartitionPath}.", $"Запущена проверка {_fsckPartitionPath}."), Severity.Info);
         }
         finally
         {
@@ -2503,11 +2503,11 @@
             ModuleResult<DiskJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось запустить тест скорости.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to start speed benchmark.", "Не удалось запустить тест скорости."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"Запущен тест скорости чтения {_benchTargetPath} ({_benchSampleMb} МБ).", Severity.Info);
+            Snackbar.Add(T($"Read speed benchmark started for {_benchTargetPath} ({_benchSampleMb} MB).", $"Запущен тест скорости чтения {_benchTargetPath} ({_benchSampleMb} МБ)."), Severity.Info);
         }
         finally
         {

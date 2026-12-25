@@ -26,12 +26,12 @@
                     @job.TargetDevice
                 </MudChip>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Инициатор: @job.InitiatedBy • @UiText.Duration(elapsed)
+                    @T("Initiated by:", "Инициатор:") @job.InitiatedBy • @UiText.Duration(elapsed)
                 </MudText>
                 <MudSpacer />
                 @if (isRunning)
                 {
-                    <MudTooltip Text="@(job.CanCancel ? "Прервать выполнение операции" : "Отмена на данном этапе недоступна")">
+                    <MudTooltip Text="@(job.CanCancel ? T("Cancel operation", "Прервать выполнение операции") : T("Cancellation is unavailable at this stage", "Отмена на данном этапе недоступна"))">
                         <span class="d-inline-block">
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Warning"
@@ -39,7 +39,7 @@
                                        StartIcon="@Icons.Material.Filled.Cancel"
                                        OnClick="CancelJob"
                                        Disabled="@(!job.CanCancel || _cancelling)">
-                                Отменить
+                                @T("Cancel", "Отменить")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -50,7 +50,7 @@
                                Size="Size.Small"
                                StartIcon="@Icons.Material.Filled.Close"
                                OnClick="@(() => Dismiss(job.JobId))">
-                        Скрыть
+                        @T("Dismiss", "Скрыть")
                     </MudButton>
                 }
             </MudStack>
@@ -87,26 +87,26 @@
                     <MudStack Spacing="1">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
                             <MudIcon Icon="@Icons.Material.Filled.Speed" Color="Color.Primary" />
-                            <MudText Typo="Typo.subtitle2">Результат теста скорости чтения</MudText>
+                            <MudText Typo="Typo.subtitle2">@T("Read benchmark result", "Результат теста скорости чтения")</MudText>
                             <MudChip T="string" Size="Size.Small" Color="@UiText.DiskSpeedTierColor(bench.Tier)">
                                 @UiText.DiskSpeedTierName(bench.Tier)
                             </MudChip>
                         </MudStack>
                         <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="4">
                             <div>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Скорость</MudText>
-                                <MudText Typo="Typo.h5"><b>@bench.MegabytesPerSecond.ToString("0.0", CultureInfo.InvariantCulture) МБ/с</b></MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Speed", "Скорость")</MudText>
+                                <MudText Typo="Typo.h5"><b>@bench.MegabytesPerSecond.ToString("0.0", CultureInfo.InvariantCulture) @T("MB/s", "МБ/с")</b></MudText>
                             </div>
                             <div>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Прочитано</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Read", "Прочитано")</MudText>
                                 <MudText Typo="Typo.body1">@UiText.FormatBytes(bench.BytesRead)</MudText>
                             </div>
                             <div>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Время</MudText>
-                                <MudText Typo="Typo.body1">@bench.ElapsedSeconds.ToString("0.00", CultureInfo.InvariantCulture) с</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Elapsed", "Время")</MudText>
+                                <MudText Typo="Typo.body1">@bench.ElapsedSeconds.ToString("0.00", CultureInfo.InvariantCulture) @T("s", "с")</MudText>
                             </div>
                             <div>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Устройство</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Device", "Устройство")</MudText>
                                 <MudText Typo="Typo.body1" Class="utools-mono">@bench.DevicePath</MudText>
                             </div>
                         </MudStack>
@@ -126,12 +126,12 @@
                 <MudAlert Severity="fsckSeverity" Variant="Variant.Outlined" Dense="true">
                     <MudStack Spacing="1">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
-                            <MudText Typo="Typo.subtitle2">Результат проверки ФС (<span class="utools-mono">@fsck.DevicePath</span>)</MudText>
+                            <MudText Typo="Typo.subtitle2">@T("Filesystem check result", "Результат проверки ФС") (<span class="utools-mono">@fsck.DevicePath</span>)</MudText>
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
-                                @(fsck.ReadOnlyCheck ? "Только проверка" : "С исправлением")
+                                @(fsck.ReadOnlyCheck ? T("Read-only check", "Только проверка") : T("With repair", "С исправлением"))
                             </MudChip>
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="utools-mono">
-                                код: @fsck.RawExitCode
+                                @T("exit code:", "код:") @fsck.RawExitCode
                             </MudChip>
                         </MudStack>
                         <MudText Typo="Typo.body2">@fsck.Summary</MudText>
@@ -140,10 +140,10 @@
             }
 
             <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
-                <MudExpansionPanel Text="@($"Лог выполнения ({job.LogLines.Count})")">
+                <MudExpansionPanel Text="@T($"Execution log ({job.LogLines.Count})", $"Лог выполнения ({job.LogLines.Count})")">
                     @if (job.LogLines.Count == 0)
                     {
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Ожидание вывода…</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Waiting for output…", "Ожидание вывода…")</MudText>
                     }
                     else
                     {
@@ -199,7 +199,7 @@
         if (!res.Succeeded)
         {
             _cancelling = false;
-            Snackbar.Add(res.ErrorMessage ?? "Не удалось отменить операцию.", Severity.Warning);
+            Snackbar.Add(res.ErrorMessage ?? T("Failed to cancel operation.", "Не удалось отменить операцию."), Severity.Warning);
         }
     }
 

@@ -28,12 +28,12 @@
                     </MudChip>
                 }
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Инициатор: @job.InitiatedBy • @UiText.Duration(elapsed)
+                    @T("Initiated by:", "Инициатор:") @job.InitiatedBy • @UiText.Duration(elapsed)
                 </MudText>
                 <MudSpacer />
                 @if (isRunning)
                 {
-                    <MudTooltip Text="@(job.CanCancel ? "Прервать выполнение операции" : "Отмена на данном этапе недоступна")">
+                    <MudTooltip Text="@(job.CanCancel ? T("Cancel operation", "Прервать выполнение операции") : T("Cancellation is unavailable at this stage", "Отмена на данном этапе недоступна"))">
                         <span class="d-inline-block">
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Warning"
@@ -41,7 +41,7 @@
                                        StartIcon="@Icons.Material.Filled.Cancel"
                                        OnClick="CancelJob"
                                        Disabled="@(!job.CanCancel || _cancelling)">
-                                Отменить
+                                @T("Cancel", "Отменить")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -52,7 +52,7 @@
                                Size="Size.Small"
                                StartIcon="@Icons.Material.Filled.Close"
                                OnClick="@(() => Dismiss(job.JobId))">
-                        Скрыть
+                        @T("Dismiss", "Скрыть")
                     </MudButton>
                 }
             </MudStack>
@@ -77,7 +77,7 @@
             @if (job.SkippedNoChanges)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                    Изменений нет — целевой диск не затрагивался
+                    @T("No changes — target disk was not modified", "Изменений нет — целевой диск не затрагивался")
                 </MudAlert>
             }
 
@@ -99,11 +99,11 @@
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@UiText.BackupKindColor(item.Kind)">
                             @UiText.BackupKindName(item.Kind)
                         </MudChip>
-                        <MudText Typo="Typo.body2">Размер: <b>@UiText.FormatBytes(item.SizeBytes)</b></MudText>
+                        <MudText Typo="Typo.body2">@T("Size:", "Размер:") <b>@UiText.FormatBytes(item.SizeBytes)</b></MudText>
                         @if (!string.IsNullOrWhiteSpace(item.UsedHardlinkBase))
                         {
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success">
-                                Инкрементальные hardlinks
+                                @T("Incremental hardlinks", "Инкрементальные hardlinks")
                             </MudChip>
                         }
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
@@ -114,10 +114,10 @@
             }
 
             <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
-                <MudExpansionPanel Text="@($"Лог выполнения ({job.LogLines.Count})")">
+                <MudExpansionPanel Text="@T($"Execution log ({job.LogLines.Count})", $"Лог выполнения ({job.LogLines.Count})")">
                     @if (job.LogLines.Count == 0)
                     {
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Ожидание вывода…</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Waiting for output…", "Ожидание вывода…")</MudText>
                     }
                     else
                     {
@@ -173,7 +173,7 @@
         if (!res.Succeeded)
         {
             _cancelling = false;
-            Snackbar.Add(res.ErrorMessage ?? "Не удалось отменить операцию.", Severity.Warning);
+            Snackbar.Add(res.ErrorMessage ?? T("Failed to cancel operation.", "Не удалось отменить операцию."), Severity.Warning);
         }
     }
 

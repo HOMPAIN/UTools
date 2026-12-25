@@ -9,7 +9,7 @@
 <PageTitle>@Username — UTools</PageTitle>
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
-    <MudIconButton Href="/users" Icon="@Icons.Material.Filled.ArrowBack" aria-label="Назад к списку" />
+    <MudIconButton Href="/users" Icon="@Icons.Material.Filled.ArrowBack" aria-label="@T("Back to list", "Назад к списку")" />
     <MudStack Spacing="0">
         <MudText Typo="Typo.h5">@Username</MudText>
         @if (!string.IsNullOrWhiteSpace(_details?.Profile.DisplayName))
@@ -19,7 +19,7 @@
     </MudStack>
     <MudSpacer />
     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
-               OnClick="LoadAsync" Disabled="@(_loading || _busy)">Обновить</MudButton>
+               OnClick="LoadAsync" Disabled="@(_loading || _busy)">@T("Refresh", "Обновить")</MudButton>
 </MudStack>
 
 @if (_loading || _busy)
@@ -29,12 +29,12 @@
 
 @if (_error is not null)
 {
-    <ErrorAlert Title="Не удалось загрузить карточку пользователя" Code="_errorCode" Message="@_error" />
+    <ErrorAlert Title="@T("Failed to load user details", "Не удалось загрузить карточку пользователя")" Code="_errorCode" Message="@_error" />
 }
 
 @if (_actionError is not null)
 {
-    <ErrorAlert Title="Ошибка операции" Code="_actionErrorCode" Message="@_actionError" />
+    <ErrorAlert Title="@T("Operation failed", "Ошибка операции")" Code="_actionErrorCode" Message="@_actionError" />
 }
 
 @if (_details is { } d)
@@ -42,38 +42,38 @@
     @if (!d.HasPrivilegedDetails)
     {
         <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text" Class="mb-2">
-            Часть сведений недоступна без sudo (статус пароля, ключи SSH других пользователей, sudoers) и может быть неполной.
+            @T("Some details are unavailable without sudo (password status, other users' SSH keys, sudoers) and may be incomplete.", "Часть сведений недоступна без sudo (статус пароля, ключи SSH других пользователей, sudoers) и может быть неполной.")
         </MudAlert>
     }
 
     <MudTabs Outlined="true" Rounded="true" ApplyEffectsToContainer="true" Border="true" Class="utools-tabs-card" TabPanelsClass="pa-4" KeepPanelsAlive="true">
         @* ---------- Основное ---------- *@
-        <MudTabPanel Text="Основное" Icon="@Icons.Material.Filled.Person">
+        <MudTabPanel Text="@T("General", "Основное")" Icon="@Icons.Material.Filled.Person">
             <MudGrid Spacing="3">
                 <MudItem xs="12" md="6">
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Профиль</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T("Profile", "Профиль")</MudText>
                     <MudSimpleTable Dense="true" Elevation="0" Bordered="false" Class="mb-3">
                         <tbody>
-                            <tr><td class="utools-label">Логин</td><td>@d.Profile.Username</td></tr>
+                            <tr><td class="utools-label">@T("Username", "Логин")</td><td>@d.Profile.Username</td></tr>
                             <tr><td class="utools-label">UID</td><td>@d.Profile.Uid</td></tr>
-                            <tr><td class="utools-label">Основная группа</td><td>@d.Profile.PrimaryGroupName</td></tr>
+                            <tr><td class="utools-label">@T("Primary group", "Основная группа")</td><td>@d.Profile.PrimaryGroupName</td></tr>
                         </tbody>
                     </MudSimpleTable>
 
                     <MudStack Spacing="3">
                         <MudTextField @bind-Value="_editDisplayName"
-                                      Label="Имя / описание (GECOS)"
+                                      Label="@T("Name / description (GECOS)", "Имя / описание (GECOS)")"
                                       Variant="Variant.Outlined"
                                       Margin="Margin.Dense"
                                       Disabled="@(!CanSudo || _busy)" />
 
                         <MudSelect T="string"
                                    @bind-Value="_editShell"
-                                   Label="Оболочка (shell)"
+                                   Label="@T("Shell", "Оболочка (shell)")"
                                    Variant="Variant.Outlined"
                                    Margin="Margin.Dense"
                                    Disabled="@(!CanSudo || _busy)"
-                                   HelperText="@(!d.ActivityAndMaintenance.CanLockOrRevokeSudo ? "Для защищённого пользователя запрещена неинтерактивная оболочка." : null)">
+                                   HelperText="@(!d.ActivityAndMaintenance.CanLockOrRevokeSudo ? T("A non-interactive shell is not allowed for a protected user.", "Для защищённого пользователя запрещена неинтерактивная оболочка.") : null)">
                             @foreach (string shell in GetShellOptions(d))
                             {
                                 bool disableShell = !d.ActivityAndMaintenance.CanLockOrRevokeSudo && IsLikelyNonInteractiveShell(shell);
@@ -86,10 +86,10 @@
                 </MudItem>
 
                 <MudItem xs="12" md="6">
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Домашняя папка</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T("Home folder", "Домашняя папка")</MudText>
                     <MudStack Spacing="2" Class="mb-3">
                         <ServerFolderPathField @bind-Value="_editHomePath"
-                                               Label="Путь к домашней папке"
+                                               Label="@T("Home folder path", "Путь к домашней папке")"
                                                DefaultBrowsePath="/home"
                                                Immediate="true"
                                                Disabled="@(!CanSudo || _busy)" />
@@ -102,7 +102,7 @@
                         {
                             <MudCheckBox T="bool"
                                          @bind-Value="_moveHomeIfChanged"
-                                         Label="Перенести содержимое при смене пути"
+                                         Label="@T("Move contents when path changes", "Перенести содержимое при смене пути")"
                                          Color="Color.Primary"
                                          Dense="true"
                                          Disabled="@(!CanSudo || _busy)" />
@@ -112,7 +112,7 @@
                         {
                             <MudCheckBox T="bool"
                                          @bind-Value="_createHomeIfMissing"
-                                         Label="Создать папку, если отсутствует"
+                                         Label="@T("Create folder if missing", "Создать папку, если отсутствует")"
                                          Color="Color.Primary"
                                          Dense="true"
                                          Disabled="@(!CanSudo || _busy)" />
@@ -121,10 +121,10 @@
 
                     <MudSimpleTable Dense="true" Elevation="0" Bordered="false">
                         <tbody>
-                            <tr><td class="utools-label">Существует</td><td>@YesNo(d.Profile.HomeHealth.Exists)</td></tr>
-                            <tr><td class="utools-label">Права</td><td class="utools-mono">@UiText.OrDash(d.Profile.HomeHealth.OctalPermissions)</td></tr>
+                            <tr><td class="utools-label">@T("Exists", "Существует")</td><td>@YesNo(d.Profile.HomeHealth.Exists)</td></tr>
+                            <tr><td class="utools-label">@T("Permissions", "Права")</td><td class="utools-mono">@UiText.OrDash(d.Profile.HomeHealth.OctalPermissions)</td></tr>
                             <tr>
-                                <td class="utools-label">Владелец (uid:gid)</td>
+                                <td class="utools-label">@T("Owner (uid:gid)", "Владелец (uid:gid)")</td>
                                 <td class="utools-mono">@(d.Profile.HomeHealth.OwnerUid?.ToString() ?? "?"):@(d.Profile.HomeHealth.OwnerGid?.ToString() ?? "?")</td>
                             </tr>
                         </tbody>
@@ -141,18 +141,18 @@
                                    StartIcon="@Icons.Material.Filled.Build"
                                    Class="mt-2"
                                    OnClick="RepairHomeAsync"
-                                   Disabled="@(!CanSudo || _busy)">Исправить домашнюю папку</MudButton>
+                                   Disabled="@(!CanSudo || _busy)">@T("Repair home folder", "Исправить домашнюю папку")</MudButton>
                     }
                 </MudItem>
 
                 <MudItem xs="12">
-                    <MudTooltip Text="Требуются права sudo" Disabled="CanSudo">
+                    <MudTooltip Text="@T("Requires sudo privileges", "Требуются права sudo")" Disabled="CanSudo">
                         <span class="d-inline-block">
                             <MudButton Variant="Variant.Filled"
                                        Color="Color.Primary"
                                        StartIcon="@Icons.Material.Filled.Save"
                                        OnClick="SaveProfileAsync"
-                                       Disabled="@(!CanSudo || _busy)">Сохранить профиль</MudButton>
+                                       Disabled="@(!CanSudo || _busy)">@T("Save profile", "Сохранить профиль")</MudButton>
                         </span>
                     </MudTooltip>
                 </MudItem>
@@ -162,25 +162,25 @@
                 <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
                     <MudStack Spacing="1">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                            <MudText Typo="Typo.subtitle1">Блокировка аккаунта</MudText>
+                            <MudText Typo="Typo.subtitle1">@T("Account lock", "Блокировка аккаунта")</MudText>
                             @if (d.Profile.IsAccountLocked)
                             {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Error">заблокирован полностью</MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Error">@T("fully locked", "заблокирован полностью")</MudChip>
                             }
                             else
                             {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Success">активен</MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success">@T("active", "активен")</MudChip>
                             }
                         </MudStack>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Полная блокировка (chage -E 0) запрещает все способы входа, включая SSH по ключу.
+                            @T("Full lock (chage -E 0) disables all login methods, including SSH key authentication.", "Полная блокировка (chage -E 0) запрещает все способы входа, включая SSH по ключу.")
                         </MudText>
                     </MudStack>
 
                     @{
                         bool lockActionDisabled = !CanSudo || _busy || (!d.Profile.IsAccountLocked && !d.ActivityAndMaintenance.CanLockOrRevokeSudo);
                         string? lockTooltip = !CanSudo
-                            ? "Требуются права sudo"
+                            ? T("Requires sudo privileges", "Требуются права sudo")
                             : (!d.Profile.IsAccountLocked && !d.ActivityAndMaintenance.CanLockOrRevokeSudo
                                 ? d.ActivityAndMaintenance.ProtectionReason
                                 : null);
@@ -194,7 +194,7 @@
                                            Color="Color.Success"
                                            StartIcon="@Icons.Material.Filled.LockOpen"
                                            OnClick="@(() => SetAccountLockedAsync(false))"
-                                           Disabled="lockActionDisabled">Разблокировать аккаунт</MudButton>
+                                           Disabled="lockActionDisabled">@T("Unlock account", "Разблокировать аккаунт")</MudButton>
                             }
                             else
                             {
@@ -202,7 +202,7 @@
                                            Color="Color.Error"
                                            StartIcon="@Icons.Material.Filled.Block"
                                            OnClick="@(() => SetAccountLockedAsync(true))"
-                                           Disabled="lockActionDisabled">Заблокировать аккаунт</MudButton>
+                                           Disabled="lockActionDisabled">@T("Lock account", "Заблокировать аккаунт")</MudButton>
                             }
                         </span>
                     </MudTooltip>
@@ -211,23 +211,23 @@
         </MudTabPanel>
 
         @* ---------- Пароль и SSH ---------- *@
-        <MudTabPanel Text="Пароль и SSH" Icon="@Icons.Material.Filled.Key"
+        <MudTabPanel Text="@T("Password & SSH", "Пароль и SSH")" Icon="@Icons.Material.Filled.Key"
                      BadgeData="@(d.AuthAndSsh.AuthorizedKeys.Count > 0 ? d.AuthAndSsh.AuthorizedKeys.Count : null)"
                      BadgeColor="Color.Primary">
             <MudGrid Spacing="3">
                 <MudItem xs="12" md="6">
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Пароль</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T("Password", "Пароль")</MudText>
                     <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-3">
                         <MudChip T="string" Size="Size.Small" Color="@UiText.PasswordColor(d.AuthAndSsh.PasswordStatus)">
                             @UiText.Password(d.AuthAndSsh.PasswordStatus)
                         </MudChip>
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
                                  Color="@(d.AuthAndSsh.IsPasswordLoginAllowed ? Color.Success : Color.Default)">
-                            @(d.AuthAndSsh.IsPasswordLoginAllowed ? "вход по паролю разрешён" : "вход по паролю запрещён")
+                            @(d.AuthAndSsh.IsPasswordLoginAllowed ? T("password login allowed", "вход по паролю разрешён") : T("password login disabled", "вход по паролю запрещён"))
                         </MudChip>
                     </MudStack>
 
-                    <MudTooltip Text="Требуются права sudo" Disabled="CanSudo">
+                    <MudTooltip Text="@T("Requires sudo privileges", "Требуются права sudo")" Disabled="CanSudo">
                         <span class="d-inline-block mb-4">
                             @if (d.AuthAndSsh.PasswordStatus == PasswordStatus.LockedByPasswd)
                             {
@@ -236,7 +236,7 @@
                                            Size="Size.Small"
                                            StartIcon="@Icons.Material.Filled.LockOpen"
                                            OnClick="@(() => SetPasswordLoginAllowedAsync(true))"
-                                           Disabled="@(!CanSudo || _busy)">Разрешить вход по паролю</MudButton>
+                                           Disabled="@(!CanSudo || _busy)">@T("Allow password login", "Разрешить вход по паролю")</MudButton>
                             }
                             else
                             {
@@ -245,16 +245,16 @@
                                            Size="Size.Small"
                                            StartIcon="@Icons.Material.Filled.LockPerson"
                                            OnClick="@(() => SetPasswordLoginAllowedAsync(false))"
-                                           Disabled="@(!CanSudo || _busy)">Заблокировать вход по паролю</MudButton>
+                                           Disabled="@(!CanSudo || _busy)">@T("Lock password login", "Заблокировать вход по паролю")</MudButton>
                             }
                         </span>
                     </MudTooltip>
 
                     <MudPaper Outlined="true" Class="pa-3">
-                        <MudText Typo="Typo.subtitle2" Class="mb-2">Смена пароля</MudText>
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">@T("Change password", "Смена пароля")</MudText>
                         <MudStack Spacing="2">
                             <MudTextField @bind-Value="_newPassword"
-                                          Label="Новый пароль"
+                                          Label="@T("New password", "Новый пароль")"
                                           Variant="Variant.Outlined"
                                           Margin="Margin.Dense"
                                           InputType="@(_showPassword ? InputType.Text : InputType.Password)"
@@ -265,14 +265,14 @@
                                           OnAdornmentClick="@(() => _showPassword = !_showPassword)" />
 
                             <MudTextField @bind-Value="_confirmPassword"
-                                          Label="Подтверждение пароля"
+                                          Label="@T("Confirm password", "Подтверждение пароля")"
                                           Variant="Variant.Outlined"
                                           Margin="Margin.Dense"
                                           InputType="@(_showPassword ? InputType.Text : InputType.Password)"
                                           Immediate="true"
                                           Disabled="@(!CanSudo || _busy)"
                                           Error="@(!string.IsNullOrEmpty(_confirmPassword) && !string.Equals(_newPassword, _confirmPassword, StringComparison.Ordinal))"
-                                          ErrorText="Пароли не совпадают" />
+                                          ErrorText="@T("Passwords do not match", "Пароли не совпадают")" />
 
                             @{
                                 bool canSavePassword = CanSudo && !_busy &&
@@ -286,36 +286,36 @@
                                            Size="Size.Small"
                                            StartIcon="@Icons.Material.Filled.Password"
                                            OnClick="ChangePasswordAsync"
-                                           Disabled="@(!canSavePassword)">Изменить пароль</MudButton>
+                                           Disabled="@(!canSavePassword)">@T("Change password", "Изменить пароль")</MudButton>
                             </div>
                         </MudStack>
                     </MudPaper>
                 </MudItem>
 
                 <MudItem xs="12" md="6">
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Эффективный доступ по SSH</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T("Effective SSH access", "Эффективный доступ по SSH")</MudText>
                     <MudAlert Severity="@(d.AuthAndSsh.EffectiveSshStatus.CanLogin ? Severity.Success : Severity.Normal)" Dense="true" Class="mb-3">
-                        <b>@(d.AuthAndSsh.EffectiveSshStatus.CanLogin ? "Может войти" : "Не может войти")</b>:
+                        <b>@(d.AuthAndSsh.EffectiveSshStatus.CanLogin ? T("Can log in", "Может войти") : T("Cannot log in", "Не может войти"))</b>:
                         @d.AuthAndSsh.EffectiveSshStatus.SummaryReason
                         @if (!d.AuthAndSsh.EffectiveSshStatus.AllowedBySshdConfig)
                         {
-                            <br /><span>Запрещено настройками sshd_config.</span>
+                            <br /><span>@T("Disabled by sshd_config settings.", "Запрещено настройками sshd_config.")</span>
                         }
                     </MudAlert>
 
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Права ~/.ssh</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T("~/.ssh permissions", "Права ~/.ssh")</MudText>
                     @{ var h = d.AuthAndSsh.SshPermissionsHealth; }
                     <MudSimpleTable Dense="true" Elevation="0" Bordered="false">
                         <tbody>
                             <tr>
                                 <td class="utools-label">~/.ssh</td>
-                                <td class="utools-mono">@(h.SshDirExists ? UiText.OrDash(h.SshDirPermissions) : "отсутствует")</td>
+                                <td class="utools-mono">@(h.SshDirExists ? UiText.OrDash(h.SshDirPermissions) : T("missing", "отсутствует"))</td>
                             </tr>
                             <tr>
                                 <td class="utools-label">authorized_keys</td>
-                                <td class="utools-mono">@(h.AuthorizedKeysExists ? UiText.OrDash(h.AuthorizedKeysPermissions) : "отсутствует")</td>
+                                <td class="utools-mono">@(h.AuthorizedKeysExists ? UiText.OrDash(h.AuthorizedKeysPermissions) : T("missing", "отсутствует"))</td>
                             </tr>
-                            <tr><td class="utools-label">Владелец совпадает</td><td>@YesNo(h.OwnerMatchesUser)</td></tr>
+                            <tr><td class="utools-label">@T("Owner matches", "Владелец совпадает")</td><td>@YesNo(h.OwnerMatchesUser)</td></tr>
                         </tbody>
                     </MudSimpleTable>
                     @if (!h.IsHealthy)
@@ -327,21 +327,21 @@
                                    StartIcon="@Icons.Material.Filled.Build"
                                    Class="mt-2"
                                    OnClick="RepairSshPermissionsAsync"
-                                   Disabled="@(!CanManageSsh || _busy)">Исправить права ~/.ssh</MudButton>
+                                   Disabled="@(!CanManageSsh || _busy)">@T("Repair ~/.ssh permissions", "Исправить права ~/.ssh")</MudButton>
                     }
                 </MudItem>
 
                 <MudItem xs="12">
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Публичные ключи (@d.AuthAndSsh.AuthorizedKeys.Count)</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T($"Public keys ({d.AuthAndSsh.AuthorizedKeys.Count})", $"Публичные ключи ({d.AuthAndSsh.AuthorizedKeys.Count})")</MudText>
                     @if (d.AuthAndSsh.AuthorizedKeys.Count == 0)
                     {
-                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">Ключей нет.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">@T("No keys.", "Ключей нет.")</MudText>
                     }
                     else
                     {
                         <MudSimpleTable Dense="true" Hover="true" Elevation="0" Class="mb-3">
                             <thead>
-                                <tr><th>#</th><th>Тип</th><th>Отпечаток / начало ключа</th><th>Комментарий</th><th style="width: 56px;"></th></tr>
+                                <tr><th>#</th><th>@T("Type", "Тип")</th><th>@T("Fingerprint / key prefix", "Отпечаток / начало ключа")</th><th>@T("Comment", "Комментарий")</th><th style="width: 56px;"></th></tr>
                             </thead>
                             <tbody>
                                 @foreach (SshPublicKeyDto key in d.AuthAndSsh.AuthorizedKeys)
@@ -352,12 +352,12 @@
                                         <td class="utools-mono utools-break">@key.FingerprintOrPreview</td>
                                         <td>@UiText.OrDash(key.Comment)</td>
                                         <td>
-                                            <MudTooltip Text="@(CanManageSsh ? "Удалить ключ" : "Требуются права sudo или свой профиль")">
+                                            <MudTooltip Text="@(CanManageSsh ? T("Delete key", "Удалить ключ") : T("Requires sudo privileges or own profile", "Требуются права sudo или свой профиль"))">
                                                 <span class="d-inline-block">
                                                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                                    Color="Color.Error"
                                                                    Size="Size.Small"
-                                                                   aria-label="Удалить ключ"
+                                                                   aria-label="@T("Delete key", "Удалить ключ")"
                                                                    OnClick="@(() => ConfirmRemoveSshKeyAsync(key))"
                                                                    Disabled="@(!CanManageSsh || _busy)" />
                                                 </span>
@@ -371,19 +371,19 @@
 
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
                         <MudTextField @bind-Value="_newSshKey"
-                                      Placeholder="Вставьте строку публичного ключа (ssh-ed25519 / ssh-rsa / ecdsa-...)"
+                                      Placeholder="@T("Paste public key line (ssh-ed25519 / ssh-rsa / ecdsa-...)", "Вставьте строку публичного ключа (ssh-ed25519 / ssh-rsa / ecdsa-...)")"
                                       Variant="Variant.Outlined"
                                       Margin="Margin.Dense"
                                       Immediate="true"
                                       Disabled="@(!CanManageSsh || _busy)"
                                       Class="flex-grow-1 utools-mono" />
-                        <MudTooltip Text="Требуются права sudo или свой профиль" Disabled="CanManageSsh">
+                        <MudTooltip Text="@T("Requires sudo privileges or own profile", "Требуются права sudo или свой профиль")" Disabled="CanManageSsh">
                             <span class="d-inline-block">
                                 <MudButton Variant="Variant.Filled"
                                            Color="Color.Primary"
                                            StartIcon="@Icons.Material.Filled.Add"
                                            OnClick="AddSshKeyAsync"
-                                           Disabled="@(!CanManageSsh || _busy || string.IsNullOrWhiteSpace(_newSshKey))">Добавить ключ</MudButton>
+                                           Disabled="@(!CanManageSsh || _busy || string.IsNullOrWhiteSpace(_newSshKey))">@T("Add key", "Добавить ключ")</MudButton>
                             </span>
                         </MudTooltip>
                     </MudStack>
@@ -392,17 +392,17 @@
         </MudTabPanel>
 
         @* ---------- Группы и sudo ---------- *@
-        <MudTabPanel Text="Группы и sudo" Icon="@Icons.Material.Filled.Groups">
+        <MudTabPanel Text="@T("Groups & sudo", "Группы и sudo")" Icon="@Icons.Material.Filled.Groups">
             @{
                 string? adminGroupName = GetAdminGroupName(d.GroupsAndSudo);
             }
             <MudPaper Outlined="true" Class="pa-3 mb-4">
                 <MudStack Spacing="2">
                     <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
-                        <MudText Typo="Typo.subtitle1">Административный доступ (sudo):</MudText>
+                        <MudText Typo="Typo.subtitle1">@T("Administrative access (sudo):", "Административный доступ (sudo):")</MudText>
                         @if (d.GroupsAndSudo.HasCustomSudoersFile)
                         {
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">есть /etc/sudoers.d/utools-@d.Profile.Username</MudChip>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@T($"has /etc/sudoers.d/utools-{d.Profile.Username}", $"есть /etc/sudoers.d/utools-{d.Profile.Username}")</MudChip>
                         }
                     </MudStack>
 
@@ -464,15 +464,15 @@
                                     <b>@g.Name</b>
                                     @if (g.IsPrimary)
                                     {
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ml-1">основная</MudChip>
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ml-1">@T("primary", "основная")</MudChip>
                                     }
                                     @if (isAdminGroup)
                                     {
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Warning" Class="ml-1">управляется sudo</MudChip>
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Warning" Class="ml-1">@T("managed by sudo", "управляется sudo")</MudChip>
                                     }
                                 </td>
                                 <td class="utools-mono" style="width: 90px;">@g.Gid</td>
-                                <td>@UiText.OrDash(g.Description)</td>
+                                <td>@UiText.OrDash(UiText.GroupDescription(g.Name, g.Description))</td>
                             </tr>
                         }
                     </tbody>
@@ -495,15 +495,15 @@
                     : systemGroups.Where(g =>
                         g.Name.Contains(sysTerm, StringComparison.OrdinalIgnoreCase) ||
                         g.Gid.ToString().Contains(sysTerm, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrWhiteSpace(g.Description) && g.Description.Contains(sysTerm, StringComparison.OrdinalIgnoreCase)));
+                        (UiText.GroupDescription(g.Name, g.Description) is { } gd && gd.Contains(sysTerm, StringComparison.OrdinalIgnoreCase)));
             }
 
             @if (sysTotal > 0)
             {
                 <MudExpansionPanels Outlined="true" Elevation="0" Class="mt-3 mb-4">
-                    <MudExpansionPanel Text="@($"Системные и прочие группы ({sysTotal}, выбрано: {sysSelected})")">
+                    <MudExpansionPanel Text="@T($"System and other groups ({sysTotal}, selected: {sysSelected})", $"Системные и прочие группы ({sysTotal}, выбрано: {sysSelected})")">
                         <MudTextField @bind-Value="_systemGroupSearch"
-                                      Placeholder="Поиск системной группы по названию, описанию или GID"
+                                      Placeholder="@T("Search system group by name, description, or GID", "Поиск системной группы по названию, описанию или GID")"
                                       Variant="Variant.Outlined"
                                       Margin="Margin.Dense"
                                       Immediate="true"
@@ -532,11 +532,11 @@
                                                 <b>@g.Name</b>
                                                 @if (g.IsPrimary)
                                                 {
-                                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ml-1">основная</MudChip>
+                                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ml-1">@T("primary", "основная")</MudChip>
                                                 }
                                             </td>
                                             <td class="utools-mono" style="width: 90px;">@g.Gid</td>
-                                            <td>@UiText.OrDash(g.Description)</td>
+                                            <td>@UiText.OrDash(UiText.GroupDescription(g.Name, g.Description))</td>
                                         </tr>
                                     }
                                 </tbody>
@@ -546,51 +546,51 @@
                 </MudExpansionPanels>
             }
 
-            <MudTooltip Text="Требуются права sudo" Disabled="CanSudo">
+            <MudTooltip Text="@T("Requires sudo privileges", "Требуются права sudo")" Disabled="CanSudo">
                 <span class="d-inline-block mt-2">
                     <MudButton Variant="Variant.Filled"
                                Color="Color.Primary"
                                StartIcon="@Icons.Material.Filled.Save"
                                OnClick="SaveGroupsAndSudoAsync"
-                               Disabled="@(!CanSudo || _busy)">Сохранить группы и sudo</MudButton>
+                               Disabled="@(!CanSudo || _busy)">@T("Save groups & sudo", "Сохранить группы и sudo")</MudButton>
                 </span>
             </MudTooltip>
         </MudTabPanel>
 
         @* ---------- Активность и обслуживание ---------- *@
-        <MudTabPanel Text="Активность и обслуживание" Icon="@Icons.Material.Filled.MonitorHeart"
+        <MudTabPanel Text="@T("Activity & maintenance", "Активность и обслуживание")" Icon="@Icons.Material.Filled.MonitorHeart"
                      BadgeData="@(d.ActivityAndMaintenance.ActiveSessions.Count > 0 ? d.ActivityAndMaintenance.ActiveSessions.Count : null)"
                      BadgeColor="Color.Success">
             @{ var a = d.ActivityAndMaintenance; }
             <MudGrid Spacing="3">
                 <MudItem xs="12" md="6">
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Последний вход</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T("Last login", "Последний вход")</MudText>
                     <MudText Typo="Typo.body1">
-                        @(a.IsLastLoginSupported ? UiText.DateTime(a.LastLoginAt) : "не поддерживается в этой системе (нет lastlog/wtmpdb)")
+                        @(a.IsLastLoginSupported ? UiText.DateTime(a.LastLoginAt) : T("not supported on this system (no lastlog/wtmpdb)", "не поддерживается в этой системе (нет lastlog/wtmpdb)"))
                     </MudText>
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Защита</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T("Protection", "Защита")</MudText>
                     @if (!string.IsNullOrWhiteSpace(a.ProtectionReason))
                     {
                         <MudAlert Severity="Severity.Info" Dense="true">@a.ProtectionReason</MudAlert>
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Ограничений нет.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@T("No restrictions.", "Ограничений нет.")</MudText>
                     }
                 </MudItem>
 
                 <MudItem xs="12">
-                    <MudText Typo="Typo.subtitle1" Class="mb-2">Активные сессии (@a.ActiveSessions.Count)</MudText>
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@T($"Active sessions ({a.ActiveSessions.Count})", $"Активные сессии ({a.ActiveSessions.Count})")</MudText>
                     @if (a.ActiveSessions.Count == 0)
                     {
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Нет активных сессий.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@T("No active sessions.", "Нет активных сессий.")</MudText>
                     }
                     else
                     {
                         <MudSimpleTable Dense="true" Elevation="0">
-                            <thead><tr><th>Терминал</th><th>Откуда</th><th>Начало</th></tr></thead>
+                            <thead><tr><th>@T("Terminal", "Терминал")</th><th>@T("From", "Откуда")</th><th>@T("Started", "Начало")</th></tr></thead>
                             <tbody>
                                 @foreach (ActiveLoginSessionDto s in a.ActiveSessions)
                                 {
@@ -607,7 +607,7 @@
 
                 <MudItem xs="12">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
-                        <MudText Typo="Typo.subtitle1">Процессы (@a.ActiveProcesses.Count)</MudText>
+                        <MudText Typo="Typo.subtitle1">@T($"Processes ({a.ActiveProcesses.Count})", $"Процессы ({a.ActiveProcesses.Count})")</MudText>
                         <MudStack Row="true" Spacing="2">
                             @{
                                 bool procActionsDisabled = !CanSudo || !a.CanDelete || a.ActiveProcesses.Count == 0 || _busy;
@@ -617,24 +617,24 @@
                                        Size="Size.Small"
                                        StartIcon="@Icons.Material.Filled.StopCircle"
                                        OnClick="@(() => ConfirmTerminateProcessesAsync(force: false))"
-                                       Disabled="procActionsDisabled">Завершить (TERM)</MudButton>
+                                       Disabled="procActionsDisabled">@T("Terminate (TERM)", "Завершить (TERM)")</MudButton>
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Error"
                                        Size="Size.Small"
                                        StartIcon="@Icons.Material.Filled.Dangerous"
                                        OnClick="@(() => ConfirmTerminateProcessesAsync(force: true))"
-                                       Disabled="procActionsDisabled">Принудительно (KILL)</MudButton>
+                                       Disabled="procActionsDisabled">@T("Force kill (KILL)", "Принудительно (KILL)")</MudButton>
                         </MudStack>
                     </MudStack>
 
                     @if (a.ActiveProcesses.Count == 0)
                     {
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Нет запущенных процессов.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@T("No running processes.", "Нет запущенных процессов.")</MudText>
                     }
                     else
                     {
                         <MudSimpleTable Dense="true" Hover="true" Elevation="0" Class="utools-scroll-table">
-                            <thead><tr><th>PID</th><th>Команда</th><th>Работает</th><th>Состояние</th></tr></thead>
+                            <thead><tr><th>PID</th><th>@T("Command", "Команда")</th><th>@T("Elapsed", "Работает")</th><th>@T("State", "Состояние")</th></tr></thead>
                             <tbody>
                                 @foreach (UserProcessDto p in a.ActiveProcesses)
                                 {
@@ -654,7 +654,7 @@
                     <MudPaper Outlined="true" Class="pa-4 mt-2" Style="border-color: var(--mud-palette-error);">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
                             <MudStack Spacing="1">
-                                <MudText Typo="Typo.subtitle1" Color="Color.Error">Удаление учётной записи</MudText>
+                                <MudText Typo="Typo.subtitle1" Color="Color.Error">@T("Delete account", "Удаление учётной записи")</MudText>
                                 @if (!a.CanDelete && !string.IsNullOrWhiteSpace(a.ProtectionReason))
                                 {
                                     <MudText Typo="Typo.body2" Color="Color.Secondary">@a.ProtectionReason</MudText>
@@ -662,18 +662,18 @@
                                 else
                                 {
                                     <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                        Безвозвратное удаление пользователя из системы с выбором удаления домашнего каталога и остановки процессов.
+                                        @T("Permanently remove the user from the system with options to delete the home directory and stop processes.", "Безвозвратное удаление пользователя из системы с выбором удаления домашнего каталога и остановки процессов.")
                                     </MudText>
                                 }
                             </MudStack>
 
-                            <MudTooltip Text="Требуются права sudo" Disabled="CanSudo">
+                            <MudTooltip Text="@T("Requires sudo privileges", "Требуются права sudo")" Disabled="CanSudo">
                                 <span class="d-inline-block">
                                     <MudButton Variant="Variant.Outlined"
                                                Color="Color.Error"
                                                StartIcon="@Icons.Material.Filled.DeleteForever"
                                                OnClick="@(() => OpenDeleteUserDialogAsync(d))"
-                                               Disabled="@(!CanSudo || !a.CanDelete || _busy)">Удалить пользователя…</MudButton>
+                                               Disabled="@(!CanSudo || !a.CanDelete || _busy)">@T("Delete user…", "Удалить пользователя…")</MudButton>
                                 </span>
                             </MudTooltip>
                         </MudStack>
@@ -767,7 +767,7 @@
             else
             {
                 _details = null;
-                _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = result.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = result.ErrorCode;
             }
         }
@@ -832,22 +832,22 @@
 
         await ExecuteActionAsync(
             (session, ct) => UserService.UpdateProfileAsync(request, session, ct),
-            "Профиль пользователя обновлён");
+            T("User profile updated", "Профиль пользователя обновлён"));
     }
 
     private Task RepairHomeAsync() =>
         ExecuteActionAsync(
             (session, ct) => UserService.RepairHomeDirectoryAsync(Username, session, ct),
-            "Домашняя папка исправлена");
+            T("Home folder repaired", "Домашняя папка исправлена"));
 
     private async Task SetAccountLockedAsync(bool locked)
     {
         if (locked)
         {
             bool confirmed = await ConfirmAsync(
-                "Блокировка учётной записи",
-                $"Полностью заблокировать учётную запись «{Username}» (chage -E 0)? Пользователь не сможет входить ни по паролю, ни по SSH-ключу.",
-                "Заблокировать",
+                T("Lock account", "Блокировка учётной записи"),
+                T($"Fully lock account \"{Username}\" (chage -E 0)? The user will not be able to log in with either a password or an SSH key.", $"Полностью заблокировать учётную запись «{Username}» (chage -E 0)? Пользователь не сможет входить ни по паролю, ни по SSH-ключу."),
+                T("Lock", "Заблокировать"),
                 Color.Error);
             if (!confirmed)
             {
@@ -857,13 +857,17 @@
 
         await ExecuteActionAsync(
             (session, ct) => UserService.SetAccountLockedAsync(Username, locked, session, ct),
-            locked ? $"Учётная запись «{Username}» заблокирована" : $"Учётная запись «{Username}» разблокирована");
+            locked
+                ? T($"Account \"{Username}\" locked", $"Учётная запись «{Username}» заблокирована")
+                : T($"Account \"{Username}\" unlocked", $"Учётная запись «{Username}» разблокирована"));
     }
 
     private Task SetPasswordLoginAllowedAsync(bool allowed) =>
         ExecuteActionAsync(
             (session, ct) => UserService.SetPasswordLoginAllowedAsync(Username, allowed, session, ct),
-            allowed ? "Вход по паролю разрешён" : "Вход по паролю заблокирован");
+            allowed
+                ? T("Password login allowed", "Вход по паролю разрешён")
+                : T("Password login locked", "Вход по паролю заблокирован"));
 
     private async Task ChangePasswordAsync()
     {
@@ -881,7 +885,7 @@
         {
             await ExecuteActionAsync(
                 (session, ct) => UserService.SetPasswordAsync(Username, passwordChars.AsMemory(), session, ct),
-                "Пароль изменён");
+                T("Password changed", "Пароль изменён"));
         }
         finally
         {
@@ -892,7 +896,7 @@
     private Task RepairSshPermissionsAsync() =>
         ExecuteActionAsync(
             (session, ct) => UserService.RepairSshPermissionsAsync(Username, session, ct),
-            "Права ~/.ssh исправлены");
+            T("~/.ssh permissions repaired", "Права ~/.ssh исправлены"));
 
     private async Task AddSshKeyAsync()
     {
@@ -904,15 +908,15 @@
 
         await ExecuteActionAsync(
             (session, ct) => UserService.AddSshKeyAsync(Username, keyLine, session, ct),
-            "SSH-ключ добавлен");
+            T("SSH key added", "SSH-ключ добавлен"));
     }
 
     private async Task ConfirmRemoveSshKeyAsync(SshPublicKeyDto key)
     {
         bool confirmed = await ConfirmAsync(
-            "Удаление SSH-ключа",
-            $"Удалить ключ #{key.Index} ({key.KeyType}) у пользователя «{Username}»?",
-            "Удалить",
+            T("Remove SSH key", "Удаление SSH-ключа"),
+            T($"Remove key #{key.Index} ({key.KeyType}) for user \"{Username}\"?", $"Удалить ключ #{key.Index} ({key.KeyType}) у пользователя «{Username}»?"),
+            T("Delete", "Удалить"),
             Color.Error);
 
         if (!confirmed)
@@ -922,7 +926,7 @@
 
         await ExecuteActionAsync(
             (session, ct) => UserService.RemoveSshKeyAsync(Username, key.Index, session, ct),
-            "SSH-ключ удалён");
+            T("SSH key removed", "SSH-ключ удалён"));
     }
 
     private void OnSudoModeChanged(SudoAccessMode mode, string? adminGroupName)
@@ -964,16 +968,16 @@
 
         return ExecuteActionAsync(
             (session, ct) => UserService.UpdateGroupsAndSudoAsync(request, session, ct),
-            "Группы и права sudo обновлены");
+            T("Groups and sudo privileges updated", "Группы и права sudo обновлены"));
     }
 
     private async Task ConfirmTerminateProcessesAsync(bool force)
     {
-        string signalLabel = force ? "SIGKILL (принудительно)" : "SIGTERM";
+        string signalLabel = force ? T("SIGKILL (force)", "SIGKILL (принудительно)") : "SIGTERM";
         bool confirmed = await ConfirmAsync(
-            "Завершение процессов",
-            $"Завершить все активные процессы пользователя «{Username}» сигналом {signalLabel}?",
-            force ? "Завершить (KILL)" : "Завершить (TERM)",
+            T("Terminate processes", "Завершение процессов"),
+            T($"Terminate all active processes of user \"{Username}\" with {signalLabel}?", $"Завершить все активные процессы пользователя «{Username}» сигналом {signalLabel}?"),
+            force ? T("Force kill (KILL)", "Завершить (KILL)") : T("Terminate (TERM)", "Завершить (TERM)"),
             force ? Color.Error : Color.Warning);
 
         if (!confirmed)
@@ -983,7 +987,9 @@
 
         await ExecuteActionAsync(
             (session, ct) => UserService.TerminateUserProcessesAsync(Username, force, session, ct),
-            force ? "Процессы принудительно завершены (SIGKILL)" : "Процессам отправлен сигнал завершения (SIGTERM)");
+            force
+                ? T("Processes forcibly killed (SIGKILL)", "Процессы принудительно завершены (SIGKILL)")
+                : T("Termination signal sent to processes (SIGTERM)", "Процессам отправлен сигнал завершения (SIGTERM)"));
     }
 
     private async Task OpenDeleteUserDialogAsync(UserDetailsDto d)
@@ -995,11 +1001,14 @@
             { x => x.ActiveProcessesCount, d.ActivityAndMaintenance.ActiveProcesses.Count }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<DeleteUserDialog>($"Удаление пользователя «{Username}»", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<DeleteUserDialog>(
+            T($"Delete user \"{Username}\"", $"Удаление пользователя «{Username}»"),
+            parameters,
+            options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Пользователь «{Username}» удалён", Severity.Success);
+            Snackbar.Add(T($"User \"{Username}\" deleted", $"Пользователь «{Username}» удалён"), Severity.Success);
             Navigation.NavigateTo("/users");
         }
     }
@@ -1034,7 +1043,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _actionError = "Сессия не активна.";
+            _actionError = T("Session is not active.", "Сессия не активна.");
             _actionErrorCode = ModuleErrorCode.AuthenticationFailed;
             return;
         }
@@ -1058,7 +1067,7 @@
             }
             else
             {
-                _actionError = errorMessage ?? "Неизвестная ошибка.";
+                _actionError = errorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _actionErrorCode = errorCode;
             }
         }
@@ -1112,7 +1121,7 @@
         gs.Groups.FirstOrDefault(g => g.Category == GroupCategory.Privilege && string.Equals(g.Name, "sudo", StringComparison.Ordinal))?.Name ??
         gs.Groups.FirstOrDefault(g => g.Category == GroupCategory.Privilege && string.Equals(g.Name, "wheel", StringComparison.Ordinal))?.Name;
 
-    private static string YesNo(bool value) => value ? "да" : "нет";
+    private static string YesNo(bool value) => value ? T("yes", "да") : T("no", "нет");
 
     public void Dispose()
     {

@@ -1,7 +1,7 @@
 @* Displays a failed ModuleResult in a consistent way. *@
 
 <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="my-3">
-    <MudText Typo="Typo.subtitle2">@Title</MudText>
+    <MudText Typo="Typo.subtitle2">@(Title ?? T("Operation failed", "Не удалось выполнить операцию"))</MudText>
     @if (Code is not null && Code != ModuleErrorCode.None)
     {
         <MudText Typo="Typo.body2"><b>@UiText.ErrorCode(Code.Value)</b>: @Message</MudText>
@@ -12,12 +12,12 @@
     }
     @if (Code == ModuleErrorCode.PermissionDenied || Code == ModuleErrorCode.AuthenticationFailed)
     {
-        <MudText Typo="Typo.caption">Часть данных доступна только пользователям с правами sudo.</MudText>
+        <MudText Typo="Typo.caption">@T("Some details are only available to users with sudo privileges.", "Часть данных доступна только пользователям с правами sudo.")</MudText>
     }
 </MudAlert>
 
 @code {
-    [Parameter] public string Title { get; set; } = "Не удалось выполнить операцию";
+    [Parameter] public string? Title { get; set; }
 
     [Parameter] public ModuleErrorCode? Code { get; set; }
 

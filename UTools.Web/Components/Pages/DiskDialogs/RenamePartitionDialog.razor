@@ -6,10 +6,10 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudText Typo="Typo.body2">
-                Раздел: <b class="utools-mono">@Partition.DevicePath</b>
+                @T("Partition: ", "Раздел: ")<b class="utools-mono">@Partition.DevicePath</b>
                 @if (!string.IsNullOrWhiteSpace(Partition.Filesystem))
                 {
-                    <span> • Файловая система: <b>@Partition.Filesystem</b></span>
+                    <span> • @T("Filesystem: ", "Файловая система: ")<b>@Partition.Filesystem</b></span>
                 }
             </MudText>
 
@@ -25,12 +25,12 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось изменить метку тома" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to change volume label", "Не удалось изменить метку тома")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -38,11 +38,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Сохранение…</span>
+                <span>@T("Saving…", "Сохранение…")</span>
             }
             else
             {
-                <span>Сохранить метку</span>
+                <span>@T("Save label", "Сохранить метку")</span>
             }
         </MudButton>
     </DialogActions>
@@ -66,8 +66,8 @@
     public DiskToolCapabilitiesDto? Capabilities { get; set; }
 
     private string LabelCaption => _maxLength > 0
-        ? $"Новая метка тома (макс. {_maxLength} симв.)"
-        : "Новая метка тома";
+        ? T($"New volume label (max {_maxLength} chars)", $"Новая метка тома (макс. {_maxLength} симв.)")
+        : T("New volume label", "Новая метка тома");
 
     protected override void OnInitialized()
     {
@@ -82,14 +82,14 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
         string trimmed = _label.Trim();
         if (_maxLength > 0 && trimmed.Length > _maxLength)
         {
-            _error = $"Длина метки не должна превышать {_maxLength} символов.";
+            _error = T($"Label length must not exceed {_maxLength} characters.", $"Длина метки не должна превышать {_maxLength} символов.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -106,7 +106,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

@@ -8,7 +8,7 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                Выберите локальный пакет <span class="utools-mono">.deb</span> (до 100 МБ). Перед установкой будут проверены метаданные и зависимости.
+                @T("Select a local ", "Выберите локальный пакет ")<span class="utools-mono">.deb</span>@T(" package (up to 100 MB). Metadata and dependencies will be checked before installation.", " (до 100 МБ). Перед установкой будут проверены метаданные и зависимости.")
             </MudText>
 
             <InputFile OnChange="OnFileSelectedAsync" accept=".deb" disabled="@(_busy)" />
@@ -17,13 +17,13 @@
             {
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                     <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
-                    <MudText Typo="Typo.body2">Загрузка и проверка файла…</MudText>
+                    <MudText Typo="Typo.body2">@T("Uploading and inspecting file…", "Загрузка и проверка файла…")</MudText>
                 </MudStack>
             }
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Ошибка при работе с .deb файлом" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Error processing .deb file", "Ошибка при работе с .deb файлом")" Code="_errorCode" Message="@_error" />
             }
 
             @if (_debInfo is { } info)
@@ -33,11 +33,11 @@
                         <MudText Typo="Typo.subtitle1"><b>@info.PackageName</b></MudText>
                         <MudSimpleTable Dense="true" Elevation="0" Bordered="false">
                             <tbody>
-                                <tr><td class="utools-label">Версия</td><td class="utools-mono">@UiText.OrDash(info.Version)</td></tr>
-                                <tr><td class="utools-label">Архитектура</td><td class="utools-mono">@UiText.OrDash(info.Architecture)</td></tr>
-                                <tr><td class="utools-label">Размер после установки</td><td>@(info.InstalledSizeKb.HasValue ? UiText.FormatSizeKb(info.InstalledSizeKb.Value) : "—")</td></tr>
-                                <tr><td class="utools-label">Сопровождающий</td><td class="utools-break">@UiText.OrDash(info.Maintainer)</td></tr>
-                                <tr><td class="utools-label">Зависимости</td><td class="utools-mono utools-break">@UiText.OrDash(info.Depends)</td></tr>
+                                <tr><td class="utools-label">@T("Version", "Версия")</td><td class="utools-mono">@UiText.OrDash(info.Version)</td></tr>
+                                <tr><td class="utools-label">@T("Architecture", "Архитектура")</td><td class="utools-mono">@UiText.OrDash(info.Architecture)</td></tr>
+                                <tr><td class="utools-label">@T("Installed size", "Размер после установки")</td><td>@(info.InstalledSizeKb.HasValue ? UiText.FormatSizeKb(info.InstalledSizeKb.Value) : "—")</td></tr>
+                                <tr><td class="utools-label">@T("Maintainer", "Сопровождающий")</td><td class="utools-break">@UiText.OrDash(info.Maintainer)</td></tr>
+                                <tr><td class="utools-label">@T("Depends", "Зависимости")</td><td class="utools-mono utools-break">@UiText.OrDash(info.Depends)</td></tr>
                             </tbody>
                         </MudSimpleTable>
 
@@ -49,31 +49,31 @@
                         @if (info.InstallPreview is { } preview)
                         {
                             <MudDivider />
-                            <MudText Typo="Typo.subtitle2">Предварительный расчёт зависимостей</MudText>
+                            <MudText Typo="Typo.subtitle2">@T("Dependency preview", "Предварительный расчёт зависимостей")</MudText>
                             @if (!preview.Succeeded)
                             {
                                 <MudAlert Severity="Severity.Error" Dense="true" Variant="Variant.Outlined">
-                                    Симуляция установки завершилась с ошибкой. Возможно, не удовлетворены зависимости.
+                                    @T("Installation simulation failed. Dependencies may be unmet.", "Симуляция установки завершилась с ошибкой. Возможно, не удовлетворены зависимости.")
                                 </MudAlert>
                             }
                             else
                             {
                                 <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
-                                    <MudChip T="string" Size="Size.Small" Color="Color.Success">Установить: @preview.ToInstall.Count</MudChip>
-                                    <MudChip T="string" Size="Size.Small" Color="Color.Info">Обновить: @preview.ToUpgrade.Count</MudChip>
-                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">Удалить: @preview.ToRemove.Count</MudChip>
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success">@T("Install:", "Установить:") @preview.ToInstall.Count</MudChip>
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Info">@T("Upgrade:", "Обновить:") @preview.ToUpgrade.Count</MudChip>
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">@T("Remove:", "Удалить:") @preview.ToRemove.Count</MudChip>
                                 </MudStack>
 
                                 @if (preview.ToInstall.Count > 0)
                                 {
                                     <MudText Typo="Typo.caption" Class="utools-mono utools-break">
-                                        <b>Будут установлены:</b> @string.Join(", ", preview.ToInstall)
+                                        <b>@T("Will be installed:", "Будут установлены:")</b> @string.Join(", ", preview.ToInstall)
                                     </MudText>
                                 }
                                 @if (preview.ToRemove.Count > 0)
                                 {
                                     <MudText Typo="Typo.caption" Color="Color.Warning" Class="utools-mono utools-break">
-                                        <b>Будут удалены:</b> @string.Join(", ", preview.ToRemove)
+                                        <b>@T("Will be removed:", "Будут удалены:")</b> @string.Join(", ", preview.ToRemove)
                                     </MudText>
                                 }
                             }
@@ -81,7 +81,7 @@
                             @if (!string.IsNullOrWhiteSpace(preview.RawSimulationOutput))
                             {
                                 <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
-                                    <MudExpansionPanel Text="Вывод симуляции apt-get -s">
+                                    <MudExpansionPanel Text="@T("Simulation output (apt-get -s)", "Вывод симуляции apt-get -s")">
                                         <div class="utools-job-log">@preview.RawSimulationOutput</div>
                                     </MudExpansionPanel>
                                 </MudExpansionPanels>
@@ -93,12 +93,12 @@
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="InstallAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
                    Disabled="@(!CanInstall())">
-            Установить
+            @T("Install", "Установить")
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -140,26 +140,26 @@
 
         if (!file.Name.EndsWith(".deb", StringComparison.OrdinalIgnoreCase))
         {
-            _error = "Допускаются только файлы с расширением .deb.";
+            _error = T("Only .deb files are allowed.", "Допускаются только файлы с расширением .deb.");
             return;
         }
 
         if (file.Size <= 0)
         {
-            _error = "Выбран пустой файл.";
+            _error = T("The selected file is empty.", "Выбран пустой файл.");
             return;
         }
 
         if (file.Size > MaxDebBytes)
         {
-            _error = $"Размер файла превышает лимит ({UiText.FormatBytes(MaxDebBytes)}).";
+            _error = T($"File size exceeds the limit ({UiText.FormatBytes(MaxDebBytes)}).", $"Размер файла превышает лимит ({UiText.FormatBytes(MaxDebBytes)}).");
             return;
         }
 
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -196,7 +196,7 @@
 
             if (!inspectRes.Succeeded || inspectRes.Value is null)
             {
-                _error = inspectRes.ErrorMessage ?? "Не удалось проверить .deb пакет.";
+                _error = inspectRes.ErrorMessage ?? T("Failed to inspect the .deb package.", "Не удалось проверить .deb пакет.");
                 _errorCode = inspectRes.ErrorCode;
                 CleanupStagedFiles();
                 return;
@@ -241,13 +241,13 @@
 
             if (!startRes.Succeeded)
             {
-                _error = startRes.ErrorMessage ?? "Не удалось запустить установку .deb файла.";
+                _error = startRes.ErrorMessage ?? T("Failed to start .deb package installation.", "Не удалось запустить установку .deb файла.");
                 _errorCode = startRes.ErrorCode;
                 return;
             }
 
             _jobStarted = true;
-            Snackbar.Add($"Задача запущена: {startRes.Value?.Title}", Severity.Info);
+            Snackbar.Add(T($"Task started: {startRes.Value?.Title}", $"Задача запущена: {startRes.Value?.Title}"), Severity.Info);
             MudDialog.Close(DialogResult.Ok(true));
         }
         finally

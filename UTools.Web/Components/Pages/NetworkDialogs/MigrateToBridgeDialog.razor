@@ -7,13 +7,12 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                Атомарная миграция перенесёт IPv4/IPv6-адреса, шлюз, DNS и маршруты исходного интерфейса на новый мост
-                и подключит исходный порт внутрь моста. Операция защищена 60-секундным автооткатом.
+                @T("Atomic migration moves IPv4/IPv6 addresses, gateway, DNS, and routes from the source interface to the new bridge and attaches the source port to the bridge. This operation is protected by a 60-second automatic rollback.", "Атомарная миграция перенесёт IPv4/IPv6-адреса, шлюз, DNS и маршруты исходного интерфейса на новый мост и подключит исходный порт внутрь моста. Операция защищена 60-секундным автооткатом.")
             </MudAlert>
 
             <MudSelect T="string"
                        @bind-Value="_sourceInterface"
-                       Label="Исходный интерфейс (L3 -> Bridge)"
+                       Label="@T("Source interface (L3 -> Bridge)", "Исходный интерфейс (L3 -> Bridge)")"
                        Required="true"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
@@ -28,7 +27,7 @@
 
             <MudTextField T="string"
                           @bind-Value="_bridgeName"
-                          Label="Имя нового моста"
+                          Label="@T("New bridge name", "Имя нового моста")"
                           Placeholder="br0"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -37,7 +36,7 @@
                           Class="utools-mono" />
 
             <MudSelect T="string"
-                       Label="Дополнительные порты моста (необязательно)"
+                       Label="@T("Additional bridge ports (optional)", "Дополнительные порты моста (необязательно)")"
                        MultiSelection="true"
                        @bind-SelectedValues="_additionalMembers"
                        Variant="Variant.Outlined"
@@ -53,14 +52,14 @@
                 <MudItem xs="12" sm="6">
                     <MudSwitch T="bool"
                                @bind-Value="_enableStp"
-                               Label="Включить STP"
+                               Label="@T("Enable STP", "Включить STP")"
                                Color="Color.Primary"
                                Disabled="_busy" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
                     <MudNumericField T="int?"
                                      @bind-Value="_forwardDelaySeconds"
-                                     Label="Forward Delay (сек)"
+                                     Label="@T("Forward Delay (sec)", "Forward Delay (сек)")"
                                      Min="2"
                                      Max="30"
                                      Clearable="true"
@@ -72,18 +71,18 @@
 
             <MudSwitch T="bool"
                        @bind-Value="_preserveMac"
-                       Label="Сохранить MAC-адрес исходного интерфейса на мосту (рекомендуется для DHCP)"
+                       Label="@T("Preserve source interface MAC address on bridge (recommended for DHCP)", "Сохранить MAC-адрес исходного интерфейса на мосту (рекомендуется для DHCP)")"
                        Color="Color.Primary"
                        Disabled="_busy" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось выполнить миграцию в мост" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to migrate to bridge", "Не удалось выполнить миграцию в мост")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -91,11 +90,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Миграция…</span>
+                <span>@T("Migrating…", "Миграция…")</span>
             }
             else
             {
-                <span>Мигрировать в мост</span>
+                <span>@T("Migrate to bridge", "Мигрировать в мост")</span>
             }
         </MudButton>
     </DialogActions>
@@ -139,7 +138,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -163,7 +162,7 @@
                 PreserveMacAddress: _preserveMac);
 
             ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
-                $"Миграция {src} в мост {bridge}",
+                T($"Migrating {src} to bridge {bridge}", $"Миграция {src} в мост {bridge}"),
                 bridge,
                 (s, ct) => NetworkService.MigrateAdapterToBridgeAsync(req, s, ct),
                 session,
@@ -171,7 +170,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

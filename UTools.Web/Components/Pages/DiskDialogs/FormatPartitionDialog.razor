@@ -6,36 +6,35 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudText Typo="Typo.body2">
-                Раздел: <b class="utools-mono">@Partition.DevicePath</b> (@UiText.FormatBytes(Partition.SizeBytes))
+                @T("Partition: ", "Раздел: ")<b class="utools-mono">@Partition.DevicePath</b> (@UiText.FormatBytes(Partition.SizeBytes))
                 @if (!string.IsNullOrWhiteSpace(Partition.Filesystem))
                 {
-                    <span> • Текущая ФС: <b>@Partition.Filesystem</b></span>
+                    <span> • @T("Current FS: ", "Текущая ФС: ")<b>@Partition.Filesystem</b></span>
                 }
             </MudText>
 
             <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
-                Форматирование полностью уничтожит все файлы и данные на разделе <b class="utools-mono">@Partition.DevicePath</b>.
+                @T("Formatting will completely destroy all files and data on partition ", "Форматирование полностью уничтожит все файлы и данные на разделе ")<b class="utools-mono">@Partition.DevicePath</b>.
             </MudAlert>
 
             @if (HasSpecialSignature)
             {
                 <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
-                    Обнаружена сигнатура <b>@UiText.DiskPartitionRoleName(Partition.Role)</b>!
-                    Перезапись приведёт к разрушению структуры RAID/LVM/LUKS на этом разделе.
+                    @T("Detected ", "Обнаружена сигнатура ")<b>@UiText.DiskPartitionRoleName(Partition.Role)</b>@T(" signature! Overwriting it will destroy the RAID/LVM/LUKS structure on this partition.", "! Перезапись приведёт к разрушению структуры RAID/LVM/LUKS на этом разделе.")
                 </MudAlert>
             }
 
             @if (_formatableFilesystems.Count == 0)
             {
                 <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                    В системе не найдены утилиты <span class="utools-mono">mkfs.*</span> для форматирования.
+                    @T("No ", "В системе не найдены утилиты ")<span class="utools-mono">mkfs.*</span>@T(" formatting utilities were found on the system.", " для форматирования.")
                 </MudAlert>
             }
             else
             {
                 <MudSelect T="string"
                            @bind-Value="_selectedFilesystem"
-                           Label="Новая файловая система"
+                           Label="@T("New filesystem", "Новая файловая система")"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Disabled="_busy">
@@ -53,7 +52,7 @@
 
                     <MudTextField T="string"
                                   @bind-Value="_label"
-                                  Label="@($"Метка тома (необязательно, макс. {fsInfo.MaxLabelLength} симв.)")"
+                                  Label="@T($"Volume label (optional, max {fsInfo.MaxLabelLength} chars)", $"Метка тома (необязательно, макс. {fsInfo.MaxLabelLength} симв.)")"
                                   Counter="@fsInfo.MaxLabelLength"
                                   MaxLength="@fsInfo.MaxLabelLength"
                                   Clearable="true"
@@ -67,16 +66,16 @@
                          @bind-Value="_confirmed"
                          Color="Color.Error"
                          Disabled="_busy"
-                         Label="@(HasSpecialSignature ? "Я понимаю риск разрушения RAID/LVM/LUKS и хочу принудительно отформатировать раздел" : "Я понимаю, что все данные на разделе будут удалены")" />
+                         Label="@(HasSpecialSignature ? T("I understand the risk of destroying RAID/LVM/LUKS and want to force-format the partition", "Я понимаю риск разрушения RAID/LVM/LUKS и хочу принудительно отформатировать раздел") : T("I understand that all data on the partition will be erased", "Я понимаю, что все данные на разделе будут удалены"))" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось запустить форматирование" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to start formatting", "Не удалось запустить форматирование")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Error"
                    Variant="Variant.Filled"
@@ -84,11 +83,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Запуск…</span>
+                <span>@T("Starting…", "Запуск…")</span>
             }
             else
             {
-                <span>Форматировать</span>
+                <span>@T("Format", "Форматировать")</span>
             }
         </MudButton>
     </DialogActions>
@@ -144,7 +143,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -154,7 +153,7 @@
         string? trimmedLabel = string.IsNullOrWhiteSpace(_label) ? null : _label.Trim();
         if (SelectedFsInfo is { } fsInfo && trimmedLabel is not null && trimmedLabel.Length > fsInfo.MaxLabelLength)
         {
-            _error = $"Метка для {fsInfo.DisplayName} не должна превышать {fsInfo.MaxLabelLength} символов.";
+            _error = T($"Label for {fsInfo.DisplayName} must not exceed {fsInfo.MaxLabelLength} characters.", $"Метка для {fsInfo.DisplayName} не должна превышать {fsInfo.MaxLabelLength} символов.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -172,7 +171,7 @@
             ModuleResult<DiskJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

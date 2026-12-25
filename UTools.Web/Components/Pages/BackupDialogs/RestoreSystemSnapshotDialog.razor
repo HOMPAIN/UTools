@@ -6,10 +6,9 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
-                <MudText Typo="Typo.subtitle2"><b>Внимание: восстановление корневой файловой системы (/)</b></MudText>
+                <MudText Typo="Typo.subtitle2"><b>@T("Warning: Restoring the root filesystem (/)", "Внимание: восстановление корневой файловой системы (/)")</b></MudText>
                 <MudText Typo="Typo.body2">
-                    Системные файлы, конфигурации в <span class="utools-mono">/etc</span> и установленные пакеты будут перезаписаны содержимым выбранного снимка.
-                    Прерывание операции или питание устройства во время отката может нарушить загрузку ОС.
+                    @T("System files, configurations in ", "Системные файлы, конфигурации в ")<span class="utools-mono">/etc</span>@T(" and installed packages will be overwritten with the contents of the selected snapshot. Interrupting the operation or losing power during rollback may break OS boot.", " и установленные пакеты будут перезаписаны содержимым выбранного снимка. Прерывание операции или питание устройства во время отката может нарушить загрузку ОС.")
                 </MudText>
             </MudAlert>
 
@@ -17,10 +16,10 @@
                 <MudStack Spacing="1">
                     <MudText Typo="Typo.subtitle2"><b>@Item.Title</b></MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        Дата снимка: @UiText.DateTime(Item.CreatedAtUtc) • Размер: @UiText.FormatBytes(Item.SizeBytes)
+                        @T("Snapshot date:", "Дата снимка:") @UiText.DateTime(Item.CreatedAtUtc) • @T("Size:", "Размер:") @UiText.FormatBytes(Item.SizeBytes)
                     </MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
-                        Путь снимка: @Item.ArtifactPath
+                        @T("Snapshot path:", "Путь снимка:") @Item.ArtifactPath
                     </MudText>
                 </MudStack>
             </MudPaper>
@@ -29,22 +28,22 @@
                          @bind-Value="_rebootAfterRestore"
                          Color="Color.Warning"
                          Disabled="_busy"
-                         Label="Перезагрузить систему автоматически после завершения восстановления" />
+                         Label="@T("Reboot the system automatically after restore completes", "Перезагрузить систему автоматически после завершения восстановления")" />
 
             <MudCheckBox T="bool"
                          @bind-Value="_confirmed"
                          Color="Color.Error"
                          Disabled="_busy"
-                         Label="Подтверждаю восстановление системных файлов" />
+                         Label="@T("I confirm restoring system files", "Подтверждаю восстановление системных файлов")" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось запустить восстановление ОС" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to start OS restore", "Не удалось запустить восстановление ОС")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Error"
                    Variant="Variant.Filled"
@@ -52,11 +51,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Запуск…</span>
+                <span>@T("Starting…", "Запуск…")</span>
             }
             else
             {
-                <span>Восстановить ОС</span>
+                <span>@T("Restore OS", "Восстановить ОС")</span>
             }
         </MudButton>
     </DialogActions>
@@ -86,7 +85,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -104,7 +103,7 @@
             ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

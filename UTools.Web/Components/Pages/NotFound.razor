@@ -1,8 +1,8 @@
 ﻿@page "/not-found"
 @layout MainLayout
 
-<PageTitle>Не найдено — UTools</PageTitle>
+<PageTitle>@T("Not Found — UTools", "Не найдено — UTools")</PageTitle>
 
-<MudText Typo="Typo.h5" Class="mb-2">Страница не найдена</MudText>
-<MudText Typo="Typo.body1" Class="mb-4">Запрошенная страница не существует.</MudText>
-<MudButton Href="/about" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ArrowBack">На главную («О системе»)</MudButton>
+<MudText Typo="Typo.h5" Class="mb-2">@T("Page not found", "Страница не найдена")</MudText>
+<MudText Typo="Typo.body1" Class="mb-4">@T("The requested page does not exist.", "Запрошенная страница не существует.")</MudText>
+<MudButton Href="/about" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ArrowBack">@T("Back to Home (About)", "На главную («О системе»)")</MudButton>

@@ -6,12 +6,12 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Подключает файл образа диска (<span class="utools-mono">.iso</span>, <span class="utools-mono">.img</span>) как виртуальное loop-устройство.
+                @T("Attaches a disk image file (", "Подключает файл образа диска (")<span class="utools-mono">.iso</span>, <span class="utools-mono">.img</span>@T(") as a virtual loop device.", ") как виртуальное loop-устройство.")
             </MudText>
 
             <MudTextField T="string"
                           @bind-Value="_imageFilePath"
-                          Label="Путь к файлу образа на сервере"
+                          Label="@T("Image file path on server", "Путь к файлу образа на сервере")"
                           Placeholder="/home/user/ubuntu.iso"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -23,13 +23,13 @@
                        @bind-Value="_mountAutomatically"
                        Color="Color.Primary"
                        Disabled="_busy"
-                       Label="Смонтировать файловую систему автоматически" />
+                       Label="@T("Mount filesystem automatically", "Смонтировать файловую систему автоматически")" />
 
             @if (_mountAutomatically)
             {
                 <ServerFolderPathField @bind-Value="_preferredMountPoint"
-                                       Label="Точка монтирования (необязательно)"
-                                       Placeholder="/mnt/iso-image (оставьте пустым для автовыбора)"
+                                       Label="@T("Mount point (optional)", "Точка монтирования (необязательно)")"
+                                       Placeholder="@T("/mnt/iso-image (leave blank for auto)", "/mnt/iso-image (оставьте пустым для автовыбора)")"
                                        DefaultBrowsePath="/mnt"
                                        Clearable="true"
                                        Disabled="_busy" />
@@ -37,12 +37,12 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось подключить образ" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to attach image", "Не удалось подключить образ")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -50,11 +50,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Подключение…</span>
+                <span>@T("Attaching…", "Подключение…")</span>
             }
             else
             {
-                <span>Подключить образ</span>
+                <span>@T("Attach image", "Подключить образ")</span>
             }
         </MudButton>
     </DialogActions>
@@ -77,13 +77,13 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(_imageFilePath))
         {
-            _error = "Укажите абсолютный путь к файлу образа (.iso или .img).";
+            _error = T("Specify an absolute path to the image file (.iso or .img).", "Укажите абсолютный путь к файлу образа (.iso или .img).");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -104,7 +104,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

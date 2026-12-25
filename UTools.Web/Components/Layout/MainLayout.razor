@@ -2,6 +2,8 @@
 @implements IDisposable
 @inject WebSessionState SessionState
 @inject NavigationManager Navigation
+@inject UiLanguageService LanguageService
+@inject IJSRuntime JS
 
 <MudThemeProvider Theme="SharedTheme" @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
@@ -17,7 +19,7 @@ else
     <MudLayout>
         <MudAppBar Elevation="1" Dense="true">
             <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
-                           OnClick="@(() => _drawerOpen = !_drawerOpen)" aria-label="Меню" />
+                           OnClick="@(() => _drawerOpen = !_drawerOpen)" aria-label="@T("Menu", "Меню")" />
             <MudText Typo="Typo.h6" Class="ml-2">UTools</MudText>
             <MudSpacer />
             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
@@ -27,11 +29,11 @@ else
                          Color="@UiText.CapabilityColor(SessionState.Capabilities)">
                     @UiText.Capability(SessionState.Capabilities)
                 </MudChip>
-                <MudTooltip Text="@(_isDarkMode ? "Светлая тема" : "Тёмная тема")">
+                <MudTooltip Text="@(_isDarkMode ? T("Light theme", "Светлая тема") : T("Dark theme", "Тёмная тема"))">
                     <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
                                    Color="Color.Inherit" OnClick="@(() => _isDarkMode = !_isDarkMode)" />
                 </MudTooltip>
-                <MudTooltip Text="Выйти">
+                <MudTooltip Text="@T("Sign out", "Выйти")">
                     <MudIconButton Icon="@Icons.Material.Filled.Logout" Color="Color.Inherit" OnClick="SignOut" />
                 </MudTooltip>
             </MudStack>
@@ -39,17 +41,17 @@ else
 
         <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="1" Variant="DrawerVariant.Responsive">
             <MudNavMenu Class="mt-2">
-                <MudNavLink Href="/about" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Info">О системе</MudNavLink>
-                <MudNavLink Href="/users" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.People" Class="@UsersNavClass">Пользователи</MudNavLink>
-                <MudNavLink Href="/services" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.MiscellaneousServices">Службы</MudNavLink>
-                <MudNavLink Href="/packages" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Inventory2">Пакеты</MudNavLink>
-                <MudNavLink Href="/network" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Lan">Сеть</MudNavLink>
-                <MudNavLink Href="/firewall" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Security">Фаервол</MudNavLink>
-                <MudNavLink Href="/disks" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Storage">Диски</MudNavLink>
-                <MudNavLink Href="/shares" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.FolderShared">Сетевые папки</MudNavLink>
-                <MudNavLink Href="/backups" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Backup">Резервные копии</MudNavLink>
-                <MudNavLink Href="/logs" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Article">Журнал</MudNavLink>
-                <MudNavLink Href="/system" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Tune">Система</MudNavLink>
+                <MudNavLink Href="/about" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Info">@T("About", "О системе")</MudNavLink>
+                <MudNavLink Href="/users" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.People" Class="@UsersNavClass">@T("Users", "Пользователи")</MudNavLink>
+                <MudNavLink Href="/services" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.MiscellaneousServices">@T("Services", "Службы")</MudNavLink>
+                <MudNavLink Href="/packages" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Inventory2">@T("Packages", "Пакеты")</MudNavLink>
+                <MudNavLink Href="/network" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Lan">@T("Network", "Сеть")</MudNavLink>
+                <MudNavLink Href="/firewall" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Security">@T("Firewall", "Фаервол")</MudNavLink>
+                <MudNavLink Href="/disks" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Storage">@T("Disks", "Диски")</MudNavLink>
+                <MudNavLink Href="/shares" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.FolderShared">@T("Network shares", "Сетевые папки")</MudNavLink>
+                <MudNavLink Href="/backups" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Backup">@T("Backups", "Резервные копии")</MudNavLink>
+                <MudNavLink Href="/logs" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Article">@T("Logs", "Журнал")</MudNavLink>
+                <MudNavLink Href="/system" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Tune">@T("System", "Система")</MudNavLink>
             </MudNavMenu>
         </MudDrawer>
 
@@ -64,8 +66,8 @@ else
 }
 
 <div id="blazor-error-ui" data-nosnippet>
-    Произошла непредвиденная ошибка.
-    <a href="." class="reload">Перезагрузить</a>
+    @T("An unexpected error has occurred.", "Произошла непредвиденная ошибка.")
+    <a href="." class="reload">@T("Reload", "Перезагрузить")</a>
     <span class="dismiss">🗙</span>
 </div>
 
@@ -115,10 +117,37 @@ else
     protected override void OnInitialized()
     {
         SessionState.Changed += OnSessionChanged;
+        LanguageService.Changed += OnLanguageChanged;
         Navigation.LocationChanged += OnLocationChanged;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await SyncHtmlLangAsync();
+        }
+    }
+
     private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnLanguageChanged() => _ = InvokeAsync(async () =>
+    {
+        StateHasChanged();
+        await SyncHtmlLangAsync();
+    });
+
+    private async Task SyncHtmlLangAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("utoolsSetHtmlLang", LanguageService.CurrentCode);
+        }
+        catch
+        {
+            // Ignore disconnected circuit / pre-init JS errors.
+        }
+    }
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         _ = InvokeAsync(StateHasChanged);
@@ -132,6 +161,7 @@ else
     public void Dispose()
     {
         SessionState.Changed -= OnSessionChanged;
+        LanguageService.Changed -= OnLanguageChanged;
         Navigation.LocationChanged -= OnLocationChanged;
     }
 }

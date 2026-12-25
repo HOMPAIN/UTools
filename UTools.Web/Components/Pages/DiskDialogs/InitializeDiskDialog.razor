@@ -6,20 +6,20 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudText Typo="Typo.body2">
-                Устройство: <b class="utools-mono">@Disk.DevicePath</b> (@Disk.DisplayName, @UiText.FormatBytes(Disk.SizeBytes))
+                @T("Device: ", "Устройство: ")<b class="utools-mono">@Disk.DevicePath</b> (@UiText.DiskDisplayName(Disk.DisplayName), @UiText.FormatBytes(Disk.SizeBytes))
             </MudText>
 
             <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
-                Создание новой таблицы разделов полностью сотрёт текущую разметку и сделает недоступными все данные на этом диске.
+                @T("Creating a new partition table will erase the current layout and make all data on this drive inaccessible.", "Создание новой таблицы разделов полностью сотрёт текущую разметку и сделает недоступными все данные на этом диске.")
             </MudAlert>
 
             <MudRadioGroup T="PartitionTableKind" @bind-Value="_tableKind">
                 <MudStack Spacing="1">
                     <MudRadio T="PartitionTableKind" Value="PartitionTableKind.Gpt" Color="Color.Primary" Disabled="_busy">
-                        <b>GPT</b> — современный стандарт (рекомендуется, поддержка дисков > 2 ТБ и до 128 разделов)
+                        <b>GPT</b>@T(" — modern standard (recommended; supports drives > 2 TB and up to 128 partitions)", " — современный стандарт (рекомендуется, поддержка дисков > 2 ТБ и до 128 разделов)")
                     </MudRadio>
                     <MudRadio T="PartitionTableKind" Value="PartitionTableKind.Mbr" Color="Color.Secondary" Disabled="_busy">
-                        <b>MBR (DOS)</b> — режим совместимости со старыми системами (ограничение 2 ТБ, до 4 основных разделов)
+                        <b>MBR (DOS)</b>@T(" — legacy compatibility mode (2 TB limit, up to 4 primary partitions)", " — режим совместимости со старыми системами (ограничение 2 ТБ, до 4 основных разделов)")
                     </MudRadio>
                 </MudStack>
             </MudRadioGroup>
@@ -28,16 +28,16 @@
                          @bind-Value="_confirmed"
                          Color="Color.Error"
                          Disabled="_busy"
-                         Label="Я понимаю, что существующая разметка и данные на диске будут уничтожены" />
+                         Label="@T("I understand that the existing partition table and data on the drive will be destroyed", "Я понимаю, что существующая разметка и данные на диске будут уничтожены")" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось создать таблицу разделов" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to create partition table", "Не удалось создать таблицу разделов")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Error"
                    Variant="Variant.Filled"
@@ -45,11 +45,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Инициализация…</span>
+                <span>@T("Initializing…", "Инициализация…")</span>
             }
             else
             {
-                <span>Создать таблицу разделов</span>
+                <span>@T("Create partition table", "Создать таблицу разделов")</span>
             }
         </MudButton>
     </DialogActions>
@@ -74,7 +74,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -90,7 +90,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

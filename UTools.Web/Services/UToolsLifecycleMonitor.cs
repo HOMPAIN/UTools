@@ -164,49 +164,49 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
 
         if (_packageJobs.CurrentJob is { State: PackageJobState.Pending or PackageJobState.Running } pkgJob)
         {
-            tasks.Add($"Пакеты: {pkgJob.Title}");
+            tasks.Add(UiLang.T($"Packages: {pkgJob.Title}", $"Пакеты: {pkgJob.Title}"));
         }
 
         if (_diskJobs.CurrentJob is { State: DiskJobState.Pending or DiskJobState.Running } diskJob)
         {
-            tasks.Add($"Диски: {diskJob.Title}");
+            tasks.Add(UiLang.T($"Disks: {diskJob.Title}", $"Диски: {diskJob.Title}"));
         }
 
         if (_backupJobs.CurrentJob is { State: BackupJobState.Pending or BackupJobState.Running } bkpJob)
         {
-            tasks.Add($"Резервное копирование: {bkpJob.Title}");
+            tasks.Add(UiLang.T($"Backups: {bkpJob.Title}", $"Резервное копирование: {bkpJob.Title}"));
         }
 
         if (_networkChanges.HasPendingChange)
         {
-            tasks.Add("Сеть: ожидание подтверждения изменений (автооткат)");
+            tasks.Add(UiLang.T("Network: awaiting change confirmation (auto-rollback)", "Сеть: ожидание подтверждения изменений (автооткат)"));
         }
 
         if (_firewallChanges.HasPendingChange)
         {
-            tasks.Add("Фаервол: ожидание подтверждения изменений (автооткат)");
+            tasks.Add(UiLang.T("Firewall: awaiting change confirmation (auto-rollback)", "Фаервол: ожидание подтверждения изменений (автооткат)"));
         }
 
         int activeDownloads = _downloadService.ActiveDownloadsCount;
         if (activeDownloads > 0)
         {
-            tasks.Add($"Скачивание резервных копий ({activeDownloads})");
+            tasks.Add(UiLang.T($"Backup downloads ({activeDownloads})", $"Скачивание резервных копий ({activeDownloads})"));
         }
 
         int activeLogDownloads = _logDownloadService.ActiveDownloadsCount;
         if (activeLogDownloads > 0)
         {
-            tasks.Add($"Скачивание архивов логов ({activeLogDownloads})");
+            tasks.Add(UiLang.T($"Log archive downloads ({activeLogDownloads})", $"Скачивание архивов логов ({activeLogDownloads})"));
         }
 
         foreach (string op in _logService.GetActiveOperations())
         {
-            tasks.Add($"Журнал: {op}");
+            tasks.Add(UiLang.T($"Logs: {op}", $"Журнал: {op}"));
         }
 
         foreach (string op in _systemActivity.GetActiveOperations())
         {
-            tasks.Add($"Системные настройки: {op}");
+            tasks.Add(UiLang.T($"System settings: {op}", $"Системные настройки: {op}"));
         }
 
         return tasks;

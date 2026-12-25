@@ -32,12 +32,12 @@
                 </MudChip>
                 <MudText Typo="Typo.subtitle1"><b>@info.OperationTitle</b></MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Инициатор: @info.InitiatedBy • UFW
+                    @T("Initiated by:", "Инициатор:") @info.InitiatedBy • UFW
                 </MudText>
                 <MudSpacer />
                 @if (isPending)
                 {
-                    <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+                    <MudTooltip Text="@T("sudo privileges required", "Требуются права sudo")" Disabled="canSudo">
                         <MudStack Row="true" Spacing="1">
                             <MudButton Variant="Variant.Filled"
                                        Color="Color.Success"
@@ -45,7 +45,7 @@
                                        StartIcon="@Icons.Material.Filled.Check"
                                        OnClick="@(() => ConfirmAsync(info.ChangeId))"
                                        Disabled="@(!canSudo || _actionBusy)">
-                                Подтвердить
+                                @T("Confirm", "Подтвердить")
                             </MudButton>
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Error"
@@ -53,7 +53,7 @@
                                        StartIcon="@Icons.Material.Filled.Undo"
                                        OnClick="@(() => RollbackNowAsync(info.ChangeId))"
                                        Disabled="@(!canSudo || _actionBusy)">
-                                Откатить сейчас
+                                @T("Roll back now", "Откатить сейчас")
                             </MudButton>
                         </MudStack>
                     </MudTooltip>
@@ -64,7 +64,7 @@
                                Size="Size.Small"
                                StartIcon="@Icons.Material.Filled.Close"
                                OnClick="@(() => Dismiss(info.ChangeId))">
-                        Скрыть
+                        @T("Dismiss", "Скрыть")
                     </MudButton>
                 }
             </MudStack>
@@ -76,8 +76,7 @@
                                    Rounded="true"
                                    Size="Size.Medium" />
                 <MudText Typo="Typo.body2">
-                    Автоматический откат через <b>@info.AutoRollbackRemainingSeconds</b> сек, если не нажать «Подтвердить».
-                    Если соединение с веб-панелью или SSH пропало, просто подождите окончания таймера.
+                    @T("Automatic rollback in ", "Автоматический откат через ")<b>@info.AutoRollbackRemainingSeconds</b>@T(" s unless you click \"Confirm\". If web panel or SSH connectivity was lost, just wait for the timer to expire.", " сек, если не нажать «Подтвердить». Если соединение с веб-панелью или SSH пропало, просто подождите окончания таймера.")
                 </MudText>
             }
             else if (isActiveTransition)
@@ -86,7 +85,7 @@
                                    Indeterminate="true"
                                    Rounded="true"
                                    Size="Size.Medium" />
-                <MudText Typo="Typo.body2">@(info.StatusMessage ?? "Применение…")</MudText>
+                <MudText Typo="Typo.body2">@(info.StatusMessage ?? T("Applying…", "Применение…"))</MudText>
             }
             else
             {
@@ -134,11 +133,11 @@
             ModuleResult<PendingFirewallChangeInfo> res = await ChangeCoordinator.ConfirmAsync(changeId);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось подтвердить изменения фаервола.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to confirm firewall changes.", "Не удалось подтвердить изменения фаервола."), Severity.Error);
             }
             else
             {
-                Snackbar.Add("Настройки фаервола подтверждены", Severity.Success);
+                Snackbar.Add(T("Firewall settings confirmed", "Настройки фаервола подтверждены"), Severity.Success);
             }
         }
         finally
@@ -155,11 +154,11 @@
             ModuleResult<PendingFirewallChangeInfo> res = await ChangeCoordinator.RollbackNowAsync(changeId);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось выполнить откат фаервола.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to roll back firewall changes.", "Не удалось выполнить откат фаервола."), Severity.Error);
             }
             else
             {
-                Snackbar.Add("Выполнен откат правил фаервола", Severity.Info);
+                Snackbar.Add(T("Firewall rules rolled back", "Выполнен откат правил фаервола"), Severity.Info);
             }
         }
         finally

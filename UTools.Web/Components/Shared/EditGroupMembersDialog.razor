@@ -8,7 +8,7 @@
         <MudStack Spacing="3">
             <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
                 <MudTextField @bind-Value="_search"
-                              Placeholder="Поиск пользователя"
+                              Placeholder="@T("Search user", "Поиск пользователя")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true"
@@ -18,7 +18,7 @@
                               Disabled="_loading || _busy" />
                 <MudSwitch T="bool"
                            @bind-Value="_showSystemUsers"
-                           Label="Показать системных пользователей"
+                           Label="@T("Show system users", "Показать системных пользователей")"
                            Color="Color.Primary"
                            Disabled="_loading || _busy" />
             </MudStack>
@@ -50,11 +50,11 @@
                                             <b>@user.Username</b>
                                             @if (isPrimary)
                                             {
-                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">основная</MudChip>
+                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@T("primary", "основная")</MudChip>
                                             }
                                             @if (user.IsSystemUser)
                                             {
-                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text">системный</MudChip>
+                                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text">@T("system", "системный")</MudChip>
                                             }
                                         </MudStack>
                                         @if (!string.IsNullOrWhiteSpace(user.DisplayName))
@@ -72,12 +72,12 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Ошибка" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Error", "Ошибка")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SaveAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -85,11 +85,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Сохранение…</span>
+                <span>@T("Saving…", "Сохранение…")</span>
             }
             else
             {
-                <span>Сохранить</span>
+                <span>@T("Save", "Сохранить")</span>
             }
         </MudButton>
     </DialogActions>
@@ -153,7 +153,7 @@
         if (session is null)
         {
             _loading = false;
-            _error = "Сессия не активна.";
+            _error = T("Session is not active.", "Сессия не активна.");
             _errorCode = ModuleErrorCode.AuthenticationFailed;
             return;
         }
@@ -171,7 +171,7 @@
             }
             else
             {
-                _error = result.ErrorMessage ?? "Не удалось загрузить пользователей.";
+                _error = result.ErrorMessage ?? T("Failed to load users.", "Не удалось загрузить пользователей.");
                 _errorCode = result.ErrorCode;
             }
         }
@@ -214,7 +214,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия не активна.";
+            _error = T("Session is not active.", "Сессия не активна.");
             _errorCode = ModuleErrorCode.AuthenticationFailed;
             return;
         }
@@ -233,7 +233,7 @@
                 return;
             }
 
-            _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+            _error = result.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
             _errorCode = result.ErrorCode;
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)

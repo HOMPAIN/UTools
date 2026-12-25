@@ -276,7 +276,7 @@ public static class UToolsHostBootstrap
             }
         }
 
-        throw new IOException("Не удалось найти доступный для записи каталог для самоподписанного TLS-сертификата UTools.");
+        throw new IOException(UiLang.T("Could not find a writable directory for the UTools self-signed TLS certificate.", "Не удалось найти доступный для записи каталог для самоподписанного TLS-сертификата UTools."));
     }
 
     private static void WritePfxAtomic(string targetPath, byte[] pfxBytes)

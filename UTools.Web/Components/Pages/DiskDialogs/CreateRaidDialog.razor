@@ -7,7 +7,7 @@
         <MudStack Spacing="2">
             <MudTextField T="string"
                           @bind-Value="_arrayName"
-                          Label="Имя RAID-массива (например, md0 или data)"
+                          Label="@T("RAID array name (e.g., md0 or data)", "Имя RAID-массива (например, md0 или data)")"
                           Placeholder="md0"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -17,26 +17,26 @@
 
             <MudSelect T="string"
                        @bind-Value="_raidLevel"
-                       Label="Уровень RAID"
+                       Label="@T("RAID level", "Уровень RAID")"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
                        Disabled="_busy">
-                <MudSelectItem T="string" Value="@("1")">RAID 1 — Зеркалирование (мин. 2 диска)</MudSelectItem>
-                <MudSelectItem T="string" Value="@("0")">RAID 0 — Чередование (мин. 2 диска)</MudSelectItem>
-                <MudSelectItem T="string" Value="@("5")">RAID 5 — Распределённая чётность (мин. 3 диска)</MudSelectItem>
-                <MudSelectItem T="string" Value="@("10")">RAID 10 — Зеркало + чередование (рек. 4 диска, мин. 2)</MudSelectItem>
+                <MudSelectItem T="string" Value="@("1")">@T("RAID 1 — Mirroring (min. 2 drives)", "RAID 1 — Зеркалирование (мин. 2 диска)")</MudSelectItem>
+                <MudSelectItem T="string" Value="@("0")">@T("RAID 0 — Striping (min. 2 drives)", "RAID 0 — Чередование (мин. 2 диска)")</MudSelectItem>
+                <MudSelectItem T="string" Value="@("5")">@T("RAID 5 — Distributed parity (min. 3 drives)", "RAID 5 — Распределённая чётность (мин. 3 диска)")</MudSelectItem>
+                <MudSelectItem T="string" Value="@("10")">@T("RAID 10 — Mirror + stripe (rec. 4 drives, min. 2)", "RAID 10 — Зеркало + чередование (рек. 4 диска, мин. 2)")</MudSelectItem>
             </MudSelect>
 
             <MudAlert Severity="@(_raidLevel == "0" ? Severity.Warning : Severity.Info)" Dense="true" Variant="Variant.Outlined">
                 @GetLevelExplanation(_raidLevel)
             </MudAlert>
 
-            <MudText Typo="Typo.subtitle2">Выберите устройства-участники (выбрано: @_selectedDevices.Count, минимум: @MinDevicesForLevel):</MudText>
+            <MudText Typo="Typo.subtitle2">@T($"Select member devices (selected: {_selectedDevices.Count}, minimum: {MinDevicesForLevel}):", $"Выберите устройства-участники (выбрано: {_selectedDevices.Count}, минимум: {MinDevicesForLevel}):")</MudText>
 
             @if (CandidateDevices.Count == 0)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
-                    Нет доступных свободных дисков или несмонтированных разделов для создания RAID.
+                    @T("No free disks or unmounted partitions available for RAID creation.", "Нет доступных свободных дисков или несмонтированных разделов для создания RAID.")
                 </MudAlert>
             }
             else
@@ -53,10 +53,10 @@
                                          Disabled="_busy"
                                          Dense="true">
                                 <span class="utools-mono"><b>@dev.DevicePath</b></span>
-                                — @dev.DisplayName (@UiText.FormatBytes(dev.SizeBytes))
+                                — @UiText.DiskDisplayName(dev.DisplayName) (@UiText.FormatBytes(dev.SizeBytes))
                                 @if (!string.IsNullOrWhiteSpace(dev.CurrentFilesystem))
                                 {
-                                    <span class="ml-1" style="opacity:0.7;">[ФС: @dev.CurrentFilesystem]</span>
+                                    <span class="ml-1" style="opacity:0.7;">[@T("FS", "ФС"): @dev.CurrentFilesystem]</span>
                                 }
                             </MudCheckBox>
                         }
@@ -66,7 +66,7 @@
 
             <MudPaper Outlined="true" Class="pa-3">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                    <MudText Typo="Typo.body2">Полезный объём массива (оценка):</MudText>
+                    <MudText Typo="Typo.body2">@T("Estimated usable capacity:", "Полезный объём массива (оценка):")</MudText>
                     <MudText Typo="Typo.h6" Color="Color.Primary">
                         <b>@(EstimatedUsableBytes > 0 ? UiText.FormatBytes(EstimatedUsableBytes) : "—")</b>
                     </MudText>
@@ -77,16 +77,16 @@
                          @bind-Value="_confirmed"
                          Color="Color.Error"
                          Disabled="_busy"
-                         Label="Я понимаю, что существующие данные на выбранных устройствах будут стёрты" />
+                         Label="@T("I understand that existing data on the selected devices will be erased", "Я понимаю, что существующие данные на выбранных устройствах будут стёрты")" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось запустить создание RAID" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to start RAID creation", "Не удалось запустить создание RAID")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -94,11 +94,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Запуск…</span>
+                <span>@T("Starting…", "Запуск…")</span>
             }
             else
             {
-                <span>Создать RAID-массив</span>
+                <span>@T("Create RAID array", "Создать RAID-массив")</span>
             }
         </MudButton>
     </DialogActions>
@@ -151,12 +151,12 @@
         }
     }
 
-    private static string GetLevelExplanation(string level) => level switch
+    private string GetLevelExplanation(string level) => level switch
     {
-        "0" => "RAID 0: максимальная скорость и 100% объёма, но без отказоустойчивости — выход из строя любого диска приведёт к потере всех данных.",
-        "1" => "RAID 1: точное зеркалирование данных. Массив продолжает работу даже при выходе из строя любого из дисков (полезный объём равен меньшему диску).",
-        "5" => "RAID 5: баланс скорости, объёма (N−1) и защиты. Выдерживает отказ одного диска без потери данных (требуется минимум 3 диска).",
-        "10" => "RAID 10: высокая производительность и отказоустойчивость (50% полезного объёма). Обычно используется 4 диска и более.",
+        "0" => T("RAID 0: maximum speed and 100% capacity, but no redundancy — failure of any drive will result in complete data loss.", "RAID 0: максимальная скорость и 100% объёма, но без отказоустойчивости — выход из строя любого диска приведёт к потере всех данных."),
+        "1" => T("RAID 1: exact data mirroring. The array continues operating even if any drive fails (usable capacity equals the smallest drive).", "RAID 1: точное зеркалирование данных. Массив продолжает работу даже при выходе из строя любого из дисков (полезный объём равен меньшему диску)."),
+        "5" => T("RAID 5: balanced speed, capacity (N−1), and protection. Survives single-drive failure without data loss (requires at least 3 drives).", "RAID 5: баланс скорости, объёма (N−1) и защиты. Выдерживает отказ одного диска без потери данных (требуется минимум 3 диска)."),
+        "10" => T("RAID 10: high performance and redundancy (50% usable capacity). Typically uses 4 or more drives.", "RAID 10: высокая производительность и отказоустойчивость (50% полезного объёма). Обычно используется 4 диска и более."),
         _ => string.Empty
     };
 
@@ -177,20 +177,20 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(_arrayName))
         {
-            _error = "Укажите имя RAID-массива.";
+            _error = T("Specify a RAID array name.", "Укажите имя RAID-массива.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
 
         if (_selectedDevices.Count < MinDevicesForLevel)
         {
-            _error = $"Для RAID {_raidLevel} требуется минимум {MinDevicesForLevel} устройств.";
+            _error = T($"RAID {_raidLevel} requires at least {MinDevicesForLevel} devices.", $"Для RAID {_raidLevel} требуется минимум {MinDevicesForLevel} устройств.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -214,7 +214,7 @@
             ModuleResult<DiskJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

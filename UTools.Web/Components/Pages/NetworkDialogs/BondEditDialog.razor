@@ -8,7 +8,7 @@
         <MudStack Spacing="2">
             <MudTextField T="string"
                           @bind-Value="_bondName"
-                          Label="Имя интерфейса Bond"
+                          Label="@T("Bond interface name", "Имя интерфейса Bond")"
                           Placeholder="bond0"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -19,7 +19,7 @@
 
             <MudSelect T="BondMode"
                        @bind-Value="_mode"
-                       Label="Режим агрегации (Bonding Mode)"
+                       Label="@T("Bonding mode", "Режим агрегации (Bonding Mode)")"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
                        Disabled="_busy">
@@ -30,7 +30,7 @@
             </MudSelect>
 
             <MudSelect T="string"
-                       Label="Порты-участники (минимум 1)"
+                       Label="@T("Member ports (at least 1)", "Порты-участники (минимум 1)")"
                        MultiSelection="true"
                        @bind-SelectedValues="_selectedMembers"
                        Variant="Variant.Outlined"
@@ -48,7 +48,7 @@
                 <MudItem xs="12" sm="6">
                     <MudNumericField T="int"
                                      @bind-Value="_miiMonitorMs"
-                                     Label="Интервал MII Monitor (мс)"
+                                     Label="@T("MII Monitor interval (ms)", "Интервал MII Monitor (мс)")"
                                      Min="10"
                                      Max="60000"
                                      Variant="Variant.Outlined"
@@ -60,7 +60,7 @@
                     {
                         <MudSelect T="string"
                                    @bind-Value="_primaryInterface"
-                                   Label="Основной интерфейс (необязательно)"
+                                   Label="@T("Primary interface (optional)", "Основной интерфейс (необязательно)")"
                                    Clearable="true"
                                    Variant="Variant.Outlined"
                                    Margin="Margin.Dense"
@@ -76,7 +76,7 @@
 
             <MudSelect T="Ipv4Method"
                        @bind-Value="_ipv4Method"
-                       Label="Настройка IPv4"
+                       Label="@T("IPv4 configuration", "Настройка IPv4")"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
                        Disabled="_busy">
@@ -90,7 +90,7 @@
             {
                 <MudTextField T="string"
                               @bind-Value="_ipv4AddressesText"
-                              Label="IPv4-адреса с префиксом (через запятую)"
+                              Label="@T("IPv4 addresses with prefix (comma-separated)", "IPv4-адреса с префиксом (через запятую)")"
                               Placeholder="192.168.20.10/24"
                               Required="true"
                               Variant="Variant.Outlined"
@@ -100,7 +100,7 @@
 
                 <MudTextField T="string"
                               @bind-Value="_ipv4Gateway"
-                              Label="Шлюз IPv4 (необязательно)"
+                              Label="@T("IPv4 gateway (optional)", "Шлюз IPv4 (необязательно)")"
                               Placeholder="192.168.20.1"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
@@ -110,7 +110,7 @@
 
             <MudTextField T="string"
                           @bind-Value="_dnsServersText"
-                          Label="DNS-серверы (необязательно)"
+                          Label="@T("DNS servers (optional)", "DNS-серверы (необязательно)")"
                           Placeholder="1.1.1.1"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
@@ -119,7 +119,7 @@
 
             <MudNumericField T="int?"
                              @bind-Value="_mtu"
-                             Label="MTU (необязательно)"
+                             Label="@T("MTU (optional)", "MTU (необязательно)")"
                              Min="68"
                              Max="65535"
                              Clearable="true"
@@ -129,12 +129,12 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось создать Bond" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to create Bond", "Не удалось создать Bond")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -142,11 +142,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Создание…</span>
+                <span>@T("Creating…", "Создание…")</span>
             }
             else
             {
-                <span>Создать Bond</span>
+                <span>@T("Create Bond", "Создать Bond")</span>
             }
         </MudButton>
     </DialogActions>
@@ -179,7 +179,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -209,7 +209,7 @@
                 Mtu: _mtu);
 
             ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
-                $"Создание Bond {name}",
+                T($"Creating Bond {name}", $"Создание Bond {name}"),
                 name,
                 (s, ct) => NetworkService.CreateBondAsync(req, s, ct),
                 session,
@@ -217,7 +217,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

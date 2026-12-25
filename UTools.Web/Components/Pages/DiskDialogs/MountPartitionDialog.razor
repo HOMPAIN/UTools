@@ -7,15 +7,15 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudText Typo="Typo.body2">
-                Устройство: <b class="utools-mono">@DevicePath</b>
+                @T("Device: ", "Устройство: ")<b class="utools-mono">@DevicePath</b>
                 @if (!string.IsNullOrWhiteSpace(Filesystem))
                 {
-                    <span> • ФС: <b>@Filesystem</b></span>
+                    <span> • @T("FS: ", "ФС: ")<b>@Filesystem</b></span>
                 }
             </MudText>
 
             <ServerFolderPathField @bind-Value="_mountPoint"
-                                   Label="Точка монтирования"
+                                   Label="@T("Mount point", "Точка монтирования")"
                                    Placeholder="/mnt/data"
                                    DefaultBrowsePath="/mnt"
                                    Required="true"
@@ -25,28 +25,28 @@
                          @bind-Value="_allowRegularUserWrite"
                          Color="Color.Primary"
                          Disabled="@(_busy || _readOnly)"
-                         Label="Разрешить запись всем пользователям" />
+                         Label="@T("Allow write access for all users", "Разрешить запись всем пользователям")" />
 
             <MudCheckBox T="bool"
                          @bind-Value="_readOnly"
                          Color="Color.Warning"
                          Disabled="_busy"
-                         Label="Только для чтения" />
+                         Label="@T("Read-only", "Только для чтения")" />
 
             <MudCheckBox T="bool"
                          @bind-Value="_persistInFstab"
                          Color="Color.Info"
                          Disabled="_busy"
-                         Label="Подключать автоматически при загрузке (/etc/fstab, безопасно с nofail)" />
+                         Label="@T("Mount automatically on boot (/etc/fstab, safe with nofail)", "Подключать автоматически при загрузке (/etc/fstab, безопасно с nofail)")" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось смонтировать раздел" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to mount partition", "Не удалось смонтировать раздел")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -54,11 +54,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Монтирование…</span>
+                <span>@T("Mounting…", "Монтирование…")</span>
             }
             else
             {
-                <span>Смонтировать</span>
+                <span>@T("Mount", "Смонтировать")</span>
             }
         </MudButton>
     </DialogActions>
@@ -129,13 +129,13 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(_mountPoint))
         {
-            _error = "Укажите точку монтирования.";
+            _error = T("Specify a mount point.", "Укажите точку монтирования.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -156,7 +156,7 @@
             ModuleResult res = await DiskService.MountPartitionAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

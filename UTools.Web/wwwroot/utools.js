@@ -69,3 +69,9 @@ window.utoolsDownloadTextFile = function (fileName, text) {
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
+
+window.utoolsSetHtmlLang = function (lang) {
+    if (lang && document.documentElement) {
+        document.documentElement.lang = lang;
+    }
+};

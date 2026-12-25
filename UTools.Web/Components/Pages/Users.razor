@@ -6,24 +6,24 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Пользователи — UTools</PageTitle>
+<PageTitle>@T("Users — UTools", "Пользователи — UTools")</PageTitle>
 
 @{ bool canSudo = UiText.CanSudo(SessionState.Capabilities); }
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
     <UsersSectionSwitcher IsGroups="false" />
     <MudSpacer />
-    <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+    <MudTooltip Text="@T("Requires sudo privileges", "Требуются права sudo")" Disabled="canSudo">
         <span class="d-inline-block">
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        StartIcon="@Icons.Material.Filled.PersonAdd"
                        OnClick="OpenCreateUserDialogAsync"
-                       Disabled="@(!canSudo)">Создать пользователя</MudButton>
+                       Disabled="@(!canSudo)">@T("Create user", "Создать пользователя")</MudButton>
         </span>
     </MudTooltip>
     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
-               OnClick="LoadAsync" Disabled="_loading">Обновить</MudButton>
+               OnClick="LoadAsync" Disabled="_loading">@T("Refresh", "Обновить")</MudButton>
 </MudStack>
 
 <MudPaper Outlined="true" Class="pa-3 mb-3">
@@ -44,7 +44,7 @@
         <MudTextField T="string"
                       Value="_search"
                       ValueChanged="OnSearchChanged"
-                      Placeholder="Поиск: логин, имя, группа, папка"
+                      Placeholder="@T("Search: username, name, group, folder", "Поиск: логин, имя, группа, папка")"
                       Variant="Variant.Outlined"
                       Margin="Margin.Dense"
                       Immediate="true"
@@ -57,13 +57,13 @@
 
 @if (_error is not null)
 {
-    <ErrorAlert Title="Не удалось получить список пользователей" Code="_errorCode" Message="@_error" />
+    <ErrorAlert Title="@T("Failed to load users", "Не удалось получить список пользователей")" Code="_errorCode" Message="@_error" />
 }
 
 @if (_users is not null && _users.Count > 0 && _users.Any(u => !u.HasPrivilegedDetails))
 {
     <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text" Class="mb-2">
-        Часть сведений (SSH-ключи, права папок, sudoers) недоступна без sudo и может быть неполной.
+        @T("Some details (SSH keys, folder permissions, sudoers) require sudo and may be incomplete.", "Часть сведений (SSH-ключи, права папок, sudoers) недоступна без sudo и может быть неполной.")
     </MudAlert>
 }
 
@@ -76,17 +76,17 @@
           OnRowClick="OnRowClick"
           RowClass="utools-clickable-row">
     <HeaderContent>
-        <MudTh>Пользователь</MudTh>
+        <MudTh>@T("User", "Пользователь")</MudTh>
         <MudTh>UID</MudTh>
-        <MudTh>Статус</MudTh>
+        <MudTh>@T("Status", "Статус")</MudTh>
         <MudTh>sudo</MudTh>
         <MudTh>SSH</MudTh>
-        <MudTh>Домашняя папка</MudTh>
-        <MudTh>Доп. группы</MudTh>
-        <MudTh>Последний вход</MudTh>
+        <MudTh>@T("Home folder", "Домашняя папка")</MudTh>
+        <MudTh>@T("Secondary groups", "Доп. группы")</MudTh>
+        <MudTh>@T("Last login", "Последний вход")</MudTh>
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="Пользователь">
+        <MudTd DataLabel="@T("User", "Пользователь")">
             <MudText Typo="Typo.body1"><b>@context.Username</b></MudText>
             @if (!string.IsNullOrWhiteSpace(context.DisplayName))
             {
@@ -94,23 +94,23 @@
             }
         </MudTd>
         <MudTd DataLabel="UID">@context.Uid</MudTd>
-        <MudTd DataLabel="Статус">
+        <MudTd DataLabel="@T("Status", "Статус")">
             <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
                 @if (context.IsOnline)
                 {
-                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Circle">онлайн</MudChip>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Circle">@T("online", "онлайн")</MudChip>
                 }
                 @if (context.IsAccountLocked)
                 {
-                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Icon="@Icons.Material.Filled.Block">аккаунт заблокирован</MudChip>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Error" Icon="@Icons.Material.Filled.Block">@T("account locked", "аккаунт заблокирован")</MudChip>
                 }
                 @if (context.IsPasswordLocked)
                 {
-                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.LockPerson">пароль заблокирован</MudChip>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.LockPerson">@T("password locked", "пароль заблокирован")</MudChip>
                 }
                 @if (context.IsSystemUser)
                 {
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">системный</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@T("system", "системный")</MudChip>
                 }
             </MudStack>
         </MudTd>
@@ -128,43 +128,43 @@
             <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
                 @if (context.SshAccess.CanLoginViaSsh)
                 {
-                    <MudTooltip Text="Может войти по SSH">
+                    <MudTooltip Text="@T("Can log in via SSH", "Может войти по SSH")">
                         <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
                     </MudTooltip>
                 }
                 else
                 {
-                    <MudTooltip Text="Вход по SSH невозможен">
+                    <MudTooltip Text="@T("Cannot log in via SSH", "Вход по SSH невозможен")">
                         <MudIcon Icon="@Icons.Material.Filled.RemoveCircleOutline" Color="Color.Default" Size="Size.Small" />
                     </MudTooltip>
                 }
-                <MudText Typo="Typo.body2">ключей: @context.SshAccess.AuthorizedKeysCount</MudText>
+                <MudText Typo="Typo.body2">@T("keys:", "ключей:") @context.SshAccess.AuthorizedKeysCount</MudText>
                 @if (context.SshAccess.HasPermissionWarning)
                 {
-                    <MudTooltip Text="Неверные права ~/.ssh или authorized_keys">
+                    <MudTooltip Text="@T("Invalid ~/.ssh or authorized_keys permissions", "Неверные права ~/.ssh или authorized_keys")">
                         <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" />
                     </MudTooltip>
                 }
             </MudStack>
         </MudTd>
-        <MudTd DataLabel="Домашняя папка">
+        <MudTd DataLabel="@T("Home folder", "Домашняя папка")">
             <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
                 <MudText Typo="Typo.body2" Class="utools-mono">@context.Home.Path</MudText>
                 @if (!context.Home.Exists)
                 {
-                    <MudTooltip Text="Папка не существует">
+                    <MudTooltip Text="@T("Folder does not exist", "Папка не существует")">
                         <MudIcon Icon="@Icons.Material.Filled.FolderOff" Color="Color.Default" Size="Size.Small" />
                     </MudTooltip>
                 }
                 else if (context.Home.HasPermissionWarning)
                 {
-                    <MudTooltip Text="Проблема с владельцем или правами папки">
+                    <MudTooltip Text="@T("Folder owner or permissions issue", "Проблема с владельцем или правами папки")">
                         <MudIcon Icon="@Icons.Material.Filled.Warning" Color="Color.Warning" Size="Size.Small" />
                     </MudTooltip>
                 }
             </MudStack>
         </MudTd>
-        <MudTd DataLabel="Доп. группы">
+        <MudTd DataLabel="@T("Secondary groups", "Доп. группы")">
             @if (context.SecondaryGroups.Count == 0)
             {
                 <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
@@ -176,18 +176,18 @@
                 </MudTooltip>
             }
         </MudTd>
-        <MudTd DataLabel="Последний вход">@UiText.DateTime(context.LastLoginAt)</MudTd>
+        <MudTd DataLabel="@T("Last login", "Последний вход")">@UiText.DateTime(context.LastLoginAt)</MudTd>
     </RowTemplate>
     <NoRecordsContent>
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
-            @(_loading ? "Загрузка…" : "Пользователи не найдены.")
+            @(_loading ? T("Loading…", "Загрузка…") : T("No users found.", "Пользователи не найдены."))
         </MudText>
     </NoRecordsContent>
 </MudTable>
 
 @if (_users is not null)
 {
-    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">Найдено: @_users.Count</MudText>
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">@T("Found:", "Найдено:") @_users.Count</MudText>
 }
 
 @code {
@@ -296,7 +296,7 @@
             else if (!silent)
             {
                 _users = [];
-                _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = result.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = result.ErrorCode;
             }
         }
@@ -338,11 +338,11 @@
     private async Task OpenCreateUserDialogAsync()
     {
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<CreateUserDialog>("Создать пользователя", options);
+        IDialogReference dialog = await DialogService.ShowAsync<CreateUserDialog>(T("Create user", "Создать пользователя"), options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false, Data: string createdUsername } && !string.IsNullOrWhiteSpace(createdUsername))
         {
-            Snackbar.Add($"Пользователь «{createdUsername}» создан", Severity.Success);
+            Snackbar.Add(T($"User \"{createdUsername}\" created", $"Пользователь «{createdUsername}» создан"), Severity.Success);
             Navigation.NavigateTo($"/users/{Uri.EscapeDataString(createdUsername)}");
         }
     }

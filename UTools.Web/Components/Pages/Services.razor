@@ -6,7 +6,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Службы — UTools</PageTitle>
+<PageTitle>@T("Services — UTools", "Службы — UTools")</PageTitle>
 
 @{
     bool canSudo = UiText.CanSudo(SessionState.Capabilities);
@@ -16,23 +16,23 @@
 <MudPaper Outlined="true" Class="pa-3 mb-3">
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
         <MudIcon Icon="@Icons.Material.Filled.MiscellaneousServices" Color="Color.Primary" />
-        <MudText Typo="Typo.subtitle1"><b>Службы (systemd)</b></MudText>
+        <MudText Typo="Typo.subtitle1"><b>@T("Services (systemd)", "Службы (systemd)")</b></MudText>
 
         @if (_snapshot is { HasSystemd: true })
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">
-                Активных: @_snapshot.ActiveCount
+                @T($"Active: {_snapshot.ActiveCount}", $"Активных: {_snapshot.ActiveCount}")
             </MudChip>
             <MudChip T="string" Size="Size.Small" Color="@(_snapshot.FailedCount > 0 ? Color.Error : Color.Default)" Variant="Variant.Outlined">
-                С ошибкой: @_snapshot.FailedCount
+                @T($"Failed: {_snapshot.FailedCount}", $"С ошибкой: {_snapshot.FailedCount}")
             </MudChip>
             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
-                Таймеров: @_snapshot.TimerCount
+                @T($"Timers: {_snapshot.TimerCount}", $"Таймеров: {_snapshot.TimerCount}")
             </MudChip>
             @if (_snapshot.ManagedCustomCount > 0)
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">
-                    Создано в UTools: @_snapshot.ManagedCustomCount
+                    @T($"Created in UTools: {_snapshot.ManagedCustomCount}", $"Создано в UTools: {_snapshot.ManagedCustomCount}")
                 </MudChip>
             }
         }
@@ -42,13 +42,13 @@
         @if (!canSudo)
         {
             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
-                Только чтение (нет sudo)
+                @T("Read-only (no sudo)", "Только чтение (нет sudo)")
             </MudChip>
         }
 
-        <MudSwitch T="bool" @bind-Value="_autoRefresh" Color="Color.Primary" Size="Size.Small" Label="Автообновление (3 с)" />
+        <MudSwitch T="bool" @bind-Value="_autoRefresh" Color="Color.Primary" Size="Size.Small" Label="@T("Auto-refresh (3s)", "Автообновление (3 с)")" />
 
-        <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+        <MudTooltip Text="@T("Sudo privileges required", "Требуются права sudo")" Disabled="canSudo">
             <span class="d-inline-block">
                 <MudButton Variant="Variant.Filled"
                            Color="Color.Primary"
@@ -56,7 +56,7 @@
                            StartIcon="@Icons.Material.Filled.Add"
                            Disabled="@(!canSudo)"
                            OnClick="OpenCreateServiceDialogAsync">
-                    Создать службу
+                    @T("Create service", "Создать службу")
                 </MudButton>
             </span>
         </MudTooltip>
@@ -66,27 +66,27 @@
                    StartIcon="@Icons.Material.Filled.Refresh"
                    Disabled="_loading"
                    OnClick="RefreshCurrentTabAsync">
-            Обновить
+            @T("Refresh", "Обновить")
         </MudButton>
     </MudStack>
 </MudPaper>
 
 @if (_error is not null)
 {
-    <ErrorAlert Title="Не удалось загрузить данные systemd" Code="_errorCode" Message="@_error" />
+    <ErrorAlert Title="@T("Failed to load systemd data", "Не удалось загрузить данные systemd")" Code="_errorCode" Message="@_error" />
 }
 
 @if (_snapshot is { HasSystemd: false })
 {
     <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-3">
-        На этой системе systemd недоступен.
+        @T("systemd is not available on this system.", "На этой системе systemd недоступен.")
     </MudAlert>
 }
 
 @* ===================== 3 TABS ===================== *@
 <MudTabs Outlined="true" Rounded="true" TabPanelsClass="pt-4" ActivePanelIndex="_activeTab" ActivePanelIndexChanged="OnTabChangedAsync">
     @* ===== TAB 1: SERVICES ===== *@
-    <MudTabPanel Text="Службы" Icon="@Icons.Material.Filled.List">
+    <MudTabPanel Text="@T("Services", "Службы")" Icon="@Icons.Material.Filled.List">
         <MudPaper Outlined="true" Class="pa-3 mb-3">
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
                 <MudChipSet T="ServiceFilterPreset"
@@ -96,16 +96,16 @@
                             CheckMark="false"
                             Variant="Variant.Outlined"
                             SelectedColor="Color.Primary">
-                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.Active" Text="Активные" />
-                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.Failed" Text="С ошибкой" />
-                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.Enabled" Text="Автозапуск" />
-                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.UTools" Text="Настроенные в UTools" />
-                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.All" Text="Все" />
+                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.Active" Text="@T("Active", "Активные")" />
+                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.Failed" Text="@T("Failed", "С ошибкой")" />
+                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.Enabled" Text="@T("Enabled", "Автозапуск")" />
+                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.UTools" Text="@T("Configured in UTools", "Настроенные в UTools")" />
+                    <MudChip T="ServiceFilterPreset" Value="ServiceFilterPreset.All" Text="@T("All", "Все")" />
                 </MudChipSet>
                 <MudSpacer />
                 <MudTextField T="string"
                               @bind-Value="_search"
-                              Placeholder="Поиск: служба, описание"
+                              Placeholder="@T("Search: service, description", "Поиск: служба, описание")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true"
@@ -117,14 +117,14 @@
             </MudStack>
 
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
-                <MudText Typo="Typo.caption" Color="Color.Secondary"><b>Столбцы:</b></MudText>
-                <MudCheckBox T="bool" @bind-Value="_showColDescription" Label="Описание" Dense="true" Size="Size.Small" Color="Color.Primary" />
+                <MudText Typo="Typo.caption" Color="Color.Secondary"><b>@T("Columns:", "Столбцы:")</b></MudText>
+                <MudCheckBox T="bool" @bind-Value="_showColDescription" Label="@T("Description", "Описание")" Dense="true" Size="Size.Small" Color="Color.Primary" />
                 <MudCheckBox T="bool" @bind-Value="_showColCpu" Label="CPU %" Dense="true" Size="Size.Small" Color="Color.Primary" />
-                <MudCheckBox T="bool" @bind-Value="_showColMemory" Label="Память" Dense="true" Size="Size.Small" Color="Color.Primary" />
-                <MudCheckBox T="bool" @bind-Value="_showColProcesses" Label="Процессы" Dense="true" Size="Size.Small" Color="Color.Primary" />
-                <MudCheckBox T="bool" @bind-Value="_showColPidUptime" Label="PID / Аптайм" Dense="true" Size="Size.Small" Color="Color.Primary" />
+                <MudCheckBox T="bool" @bind-Value="_showColMemory" Label="@T("Memory", "Память")" Dense="true" Size="Size.Small" Color="Color.Primary" />
+                <MudCheckBox T="bool" @bind-Value="_showColProcesses" Label="@T("Processes", "Процессы")" Dense="true" Size="Size.Small" Color="Color.Primary" />
+                <MudCheckBox T="bool" @bind-Value="_showColPidUptime" Label="@T("PID / Uptime", "PID / Аптайм")" Dense="true" Size="Size.Small" Color="Color.Primary" />
                 <MudDivider Vertical="true" FlexItem="true" Class="mx-1" />
-                <MudCheckBox T="bool" Value="_includeTemplates" ValueChanged="OnIncludeTemplatesChangedAsync" Label="@("Шаблоны @")" Dense="true" Size="Size.Small" Color="Color.Default" />
+                <MudCheckBox T="bool" Value="_includeTemplates" ValueChanged="OnIncludeTemplatesChangedAsync" Label="@T("Templates @", "Шаблоны @")" Dense="true" Size="Size.Small" Color="Color.Default" />
             </MudStack>
         </MudPaper>
 
@@ -137,32 +137,32 @@
                   OnRowClick="OnServiceRowClickAsync"
                   RowClass="utools-clickable-row">
             <HeaderContent>
-                <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="x => x.UnitName">Служба</MudTableSortLabel></MudTh>
+                <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="x => x.UnitName">@T("Service", "Служба")</MudTableSortLabel></MudTh>
                 @if (_showColDescription)
                 {
-                    <MudTh>Описание</MudTh>
+                    <MudTh>@T("Description", "Описание")</MudTh>
                 }
-                <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="x => x.ActiveCategory">Статус</MudTableSortLabel></MudTh>
-                <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="x => x.EnablementCategory">Автозапуск</MudTableSortLabel></MudTh>
+                <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="x => x.ActiveCategory">@T("Status", "Статус")</MudTableSortLabel></MudTh>
+                <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="x => x.EnablementCategory">@T("Startup", "Автозапуск")</MudTableSortLabel></MudTh>
                 @if (_showColCpu)
                 {
                     <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="x => x.CpuUsagePercent">CPU %</MudTableSortLabel></MudTh>
                 }
                 @if (_showColMemory)
                 {
-                    <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="@(x => x.MemoryCurrentBytes ?? -1L)">Память</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="@(x => x.MemoryCurrentBytes ?? -1L)">@T("Memory", "Память")</MudTableSortLabel></MudTh>
                 }
                 @if (_showColProcesses)
                 {
-                    <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="@(x => x.ProcessCount ?? -1)">Процессы</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="@(x => x.ProcessCount ?? -1)">@T("Processes", "Процессы")</MudTableSortLabel></MudTh>
                 }
                 @if (_showColPidUptime)
                 {
-                    <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="@(x => x.MainPid ?? -1)">PID / Аптайм</MudTableSortLabel></MudTh>
+                    <MudTh><MudTableSortLabel T="ServiceSummaryDto" SortBy="@(x => x.MainPid ?? -1)">@T("PID / Uptime", "PID / Аптайм")</MudTableSortLabel></MudTh>
                 }
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Служба">
+                <MudTd DataLabel="@T("Service", "Служба")">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                         <span class="utools-mono"><b>@context.UnitName</b></span>
                         @if (context.IsManagedByUTools)
@@ -171,7 +171,7 @@
                         }
                         @if (context.HasUToolsOverride)
                         {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">лимиты</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">@T("limits", "лимиты")</MudChip>
                         }
                         @if (context.IsProtectedCritical)
                         {
@@ -180,7 +180,7 @@
                             </MudTooltip>
                         }
                         <span @onclick:stopPropagation="true">
-                            <MudTooltip Text="Найти в Google: что это за служба">
+                            <MudTooltip Text="@T("Search Google: what is this service", "Найти в Google: что это за служба")">
                                 <MudIconButton Icon="@Icons.Material.Outlined.HelpOutline"
                                                Size="Size.Small"
                                                Href="@UiText.BuildServiceGoogleSearchUrl(context.UnitName)"
@@ -192,16 +192,16 @@
                 </MudTd>
                 @if (_showColDescription)
                 {
-                    <MudTd DataLabel="Описание">
+                    <MudTd DataLabel="@T("Description", "Описание")">
                         <MudText Typo="Typo.body2" Color="Color.Secondary">@context.Description</MudText>
                     </MudTd>
                 }
-                <MudTd DataLabel="Статус">
+                <MudTd DataLabel="@T("Status", "Статус")">
                     <MudChip T="string" Size="Size.Small" Color="@UiText.ServiceActiveColor(context.ActiveCategory)">
                         @UiText.ServiceActiveName(context.ActiveCategory)
                     </MudChip>
                 </MudTd>
-                <MudTd DataLabel="Автозапуск">
+                <MudTd DataLabel="@T("Startup", "Автозапуск")">
                     <MudText Typo="Typo.body2">@UiText.ServiceEnablementName(context.EnablementCategory)</MudText>
                 </MudTd>
                 @if (_showColCpu)
@@ -214,7 +214,7 @@
                 }
                 @if (_showColMemory)
                 {
-                    <MudTd DataLabel="Память" Class="utools-mono">
+                    <MudTd DataLabel="@T("Memory", "Память")" Class="utools-mono">
                         @if (context.MemoryCurrentBytes is > 0)
                         {
                             long denom = context.MemoryMaxBytes ?? _snapshot?.RamTotalBytes ?? 0;
@@ -235,13 +235,13 @@
                 }
                 @if (_showColProcesses)
                 {
-                    <MudTd DataLabel="Процессы" Class="utools-mono">
+                    <MudTd DataLabel="@T("Processes", "Процессы")" Class="utools-mono">
                         @(context.ProcessCount?.ToString() ?? "—")
                     </MudTd>
                 }
                 @if (_showColPidUptime)
                 {
-                    <MudTd DataLabel="PID / Аптайм" Class="utools-mono">
+                    <MudTd DataLabel="@T("PID / Uptime", "PID / Аптайм")" Class="utools-mono">
                         @if (context.MainPid.HasValue)
                         {
                             <span>@context.MainPid</span>
@@ -258,18 +258,18 @@
                 }
             </RowTemplate>
             <NoRecordsContent>
-                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">Службы по выбранному фильтру не найдены.</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">@T("No services match the selected filter.", "Службы по выбранному фильтру не найдены.")</MudText>
             </NoRecordsContent>
         </MudTable>
     </MudTabPanel>
 
     @* ===== TAB 2: TIMERS ===== *@
-    <MudTabPanel Text="Таймеры" Icon="@Icons.Material.Filled.Timer">
+    <MudTabPanel Text="@T("Timers", "Таймеры")" Icon="@Icons.Material.Filled.Timer">
         <MudPaper Outlined="true" Class="pa-3 mb-3">
             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                 <MudTextField T="string"
                               @bind-Value="_timerSearch"
-                              Placeholder="Поиск таймеров и целевых служб"
+                              Placeholder="@T("Search timers and target services", "Поиск таймеров и целевых служб")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true"
@@ -278,7 +278,7 @@
                               AdornmentIcon="@Icons.Material.Filled.Search"
                               Class="utools-search" />
                 <MudSpacer />
-                <MudText Typo="Typo.caption" Color="Color.Secondary">Найдено таймеров: @FilteredTimers.Count</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@T($"Timers found: {FilteredTimers.Count}", $"Найдено таймеров: {FilteredTimers.Count}")</MudText>
             </MudStack>
         </MudPaper>
 
@@ -291,20 +291,20 @@
                   OnRowClick="OnTimerRowClickAsync"
                   RowClass="utools-clickable-row">
             <HeaderContent>
-                <MudTh>Таймер</MudTh>
-                <MudTh>Целевая служба</MudTh>
-                <MudTh>Расписание</MudTh>
-                <MudTh>Следующий запуск</MudTh>
-                <MudTh>Последний запуск</MudTh>
-                <MudTh>Статус</MudTh>
-                <MudTh>Действия</MudTh>
+                <MudTh>@T("Timer", "Таймер")</MudTh>
+                <MudTh>@T("Target service", "Целевая служба")</MudTh>
+                <MudTh>@T("Schedule", "Расписание")</MudTh>
+                <MudTh>@T("Next run", "Следующий запуск")</MudTh>
+                <MudTh>@T("Last run", "Последний запуск")</MudTh>
+                <MudTh>@T("Status", "Статус")</MudTh>
+                <MudTh>@T("Actions", "Действия")</MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Таймер">
+                <MudTd DataLabel="@T("Timer", "Таймер")">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                         <span class="utools-mono"><b>@context.TimerUnitName</b></span>
                         <span @onclick:stopPropagation="true">
-                            <MudTooltip Text="Найти в Google: что это за таймер">
+                            <MudTooltip Text="@T("Search Google: what is this timer", "Найти в Google: что это за таймер")">
                                 <MudIconButton Icon="@Icons.Material.Outlined.HelpOutline"
                                                Size="Size.Small"
                                                Href="@UiText.BuildServiceGoogleSearchUrl(context.TimerUnitName)"
@@ -314,7 +314,7 @@
                         </span>
                     </MudStack>
                 </MudTd>
-                <MudTd DataLabel="Целевая служба">
+                <MudTd DataLabel="@T("Target service", "Целевая служба")">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                         <span class="utools-mono">@context.TargetServiceUnit</span>
                         @if (context.OriginKind != TimerOriginKind.System)
@@ -325,14 +325,14 @@
                         }
                     </MudStack>
                 </MudTd>
-                <MudTd DataLabel="Расписание" Class="utools-mono">@context.ScheduleExpression</MudTd>
-                <MudTd DataLabel="Следующий запуск">
+                <MudTd DataLabel="@T("Schedule", "Расписание")" Class="utools-mono">@context.ScheduleExpression</MudTd>
+                <MudTd DataLabel="@T("Next run", "Следующий запуск")">
                     @if (context.NextElapseUtc.HasValue)
                     {
                         <span>@context.NextElapseUtc.Value.ToLocalTime().ToString("dd.MM HH:mm:ss")</span>
                         @if (context.NextElapseSeconds.HasValue)
                         {
-                            <div class="mud-text-secondary" style="font-size: 0.75rem;">через @UiText.FormatUptime(context.NextElapseSeconds.Value)</div>
+                            <div class="mud-text-secondary" style="font-size: 0.75rem;">@T("in ", "через ")@UiText.FormatUptime(context.NextElapseSeconds.Value)</div>
                         }
                     }
                     else
@@ -340,24 +340,24 @@
                         <span class="mud-text-secondary">—</span>
                     }
                 </MudTd>
-                <MudTd DataLabel="Последний запуск">
+                <MudTd DataLabel="@T("Last run", "Последний запуск")">
                     @(context.LastTriggerUtc.HasValue ? context.LastTriggerUtc.Value.ToLocalTime().ToString("dd.MM HH:mm:ss") : "—")
                 </MudTd>
-                <MudTd DataLabel="Статус">
+                <MudTd DataLabel="@T("Status", "Статус")">
                     <MudChip T="string" Size="Size.Small" Color="@(context.ActiveState == "active" ? Color.Success : Color.Default)">
                         @context.ActiveState
                     </MudChip>
                 </MudTd>
-                <MudTd DataLabel="Действия">
+                <MudTd DataLabel="@T("Actions", "Действия")">
                     <span @onclick:stopPropagation="true">
-                        <MudTooltip Text="Запустить целевую службу сейчас">
+                        <MudTooltip Text="@T("Run target service now", "Запустить целевую службу сейчас")">
                             <MudIconButton Icon="@Icons.Material.Filled.PlayArrow"
                                            Size="Size.Small"
                                            Color="Color.Success"
                                            Disabled="@(!canSudo)"
                                            OnClick="@(() => RunTimerTargetAsync(context))" />
                         </MudTooltip>
-                        <MudTooltip Text="@(context.EnablementCategory == ServiceEnablementCategory.Enabled ? "Отключить таймер" : "Включить таймер")">
+                        <MudTooltip Text="@(context.EnablementCategory == ServiceEnablementCategory.Enabled ? T("Disable timer", "Отключить таймер") : T("Enable timer", "Включить таймер"))">
                             <MudIconButton Icon="@(context.EnablementCategory == ServiceEnablementCategory.Enabled ? Icons.Material.Filled.Pause : Icons.Material.Filled.EventAvailable)"
                                            Size="Size.Small"
                                            Color="@(context.EnablementCategory == ServiceEnablementCategory.Enabled ? Color.Warning : Color.Primary)"
@@ -368,13 +368,13 @@
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">Таймеры не найдены.</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">@T("No timers found.", "Таймеры не найдены.")</MudText>
             </NoRecordsContent>
         </MudTable>
     </MudTabPanel>
 
     @* ===== TAB 3: BOOT ANALYSIS ===== *@
-    <MudTabPanel Text="Загрузка системы" Icon="@Icons.Material.Filled.Speed">
+    <MudTabPanel Text="@T("Boot analysis", "Загрузка системы")" Icon="@Icons.Material.Filled.Speed">
         @if (_bootLoading)
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
@@ -391,8 +391,8 @@
             <MudGrid Spacing="2" Class="mb-3">
                 <MudItem xs="6" sm="3">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Ядро (kernel)</MudText>
-                        <MudText Typo="Typo.h6">@(_bootAnalysis.KernelSeconds.HasValue ? $"{_bootAnalysis.KernelSeconds:0.00} с" : "—")</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Kernel", "Ядро (kernel)")</MudText>
+                        <MudText Typo="Typo.h6">@(_bootAnalysis.KernelSeconds.HasValue ? $"{_bootAnalysis.KernelSeconds:0.00} {T("s", "с")}" : "—")</MudText>
                     </MudPaper>
                 </MudItem>
                 @if (_bootAnalysis.InitrdSeconds.HasValue)
@@ -400,20 +400,20 @@
                     <MudItem xs="6" sm="3">
                         <MudPaper Outlined="true" Class="pa-3">
                             <MudText Typo="Typo.caption" Color="Color.Secondary">Initrd</MudText>
-                            <MudText Typo="Typo.h6">@($"{_bootAnalysis.InitrdSeconds:0.00} с")</MudText>
+                            <MudText Typo="Typo.h6">@($"{_bootAnalysis.InitrdSeconds:0.00} {T("s", "с")}")</MudText>
                         </MudPaper>
                     </MudItem>
                 }
                 <MudItem xs="6" sm="3">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Службы (userspace)</MudText>
-                        <MudText Typo="Typo.h6">@(_bootAnalysis.UserspaceSeconds.HasValue ? $"{_bootAnalysis.UserspaceSeconds:0.00} с" : "—")</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Services (userspace)", "Службы (userspace)")</MudText>
+                        <MudText Typo="Typo.h6">@(_bootAnalysis.UserspaceSeconds.HasValue ? $"{_bootAnalysis.UserspaceSeconds:0.00} {T("s", "с")}" : "—")</MudText>
                     </MudPaper>
                 </MudItem>
                 <MudItem xs="6" sm="3">
                     <MudPaper Outlined="true" Class="pa-3">
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Итого</MudText>
-                        <MudText Typo="Typo.h6" Color="Color.Primary">@(_bootAnalysis.TotalSeconds.HasValue ? $"{_bootAnalysis.TotalSeconds:0.00} с" : "—")</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Total", "Итого")</MudText>
+                        <MudText Typo="Typo.h6" Color="Color.Primary">@(_bootAnalysis.TotalSeconds.HasValue ? $"{_bootAnalysis.TotalSeconds:0.00} {T("s", "с")}" : "—")</MudText>
                     </MudPaper>
                 </MudItem>
             </MudGrid>
@@ -429,22 +429,22 @@
                       RowClass="utools-clickable-row"
                       Class="mb-3">
                 <HeaderContent>
-                    <MudTh Style="width: 240px;">Время старта</MudTh>
-                    <MudTh>Служба / Юнит</MudTh>
-                    <MudTh>Автозапуск</MudTh>
+                    <MudTh Style="width: 240px;">@T("Startup time", "Время старта")</MudTh>
+                    <MudTh>@T("Service / Unit", "Служба / Юнит")</MudTh>
+                    <MudTh>@T("Startup", "Автозапуск")</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd DataLabel="Время старта" Class="utools-mono">
-                        <div>@($"{context.DurationSeconds:0.000} с")</div>
+                    <MudTd DataLabel="@T("Startup time", "Время старта")" Class="utools-mono">
+                        <div>@($"{context.DurationSeconds:0.000} {T("s", "с")}")</div>
                         <div class="utools-mini-usage">
                             <div class="utools-mini-usage-fill" style="@($"width: {Math.Min(100.0, (context.DurationSeconds * 100.0) / maxBlame):0.0}%;")"></div>
                         </div>
                     </MudTd>
-                    <MudTd DataLabel="Служба">
+                    <MudTd DataLabel="@T("Service", "Служба")">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                             <span class="utools-mono">@context.UnitName</span>
                             <span @onclick:stopPropagation="true">
-                                <MudTooltip Text="Найти в Google: что это за служба">
+                                <MudTooltip Text="@T("Search Google: what is this service", "Найти в Google: что это за служба")">
                                     <MudIconButton Icon="@Icons.Material.Outlined.HelpOutline"
                                                    Size="Size.Small"
                                                    Href="@UiText.BuildServiceGoogleSearchUrl(context.UnitName)"
@@ -454,17 +454,17 @@
                             </span>
                         </MudStack>
                     </MudTd>
-                    <MudTd DataLabel="Автозапуск">
+                    <MudTd DataLabel="@T("Startup", "Автозапуск")">
                         @(context.EnablementCategory.HasValue ? UiText.ServiceEnablementName(context.EnablementCategory.Value) : "—")
                     </MudTd>
                 </RowTemplate>
                 <NoRecordsContent>
-                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">Нет данных о времени запуска служб.</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">@T("No service startup timing data available.", "Нет данных о времени запуска служб.")</MudText>
                 </NoRecordsContent>
             </MudTable>
 
             <MudExpansionPanels Outlined="true">
-                <MudExpansionPanel Text="Критическая цепочка загрузки (systemd-analyze critical-chain)"
+                <MudExpansionPanel Text="@T("Boot critical chain (systemd-analyze critical-chain)", "Критическая цепочка загрузки (systemd-analyze critical-chain)")"
                                    Expanded="_chainExpanded"
                                    ExpandedChanged="OnCriticalChainExpandedAsync">
                     @if (_chainLoading)
@@ -477,7 +477,7 @@
                     }
                     else
                     {
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Нажмите для загрузки критической цепочки.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@T("Click to load the critical chain.", "Нажмите для загрузки критической цепочки.")</MudText>
                     }
                 </MudExpansionPanel>
             </MudExpansionPanels>
@@ -633,7 +633,7 @@
             if (!res.Succeeded || res.Value is null)
             {
                 _errorCode = res.ErrorCode;
-                _error = res.ErrorMessage ?? "Не удалось получить список служб.";
+                _error = res.ErrorMessage ?? T("Failed to retrieve service list.", "Не удалось получить список служб.");
                 return;
             }
 
@@ -661,7 +661,7 @@
             ModuleResult<IReadOnlyList<TimerSummaryDto>> res = await ServiceManager.GetTimersAsync(session);
             if (!res.Succeeded || res.Value is null)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось получить список таймеров.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to retrieve timer list.", "Не удалось получить список таймеров."), Severity.Error);
                 return;
             }
 
@@ -688,7 +688,7 @@
             ModuleResult<BootAnalysisDto> res = await ServiceManager.GetBootAnalysisAsync(session, includeCriticalChain: false);
             if (!res.Succeeded || res.Value is null)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось выполнить анализ загрузки.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to run boot analysis.", "Не удалось выполнить анализ загрузки."), Severity.Error);
                 return;
             }
 
@@ -723,7 +723,7 @@
             ModuleResult<string> res = await ServiceManager.GetBootCriticalChainAsync(session);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось загрузить критическую цепочку.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to load critical chain.", "Не удалось загрузить критическую цепочку."), Severity.Error);
                 return;
             }
 
@@ -808,7 +808,7 @@
     private async Task OpenCreateServiceDialogAsync()
     {
         var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
-        IDialogReference dlg = await DialogService.ShowAsync<CustomServiceEditDialog>("Создать службу", options);
+        IDialogReference dlg = await DialogService.ShowAsync<CustomServiceEditDialog>(T("Create service", "Создать службу"), options);
         DialogResult? res = await dlg.Result;
         if (res is { Canceled: false })
         {
@@ -832,11 +832,11 @@
             session);
         if (!res.Succeeded)
         {
-            Snackbar.Add(res.ErrorMessage ?? "Не удалось запустить целевую службу.", Severity.Error);
+            Snackbar.Add(res.ErrorMessage ?? T("Failed to start target service.", "Не удалось запустить целевую службу."), Severity.Error);
             return;
         }
 
-        Snackbar.Add($"Запущена служба {timer.TargetServiceUnit}.", Severity.Success);
+        Snackbar.Add(T($"Service {timer.TargetServiceUnit} started.", $"Запущена служба {timer.TargetServiceUnit}."), Severity.Success);
         await LoadTimersAsync();
     }
 
@@ -855,11 +855,11 @@
             session);
         if (!res.Succeeded)
         {
-            Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить состояние таймера.", Severity.Error);
+            Snackbar.Add(res.ErrorMessage ?? T("Failed to change timer state.", "Не удалось изменить состояние таймера."), Severity.Error);
             return;
         }
 
-        Snackbar.Add(action == ServiceControlAction.EnableNow ? $"Таймер {timer.TimerUnitName} включён." : $"Таймер {timer.TimerUnitName} отключён.", Severity.Success);
+        Snackbar.Add(action == ServiceControlAction.EnableNow ? T($"Timer {timer.TimerUnitName} enabled.", $"Таймер {timer.TimerUnitName} включён.") : T($"Timer {timer.TimerUnitName} disabled.", $"Таймер {timer.TimerUnitName} отключён."), Severity.Success);
         await LoadTimersAsync();
     }
 

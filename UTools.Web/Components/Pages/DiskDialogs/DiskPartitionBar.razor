@@ -4,7 +4,7 @@
     @if (Disk.Segments.Count == 0)
     {
         <div class="utools-partbar-seg utools-partbar-unalloc" style="width: 100%; flex: 1 1 100%;">
-            <MudText Typo="Typo.caption">Разметка отсутствует</MudText>
+            <MudText Typo="Typo.caption">@T("No partition table", "Разметка отсутствует")</MudText>
             <MudText Typo="Typo.caption">@UiText.FormatBytes(Disk.SizeBytes)</MudText>
         </div>
     }
@@ -22,7 +22,7 @@
                 string title = !string.IsNullOrWhiteSpace(part.Label) ? part.Label : part.Name;
                 string fsBadge = !string.IsNullOrWhiteSpace(part.Filesystem)
                     ? part.Filesystem
-                    : (part.Role == DiskPartitionRole.ExtendedContainer ? "Extended" : "без ФС");
+                    : (part.Role == DiskPartitionRole.ExtendedContainer ? "Extended" : T("no FS", "без ФС"));
 
                 <div class="@($"utools-partbar-seg {fsClass} {selectedClass}")"
                      style="@($"flex: 0 1 {widthPct}%; width: {widthPct}%;")"
@@ -57,7 +57,7 @@
                                 : clamped >= 75
                                     ? "var(--mud-palette-warning)"
                                     : "var(--mud-palette-primary)";
-                            <div class="utools-mini-usage" title="@($"Занято {clamped}%")">
+                            <div class="utools-mini-usage" title="@T($"Used {clamped}%", $"Занято {clamped}%")">
                                 <div class="utools-mini-usage-fill" style="@($"width: {clamped}%; background-color: {fillColor};")"></div>
                             </div>
                         }
@@ -69,10 +69,10 @@
                 string selectedClass = isSelected ? "utools-partbar-seg-selected" : string.Empty;
                 <div class="@($"utools-partbar-seg utools-partbar-unalloc {selectedClass}")"
                      style="@($"flex: 0 1 {widthPct}%; width: {widthPct}%;")"
-                     title="@($"Свободное место — {UiText.FormatBytes(seg.SizeBytes)}")"
+                     title="@T($"Unallocated space — {UiText.FormatBytes(seg.SizeBytes)}", $"Свободное место — {UiText.FormatBytes(seg.SizeBytes)}")"
                      @onclick="@(() => OnSelectSegment.InvokeAsync(seg))">
                     <MudText Typo="Typo.caption" Style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                        <b>+ Свободно</b>
+                        <b>@T("+ Unallocated", "+ Свободно")</b>
                     </MudText>
                     <MudText Typo="Typo.caption" Style="white-space: nowrap;">
                         @UiText.FormatBytes(seg.SizeBytes)
@@ -102,15 +102,15 @@
     </MudStack>
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
         <span class="utools-fs-special" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(244,67,54,0.45);"></span>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">Системный / RAID / LVM / LUKS</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("System / RAID / LVM / LUKS", "Системный / RAID / LVM / LUKS")</MudText>
     </MudStack>
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
         <span class="utools-fs-raw" style="display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(158,158,158,0.5);"></span>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">Без ФС</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Unformatted", "Без ФС")</MudText>
     </MudStack>
     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
         <span class="utools-partbar-unalloc" style="display:inline-block;width:12px;height:12px;border-radius:3px;border-width:1px;"></span>
-        <MudText Typo="Typo.caption" Color="Color.Secondary">Свободно</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Unallocated", "Свободно")</MudText>
     </MudStack>
 </MudStack>
 

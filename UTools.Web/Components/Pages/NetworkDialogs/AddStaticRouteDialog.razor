@@ -8,7 +8,7 @@
         <MudStack Spacing="2">
             <MudSelect T="string"
                        @bind-Value="_interfaceName"
-                       Label="Сетевой интерфейс"
+                       Label="@T("Network interface", "Сетевой интерфейс")"
                        Required="true"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
@@ -21,7 +21,7 @@
 
             <MudTextField T="string"
                           @bind-Value="_destinationCidr"
-                          Label="Сеть назначения (CIDR)"
+                          Label="@T("Destination network (CIDR)", "Сеть назначения (CIDR)")"
                           Placeholder="10.20.0.0/16"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -31,7 +31,7 @@
 
             <MudTextField T="string"
                           @bind-Value="_gateway"
-                          Label="Шлюз (IPv4 или IPv6)"
+                          Label="@T("Gateway (IPv4 or IPv6)", "Шлюз (IPv4 или IPv6)")"
                           Placeholder="192.168.1.254"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -41,7 +41,7 @@
 
             <MudNumericField T="int?"
                              @bind-Value="_metric"
-                             Label="Метрика (необязательно)"
+                             Label="@T("Metric (optional)", "Метрика (необязательно)")"
                              Min="0"
                              Max="999999"
                              Clearable="true"
@@ -51,12 +51,12 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось добавить статический маршрут" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to add static route", "Не удалось добавить статический маршрут")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -64,11 +64,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Сохранение…</span>
+                <span>@T("Saving…", "Сохранение…")</span>
             }
             else
             {
-                <span>Добавить маршрут</span>
+                <span>@T("Add route", "Добавить маршрут")</span>
             }
         </MudButton>
     </DialogActions>
@@ -103,7 +103,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -119,7 +119,7 @@
                 Metric: _metric);
 
             ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
-                $"Добавление маршрута {req.DestinationCidr}",
+                T($"Adding route {req.DestinationCidr}", $"Добавление маршрута {req.DestinationCidr}"),
                 req.InterfaceName,
                 (s, ct) => NetworkService.AddStaticRouteAsync(req, s, ct),
                 session,
@@ -127,7 +127,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

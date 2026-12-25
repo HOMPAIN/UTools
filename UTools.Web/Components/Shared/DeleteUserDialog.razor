@@ -6,45 +6,45 @@
     <DialogContent>
         <MudStack Spacing="3">
             <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
-                Вы собираетесь удалить учётную запись <b>@Username</b>. Это действие необратимо.
+                @T("You are about to delete the account ", "Вы собираетесь удалить учётную запись ")<b>@Username</b>@T(". This action cannot be undone.", ". Это действие необратимо.")
             </MudAlert>
 
             @if (ActiveProcessesCount > 0)
             {
                 <MudAlert Severity="Severity.Error" Variant="Variant.Text" Dense="true">
-                    У пользователя запущено процессов: <b>@ActiveProcessesCount</b>. Без принудительного завершения удаление может завершиться ошибкой.
+                    @T("Running processes for this user: ", "У пользователя запущено процессов: ")<b>@ActiveProcessesCount</b>@T(". Without force-killing them, deletion may fail.", ". Без принудительного завершения удаление может завершиться ошибкой.")
                 </MudAlert>
             }
 
             <MudCheckBox T="bool"
                          @bind-Value="_removeHome"
-                         Label="@($"Удалить домашнюю папку ({(string.IsNullOrWhiteSpace(HomePath) ? "—" : HomePath)}) и почтовый ящик")"
+                         Label="@T($"Delete home directory ({(string.IsNullOrWhiteSpace(HomePath) ? "—" : HomePath)}) and mail spool", $"Удалить домашнюю папку ({(string.IsNullOrWhiteSpace(HomePath) ? "—" : HomePath)}) и почтовый ящик")"
                          Color="Color.Error"
                          Disabled="_busy" />
 
             <MudCheckBox T="bool"
                          @bind-Value="_forceKill"
-                         Label="@($"Принудительно завершить активные процессы ({ActiveProcessesCount})")"
+                         Label="@T($"Force-kill active processes ({ActiveProcessesCount})", $"Принудительно завершить активные процессы ({ActiveProcessesCount})")"
                          Color="Color.Error"
                          Disabled="_busy" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось удалить пользователя" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to delete user", "Не удалось удалить пользователя")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="DeleteAsync" Color="Color.Error" Variant="Variant.Filled" Disabled="_busy">
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Удаление…</span>
+                <span>@T("Deleting…", "Удаление…")</span>
             }
             else
             {
-                <span>Удалить</span>
+                <span>@T("Delete", "Удалить")</span>
             }
         </MudButton>
     </DialogActions>
@@ -82,7 +82,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия не активна.";
+            _error = T("Session is not active.", "Сессия не активна.");
             _errorCode = ModuleErrorCode.AuthenticationFailed;
             return;
         }
@@ -101,7 +101,7 @@
                 return;
             }
 
-            _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+            _error = result.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
             _errorCode = result.ErrorCode;
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)

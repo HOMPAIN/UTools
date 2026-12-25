@@ -9,8 +9,7 @@
             @if (AdoptExternal)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                    Эта папка сейчас настроена вне UTools. После сохранения она перейдёт под управление UTools
-                    (в <b class="utools-mono">/etc/samba/utools-shares.conf</b>), а гостевой доступ будет отключён.
+                    @T("This folder is currently configured outside UTools. After saving, it will be managed by UTools (in ", "Эта папка сейчас настроена вне UTools. После сохранения она перейдёт под управление UTools (в ")<b class="utools-mono">/etc/samba/utools-shares.conf</b>@T("), and guest access will be disabled.", "), а гостевой доступ будет отключён.")
                 </MudAlert>
             }
 
@@ -18,7 +17,7 @@
                 <MudItem xs="12">
                     <ServerFolderPathField Value="@_path"
                                            ValueChanged="OnPathChanged"
-                                           Label="Путь к папке на сервере"
+                                           Label="@T("Server folder path", "Путь к папке на сервере")"
                                            Placeholder="/srv/shares/media"
                                            DefaultBrowsePath="/srv"
                                            Required="true"
@@ -29,7 +28,7 @@
                     <MudTextField T="string"
                                   Value="_name"
                                   ValueChanged="OnNameChanged"
-                                  Label="Имя общей папки в сети"
+                                  Label="@T("Network share name", "Имя общей папки в сети")"
                                   Placeholder="Media"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
@@ -39,8 +38,8 @@
                 <MudItem xs="12" sm="6">
                     <MudTextField T="string"
                                   @bind-Value="_comment"
-                                  Label="Описание (необязательно)"
-                                  Placeholder="Общие файлы"
+                                  Label="@T("Description (optional)", "Описание (необязательно)")"
+                                  Placeholder="@T("Shared files", "Общие файлы")"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Disabled="_saving" />
@@ -52,19 +51,19 @@
                            @bind-Value="_isEnabled"
                            Color="Color.Success"
                            Disabled="_saving"
-                           Label="Общий доступ включён" />
+                           Label="@T("Sharing enabled", "Общий доступ включён")" />
                 <MudSwitch T="bool"
                            @bind-Value="_isBrowseable"
                            Color="Color.Primary"
                            Disabled="_saving"
-                           Label="Показывать в списке шар сети" />
+                           Label="@T("Show in network share list", "Показывать в списке шар сети")" />
                 @if (!(_inspection?.Exists ?? true))
                 {
                     <MudCheckBox T="bool"
                                  @bind-Value="_createIfMissing"
                                  Color="Color.Primary"
                                  Disabled="_saving"
-                                 Label="Создать папку, если её нет" />
+                                 Label="@T("Create folder if missing", "Создать папку, если её нет")" />
                 }
             </MudStack>
 
@@ -73,10 +72,10 @@
                 @if (!insp.Exists)
                 {
                     <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
-                        Папка <b class="utools-mono">@insp.NormalizedPath</b> пока не существует на диске.
+                        @T("Folder ", "Папка ")<b class="utools-mono">@insp.NormalizedPath</b>@T(" does not exist on disk yet.", " пока не существует на диске.")
                         @if (!_createIfMissing)
                         {
-                            <span> Включите «Создать папку, если её нет» или выберите существующую.</span>
+                            <span>@T(" Enable \"Create folder if missing\" or choose an existing one.", " Включите «Создать папку, если её нет» или выберите существующую.")</span>
                         }
                     </MudAlert>
                 }
@@ -85,12 +84,12 @@
                     <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
                         <MudStack Spacing="1">
                             <div>
-                                Родительские каталоги закрыты для прохода выбранным пользователям:
+                                @T("Parent directories block traversal for the selected users:", "Родительские каталоги закрыты для прохода выбранным пользователям:")
                                 @foreach (ShareBlockedAncestorInfo a in insp.BlockedAncestors)
                                 {
                                     <div>
                                         <b class="utools-mono">@a.AncestorPath</b> (@(a.OctalPermissions ?? "?")) —
-                                        заблокированы: <b>@string.Join(", ", a.BlockedUsers)</b>
+                                        @T("blocked:", "заблокированы:") <b>@string.Join(", ", a.BlockedUsers)</b>
                                     </div>
                                 }
                             </div>
@@ -99,7 +98,7 @@
                                          Color="Color.Warning"
                                          Dense="true"
                                          Disabled="_saving"
-                                         Label="Выдать право прохода (u:user:--x) на закрытые родительские каталоги" />
+                                         Label="@T("Grant traverse permission (u:user:--x) on restricted parent directories", "Выдать право прохода (u:user:--x) на закрытые родительские каталоги")" />
                         </MudStack>
                     </MudAlert>
                 }
@@ -108,65 +107,65 @@
             <MudDivider />
 
             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                <MudText Typo="Typo.subtitle2"><b>Доступ пользователей (гостевой доступ отключён)</b></MudText>
+                <MudText Typo="Typo.subtitle2"><b>@T("User access (guest access disabled)", "Доступ пользователей (гостевой доступ отключён)")</b></MudText>
                 <MudSpacer />
                 <MudCheckBox T="bool"
                              @bind-Value="_showSystemUsers"
                              Dense="true"
                              Disabled="_saving"
-                             Label="Системные" />
+                             Label="@T("System", "Системные")" />
             </MudStack>
 
             <MudPaper Outlined="true" Style="max-height: 260px; overflow-y: auto;">
                 @if (VisibleUsers.Count == 0)
                 {
                     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-3">
-                        Пользователи не найдены. Создайте системного пользователя в разделе «Пользователи».
+                        @T("No users found. Create a system user in the Users section.", "Пользователи не найдены. Создайте системного пользователя в разделе «Пользователи».")
                     </MudText>
                 }
                 else
                 {
                     <MudTable T="SmbUserInfo" Items="VisibleUsers" Dense="true" Hover="true" Elevation="0">
                         <HeaderContent>
-                            <MudTh>Пользователь</MudTh>
-                            <MudTh>Пароль SMB</MudTh>
-                            <MudTh>Права доступа</MudTh>
+                            <MudTh>@T("User", "Пользователь")</MudTh>
+                            <MudTh>@T("SMB Password", "Пароль SMB")</MudTh>
+                            <MudTh>@T("Permissions", "Права доступа")</MudTh>
                         </HeaderContent>
                         <RowTemplate>
                             @{
                                 ShareUserAccessLevel level = GetUserLevel(context.Username);
                                 bool missingPwd = level != ShareUserAccessLevel.None && (!context.HasSmbPassword || !context.IsSmbEnabled);
                             }
-                            <MudTd DataLabel="Пользователь">
+                            <MudTd DataLabel="@T("User", "Пользователь")">
                                 <span class="utools-mono"><b>@context.Username</b></span>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-1">UID @context.Uid</MudText>
                             </MudTd>
-                            <MudTd DataLabel="Пароль SMB">
+                            <MudTd DataLabel="@T("SMB Password", "Пароль SMB")">
                                 @if (context.HasSmbPassword && context.IsSmbEnabled)
                                 {
-                                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text">Готов</MudChip>
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text">@T("Ready", "Готов")</MudChip>
                                 }
                                 else
                                 {
                                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                                         <MudChip T="string" Size="Size.Small" Color="@(missingPwd ? Color.Warning : Color.Default)" Variant="Variant.Text">
-                                            @(context.HasSmbAccount && !context.IsSmbEnabled ? "Отключён" : "Нет пароля")
+                                            @(context.HasSmbAccount && !context.IsSmbEnabled ? T("Disabled", "Отключён") : T("No password", "Нет пароля"))
                                         </MudChip>
-                                        <MudTooltip Text="Пакет samba не установлен" Disabled="IsSambaInstalled">
+                                        <MudTooltip Text="@T("Samba package is not installed", "Пакет samba не установлен")" Disabled="IsSambaInstalled">
                                             <span class="d-inline-block">
                                                 <MudButton Size="Size.Small"
                                                            Variant="Variant.Text"
                                                            Color="Color.Primary"
                                                            Disabled="@(!IsSambaInstalled || _saving)"
                                                            OnClick="@(() => OpenSetPasswordDialogAsync(context.Username))">
-                                                    Задать
+                                                    @T("Set", "Задать")
                                                 </MudButton>
                                             </span>
                                         </MudTooltip>
                                     </MudStack>
                                 }
                             </MudTd>
-                            <MudTd DataLabel="Права доступа">
+                            <MudTd DataLabel="@T("Permissions", "Права доступа")">
                                 <MudSelect T="ShareUserAccessLevel"
                                            Value="level"
                                            ValueChanged="@(v => OnUserLevelChangedAsync(context.Username, v))"
@@ -191,7 +190,7 @@
                              Color="Color.Primary"
                              Dense="true"
                              Disabled="_saving"
-                             Label="Автоматически синхронизировать права папки на диске (POSIX ACL)" />
+                             Label="@T("Automatically sync folder permissions on disk (POSIX ACL)", "Автоматически синхронизировать права папки на диске (POSIX ACL)")" />
                 @if (_syncAcl)
                 {
                     <MudCheckBox T="bool"
@@ -199,23 +198,23 @@
                                  Color="Color.Primary"
                                  Dense="true"
                                  Disabled="_saving"
-                                 Label="Применить рекурсивно к существующим файлам и подпапкам" />
+                                 Label="@T("Apply recursively to existing files and subfolders", "Применить рекурсивно к существующим файлам и подпапкам")" />
                 }
             </MudStack>
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось сохранить общую папку" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to save shared folder", "Не удалось сохранить общую папку")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_saving">Отмена</MudButton>
+        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_saving">@T("Cancel", "Отмена")</MudButton>
         <MudButton Variant="Variant.Filled"
                    Color="Color.Primary"
                    OnClick="SaveAsync"
                    Disabled="@(_saving || string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_path))">
-            @(_saving ? "Сохранение…" : (AdoptExternal ? "Перевести в UTools" : "Сохранить"))
+            @(_saving ? T("Saving…", "Сохранение…") : (AdoptExternal ? T("Adopt in UTools", "Перевести в UTools") : T("Save", "Сохранить")))
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -332,7 +331,7 @@
             { x => x.Username, username }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
-        IDialogReference dialog = await DialogService.ShowAsync<SetSmbPasswordDialog>($"Пароль SMB: {username}", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<SetSmbPasswordDialog>(T($"SMB Password: {username}", $"Пароль SMB: {username}"), parameters, options);
         DialogResult? res = await dialog.Result;
         if (res is { Canceled: false } && SessionState.Session is { } session)
         {
@@ -406,7 +405,7 @@
             if (!res.Succeeded || res.Value is null)
             {
                 _errorCode = res.ErrorCode;
-                _error = res.ErrorMessage ?? "Ошибка сохранения общей папки.";
+                _error = res.ErrorMessage ?? T("Failed to save shared folder.", "Ошибка сохранения общей папки.");
                 return;
             }
 

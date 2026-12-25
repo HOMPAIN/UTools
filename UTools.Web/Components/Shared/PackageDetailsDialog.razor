@@ -11,12 +11,12 @@
         {
             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="py-4">
                 <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
-                <MudText Typo="Typo.body2">Загрузка сведений о пакете «@PackageName»…</MudText>
+                <MudText Typo="Typo.body2">@T($"Loading details for package \"{PackageName}\"…", $"Загрузка сведений о пакете «{PackageName}»…")</MudText>
             </MudStack>
         }
         else if (_error is not null)
         {
-            <ErrorAlert Title="Не удалось загрузить информацию о пакете" Code="_errorCode" Message="@_error" />
+            <ErrorAlert Title="@T("Failed to load package details", "Не удалось загрузить информацию о пакете")" Code="_errorCode" Message="@_error" />
         }
         else if (_details is { } d)
         {
@@ -24,8 +24,8 @@
             bool jobRunning = IsJobRunning();
             bool actionsDisabled = !canSudo || _busy || jobRunning;
             string disabledHint = !canSudo
-                ? "Требуются права sudo"
-                : (jobRunning ? "Дождитесь завершения текущей фоновой операции" : string.Empty);
+                ? T("sudo privileges required", "Требуются права sudo")
+                : (jobRunning ? T("Wait for the current background operation to finish", "Дождитесь завершения текущей фоновой операции") : string.Empty);
 
             bool isInstalled = d.InstallState is PackageInstallState.Installed or PackageInstallState.HalfConfigured;
             bool hasUpgrade = isInstalled &&
@@ -38,7 +38,7 @@
                      ActivePanelIndex="_activeTabIndex"
                      ActivePanelIndexChanged="OnTabChangedAsync"
                      KeepPanelsAlive="true">
-                <MudTabPanel Text="Обзор и действия" Icon="@Icons.Material.Filled.Info">
+                <MudTabPanel Text="@T("Overview & actions", "Обзор и действия")" Icon="@Icons.Material.Filled.Info">
                     <MudStack Spacing="2">
                         <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
                             <MudChip T="string" Size="Size.Small" Color="@UiText.InstallStateColor(d.InstallState)">
@@ -47,13 +47,13 @@
                             @if (isInstalled)
                             {
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(d.IsManual ? Color.Primary : Color.Default)">
-                                    @(d.IsManual ? "установлен вручную" : "зависимость")
+                                    @(d.IsManual ? T("manually installed", "установлен вручную") : T("dependency", "зависимость"))
                                 </MudChip>
                             }
                             @if (d.IsHeld)
                             {
                                 <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Lock">
-                                    заморожен
+                                    @T("held", "заморожен")
                                 </MudChip>
                             }
                             @if (!string.IsNullOrWhiteSpace(d.Architecture))
@@ -64,18 +64,18 @@
 
                         @if (_actionError is not null)
                         {
-                            <ErrorAlert Title="Ошибка операции" Code="_actionErrorCode" Message="@_actionError" />
+                            <ErrorAlert Title="@T("Operation error", "Ошибка операции")" Code="_actionErrorCode" Message="@_actionError" />
                         }
 
                         <MudSimpleTable Dense="true" Elevation="0" Bordered="false">
                             <tbody>
-                                <tr><td class="utools-label">Установленная версия</td><td class="utools-mono utools-break">@UiText.OrDash(d.InstalledVersion)</td></tr>
-                                <tr><td class="utools-label">Версия-кандидат</td><td class="utools-mono utools-break">@UiText.OrDash(d.CandidateVersion)</td></tr>
-                                <tr><td class="utools-label">Размер</td><td>@UiText.FormatSizeKb(d.InstalledSizeKb)</td></tr>
-                                <tr><td class="utools-label">Источник (Origin)</td><td class="utools-break">@UiText.OrDash(d.OriginRepository)</td></tr>
-                                <tr><td class="utools-label">Раздел (Section)</td><td>@UiText.OrDash(d.Section)</td></tr>
+                                <tr><td class="utools-label">@T("Installed version", "Установленная версия")</td><td class="utools-mono utools-break">@UiText.OrDash(d.InstalledVersion)</td></tr>
+                                <tr><td class="utools-label">@T("Candidate version", "Версия-кандидат")</td><td class="utools-mono utools-break">@UiText.OrDash(d.CandidateVersion)</td></tr>
+                                <tr><td class="utools-label">@T("Size", "Размер")</td><td>@UiText.FormatSizeKb(d.InstalledSizeKb)</td></tr>
+                                <tr><td class="utools-label">@T("Origin", "Источник (Origin)")</td><td class="utools-break">@UiText.OrDash(d.OriginRepository)</td></tr>
+                                <tr><td class="utools-label">@T("Section", "Раздел (Section)")</td><td>@UiText.OrDash(d.Section)</td></tr>
                                 <tr>
-                                    <td class="utools-label">Сайт (Homepage)</td>
+                                    <td class="utools-label">@T("Homepage", "Сайт (Homepage)")</td>
                                     <td class="utools-break">
                                         @if (IsHttpUrl(d.Homepage))
                                         {
@@ -93,7 +93,7 @@
                         @if (!string.IsNullOrWhiteSpace(d.Description))
                         {
                             <MudPaper Outlined="true" Class="pa-2">
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Описание</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Description", "Описание")</MudText>
                                 <MudText Typo="Typo.body2" Style="white-space: pre-line;">@d.Description</MudText>
                             </MudPaper>
                         }
@@ -101,7 +101,7 @@
                         @if (d.Depends.Count > 0)
                         {
                             <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
-                                <MudExpansionPanel Text="@($"Зависимости ({d.Depends.Count})")">
+                                <MudExpansionPanel Text="@T($"Dependencies ({d.Depends.Count})", $"Зависимости ({d.Depends.Count})")">
                                     <div class="utools-mono utools-break">@string.Join(", ", d.Depends)</div>
                                 </MudExpansionPanel>
                             </MudExpansionPanels>
@@ -119,7 +119,7 @@
                                                StartIcon="@Icons.Material.Filled.Download"
                                                Disabled="actionsDisabled"
                                                OnClick="@(() => RunWithPreviewAsync(PackageOperationPreviewAction.Install, PackageJobKind.InstallPackages, purge: false))">
-                                        Установить
+                                        @T("Install", "Установить")
                                     </MudButton>
                                 }
                                 @if (hasUpgrade)
@@ -130,7 +130,7 @@
                                                StartIcon="@Icons.Material.Filled.SystemUpdateAlt"
                                                Disabled="actionsDisabled"
                                                OnClick="@(() => RunWithPreviewAsync(PackageOperationPreviewAction.Upgrade, PackageJobKind.UpgradeSelected, purge: false))">
-                                        Обновить
+                                        @T("Upgrade", "Обновить")
                                     </MudButton>
                                 }
                                 @if (isInstalled)
@@ -141,7 +141,7 @@
                                                StartIcon="@Icons.Material.Filled.DeleteOutline"
                                                Disabled="actionsDisabled"
                                                OnClick="@(() => RunWithPreviewAsync(PackageOperationPreviewAction.Remove, PackageJobKind.RemovePackages, purge: false))">
-                                        Удалить
+                                        @T("Remove", "Удалить")
                                     </MudButton>
                                     <MudButton Variant="Variant.Outlined"
                                                Color="Color.Error"
@@ -149,7 +149,7 @@
                                                StartIcon="@Icons.Material.Filled.DeleteForever"
                                                Disabled="actionsDisabled"
                                                OnClick="@(() => RunWithPreviewAsync(PackageOperationPreviewAction.Purge, PackageJobKind.RemovePackages, purge: true))">
-                                        Удалить с конфигами (purge)
+                                        @T("Purge (with configs)", "Удалить с конфигами (purge)")
                                     </MudButton>
                                     <MudButton Variant="Variant.Outlined"
                                                Color="Color.Secondary"
@@ -157,14 +157,14 @@
                                                StartIcon="@(d.IsHeld ? Icons.Material.Filled.LockOpen : Icons.Material.Filled.Lock)"
                                                Disabled="actionsDisabled"
                                                OnClick="@(() => ToggleHoldAsync(!d.IsHeld))">
-                                        @(d.IsHeld ? "Снять заморозку" : "Зафиксировать (hold)")
+                                        @(d.IsHeld ? T("Unhold", "Снять заморозку") : T("Hold", "Зафиксировать (hold)"))
                                     </MudButton>
                                     <MudButton Variant="Variant.Outlined"
                                                Size="Size.Small"
                                                StartIcon="@Icons.Material.Filled.Label"
                                                Disabled="actionsDisabled"
                                                OnClick="@(() => ToggleManualAsync(!d.IsManual))">
-                                        @(d.IsManual ? "Пометить авто" : "Пометить вручную")
+                                        @(d.IsManual ? T("Mark auto", "Пометить авто") : T("Mark manual", "Пометить вручную"))
                                     </MudButton>
                                 }
                             </MudStack>
@@ -172,23 +172,23 @@
                     </MudStack>
                 </MudTabPanel>
 
-                <MudTabPanel Text="Файлы пакета" Icon="@Icons.Material.Filled.FolderOpen">
+                <MudTabPanel Text="@T("Package files", "Файлы пакета")" Icon="@Icons.Material.Filled.FolderOpen">
                     @if (d.InstallState == PackageInstallState.NotInstalled)
                     {
                         <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text">
-                            Пакет не установлен — список файлов недоступен.
+                            @T("Package is not installed — file list is unavailable.", "Пакет не установлен — список файлов недоступен.")
                         </MudAlert>
                     }
                     else if (_filesLoading)
                     {
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="py-3">
                             <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
-                            <MudText Typo="Typo.body2">Загрузка списка файлов (dpkg -L)…</MudText>
+                            <MudText Typo="Typo.body2">@T("Loading file list (dpkg -L)…", "Загрузка списка файлов (dpkg -L)…")</MudText>
                         </MudStack>
                     }
                     else if (_filesError is not null)
                     {
-                        <ErrorAlert Title="Не удалось получить список файлов" Code="_filesErrorCode" Message="@_filesError" />
+                        <ErrorAlert Title="@T("Failed to load file list", "Не удалось получить список файлов")" Code="_filesErrorCode" Message="@_filesError" />
                     }
                     else if (_files is not null)
                     {
@@ -201,19 +201,19 @@
                                             CheckMark="false"
                                             Variant="Variant.Outlined"
                                             SelectedColor="Color.Primary">
-                                    <MudChip T="FileFilterKind" Value="FileFilterKind.All" Text="@($"Все ({_files.Count})")" />
-                                    <MudChip T="FileFilterKind" Value="FileFilterKind.Config" Text="@($"Конфиги (/etc) ({_files.Count(f => f.Category == PackageFileCategory.Config)})")" />
+                                    <MudChip T="FileFilterKind" Value="FileFilterKind.All" Text="@T($"All ({_files.Count})", $"Все ({_files.Count})")" />
+                                    <MudChip T="FileFilterKind" Value="FileFilterKind.Config" Text="@T($"Configs (/etc) ({_files.Count(f => f.Category == PackageFileCategory.Config)})", $"Конфиги (/etc) ({_files.Count(f => f.Category == PackageFileCategory.Config)})")" />
                                     <MudChip T="FileFilterKind" Value="FileFilterKind.Systemd" Text="@($"Systemd ({_files.Count(f => f.Category == PackageFileCategory.SystemdUnit)})")" />
-                                    <MudChip T="FileFilterKind" Value="FileFilterKind.Executable" Text="@($"Исполняемые ({_files.Count(f => f.Category == PackageFileCategory.Executable)})")" />
+                                    <MudChip T="FileFilterKind" Value="FileFilterKind.Executable" Text="@T($"Executables ({_files.Count(f => f.Category == PackageFileCategory.Executable)})", $"Исполняемые ({_files.Count(f => f.Category == PackageFileCategory.Executable)})")" />
                                 </MudChipSet>
                                 <MudSpacer />
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Показано: @filteredFiles.Count</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Shown:", "Показано:") @filteredFiles.Count</MudText>
                             </MudStack>
 
                             <div class="utools-job-log" style="max-height: 320px;">
                                 @if (filteredFiles.Count == 0)
                                 {
-                                    <span>Файлы выбранной категории отсутствуют.</span>
+                                    <span>@T("No files in the selected category.", "Файлы выбранной категории отсутствуют.")</span>
                                 }
                                 else
                                 {
@@ -231,7 +231,7 @@
         }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Close" Variant="Variant.Text">Закрыть</MudButton>
+        <MudButton OnClick="Close" Variant="Variant.Text">@T("Close", "Закрыть")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -284,7 +284,7 @@
         if (session is null)
         {
             _loading = false;
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -303,7 +303,7 @@
             }
             else
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
             }
         }
@@ -357,7 +357,7 @@
             }
             else
             {
-                _filesError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _filesError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _filesErrorCode = res.ErrorCode;
             }
         }
@@ -404,10 +404,10 @@
 
         string title = previewAction switch
         {
-            PackageOperationPreviewAction.Install => $"Установка пакета «{PackageName}»",
-            PackageOperationPreviewAction.Upgrade => $"Обновление пакета «{PackageName}»",
-            PackageOperationPreviewAction.Remove => $"Удаление пакета «{PackageName}»",
-            PackageOperationPreviewAction.Purge => $"Полное удаление пакета «{PackageName}»",
+            PackageOperationPreviewAction.Install => T($"Install package \"{PackageName}\"", $"Установка пакета «{PackageName}»"),
+            PackageOperationPreviewAction.Upgrade => T($"Upgrade package \"{PackageName}\"", $"Обновление пакета «{PackageName}»"),
+            PackageOperationPreviewAction.Remove => T($"Remove package \"{PackageName}\"", $"Удаление пакета «{PackageName}»"),
+            PackageOperationPreviewAction.Purge => T($"Purge package \"{PackageName}\"", $"Полное удаление пакета «{PackageName}»"),
             _ => PackageName
         };
 
@@ -415,7 +415,7 @@
         {
             { x => x.Request, new PackageOperationPreviewRequest(previewAction, [PackageName]) },
             { x => x.OperationTitle, title },
-            { x => x.ConfirmButtonText, previewAction is PackageOperationPreviewAction.Remove or PackageOperationPreviewAction.Purge ? "Удалить" : "Выполнить" },
+            { x => x.ConfirmButtonText, previewAction is PackageOperationPreviewAction.Remove or PackageOperationPreviewAction.Purge ? T("Remove", "Удалить") : T("Run", "Выполнить") },
             { x => x.ConfirmColor, previewAction is PackageOperationPreviewAction.Remove or PackageOperationPreviewAction.Purge ? Color.Error : Color.Primary }
         };
 
@@ -435,12 +435,12 @@
 
         if (!startRes.Succeeded)
         {
-            _actionError = startRes.ErrorMessage ?? "Не удалось запустить операцию.";
+            _actionError = startRes.ErrorMessage ?? T("Failed to start operation.", "Не удалось запустить операцию.");
             _actionErrorCode = startRes.ErrorCode;
             return;
         }
 
-        Snackbar.Add($"Задача запущена: {startRes.Value?.Title}", Severity.Info);
+        Snackbar.Add(T($"Task started: {startRes.Value?.Title}", $"Задача запущена: {startRes.Value?.Title}"), Severity.Info);
         MudDialog.Close(DialogResult.Ok(true));
     }
 
@@ -460,13 +460,17 @@
             ModuleResult res = await PackageService.SetPackageHoldAsync(PackageName, hold, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _actionError = res.ErrorMessage ?? "Не удалось изменить статус заморозки.";
+                _actionError = res.ErrorMessage ?? T("Failed to change hold status.", "Не удалось изменить статус заморозки.");
                 _actionErrorCode = res.ErrorCode;
                 return;
             }
 
             _changed = true;
-            Snackbar.Add(hold ? $"Пакет «{PackageName}» зафиксирован (hold)" : $"Заморозка пакета «{PackageName}» снята", Severity.Success);
+            Snackbar.Add(
+                hold
+                    ? T($"Package \"{PackageName}\" held", $"Пакет «{PackageName}» зафиксирован (hold)")
+                    : T($"Package \"{PackageName}\" unheld", $"Заморозка пакета «{PackageName}» снята"),
+                Severity.Success);
             await LoadDetailsAsync();
         }
         finally
@@ -491,13 +495,17 @@
             ModuleResult res = await PackageService.SetPackageManualAsync(PackageName, manual, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _actionError = res.ErrorMessage ?? "Не удалось изменить пометку установки.";
+                _actionError = res.ErrorMessage ?? T("Failed to change installation mark.", "Не удалось изменить пометку установки.");
                 _actionErrorCode = res.ErrorCode;
                 return;
             }
 
             _changed = true;
-            Snackbar.Add(manual ? $"Пакет «{PackageName}» помечен как установленный вручную" : $"Пакет «{PackageName}» помечен как зависимость (auto)", Severity.Success);
+            Snackbar.Add(
+                manual
+                    ? T($"Package \"{PackageName}\" marked as manually installed", $"Пакет «{PackageName}» помечен как установленный вручную")
+                    : T($"Package \"{PackageName}\" marked as automatic dependency", $"Пакет «{PackageName}» помечен как зависимость (auto)"),
+                Severity.Success);
             await LoadDetailsAsync();
         }
         finally

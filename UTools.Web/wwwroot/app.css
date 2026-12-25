@@ -94,8 +94,12 @@ h1:focus {
 }
 
     .blazor-error-boundary::after {
-        content: "Произошла ошибка."
+        content: "An error has occurred."
     }
+
+html[lang="ru"] .blazor-error-boundary::after {
+    content: "Произошла ошибка."
+}
 
 /* ---------- Card & Surface Separation ---------- */
 

@@ -5,9 +5,12 @@
 <MudDialog>
     <DialogContent>
         <MudStack Spacing="2">
-            @if (!string.IsNullOrWhiteSpace(OperationTitle))
+            @{
+                string effectiveOperationTitle = OperationTitle ?? T("Operation preview", "Предварительный расчёт операции");
+            }
+            @if (!string.IsNullOrWhiteSpace(effectiveOperationTitle))
             {
-                <MudText Typo="Typo.subtitle1"><b>@OperationTitle</b></MudText>
+                <MudText Typo="Typo.subtitle1"><b>@effectiveOperationTitle</b></MudText>
             }
 
             @if (_isRemovalAction)
@@ -15,7 +18,7 @@
                 <MudCheckBox T="bool"
                              Value="_purge"
                              ValueChanged="OnPurgeChangedAsync"
-                             Label="Удалить также файлы конфигурации (purge)"
+                             Label="@T("Also remove configuration files (purge)", "Удалить также файлы конфигурации (purge)")"
                              Color="Color.Error"
                              Dense="true"
                              Disabled="_loading" />
@@ -25,62 +28,62 @@
             {
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="py-3">
                     <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
-                    <MudText Typo="Typo.body2">Выполняется предварительный расчёт зависимостей (apt-get -s)…</MudText>
+                    <MudText Typo="Typo.body2">@T("Calculating dependency changes (apt-get -s)…", "Выполняется предварительный расчёт зависимостей (apt-get -s)…")</MudText>
                 </MudStack>
             }
             else if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось рассчитать изменения" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to calculate changes", "Не удалось рассчитать изменения")" Code="_errorCode" Message="@_error" />
             }
             else if (_preview is { } p)
             {
                 @if (!p.Succeeded)
                 {
                     <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
-                        Симуляция apt-get завершилась с ошибкой. Проверьте вывод ниже.
+                        @T("apt-get simulation failed. Check the output below.", "Симуляция apt-get завершилась с ошибкой. Проверьте вывод ниже.")
                     </MudAlert>
                 }
                 else if (p.ToInstall.Count == 0 && p.ToUpgrade.Count == 0 && p.ToRemove.Count == 0 && p.ToPurge.Count == 0)
                 {
                     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                        Изменения пакетов не требуются.
+                        @T("No package changes required.", "Изменения пакетов не требуются.")
                     </MudAlert>
                 }
 
                 <MudGrid Spacing="2">
                     <MudItem xs="6" sm="4">
                         <MudPaper Outlined="true" Class="pa-2">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Установить</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Install", "Установить")</MudText>
                             <MudText Typo="Typo.h6" Color="Color.Success">@p.ToInstall.Count</MudText>
                         </MudPaper>
                     </MudItem>
                     <MudItem xs="6" sm="4">
                         <MudPaper Outlined="true" Class="pa-2">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Обновить</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Upgrade", "Обновить")</MudText>
                             <MudText Typo="Typo.h6" Color="Color.Info">@p.ToUpgrade.Count</MudText>
                         </MudPaper>
                     </MudItem>
                     <MudItem xs="6" sm="4">
                         <MudPaper Outlined="true" Class="pa-2">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Удалить</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Remove", "Удалить")</MudText>
                             <MudText Typo="Typo.h6" Color="Color.Warning">@p.ToRemove.Count</MudText>
                         </MudPaper>
                     </MudItem>
                     <MudItem xs="6" sm="4">
                         <MudPaper Outlined="true" Class="pa-2">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Полностью удалить (purge)</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Purge", "Полностью удалить (purge)")</MudText>
                             <MudText Typo="Typo.h6" Color="Color.Error">@p.ToPurge.Count</MudText>
                         </MudPaper>
                     </MudItem>
                     <MudItem xs="6" sm="4">
                         <MudPaper Outlined="true" Class="pa-2">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Отложено</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Kept back", "Отложено")</MudText>
                             <MudText Typo="Typo.h6">@p.KeptBack.Count</MudText>
                         </MudPaper>
                     </MudItem>
                     <MudItem xs="6" sm="4">
                         <MudPaper Outlined="true" Class="pa-2">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Загрузка / диск</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Download / disk", "Загрузка / диск")</MudText>
                             <MudText Typo="Typo.body2">
                                 @(p.DownloadBytes.HasValue ? UiText.FormatBytes(p.DownloadBytes.Value) : "—")
                                 /
@@ -98,37 +101,37 @@
                 <MudExpansionPanels Outlined="true" Elevation="0" Dense="true">
                     @if (p.ToInstall.Count > 0)
                     {
-                        <MudExpansionPanel Text="@($"Будут установлены ({p.ToInstall.Count})")">
+                        <MudExpansionPanel Text="@T($"Will be installed ({p.ToInstall.Count})", $"Будут установлены ({p.ToInstall.Count})")">
                             <div class="utools-mono utools-break">@string.Join(", ", p.ToInstall)</div>
                         </MudExpansionPanel>
                     }
                     @if (p.ToUpgrade.Count > 0)
                     {
-                        <MudExpansionPanel Text="@($"Будут обновлены ({p.ToUpgrade.Count})")">
+                        <MudExpansionPanel Text="@T($"Will be upgraded ({p.ToUpgrade.Count})", $"Будут обновлены ({p.ToUpgrade.Count})")">
                             <div class="utools-mono utools-break">@string.Join(", ", p.ToUpgrade)</div>
                         </MudExpansionPanel>
                     }
                     @if (p.ToRemove.Count > 0)
                     {
-                        <MudExpansionPanel Text="@($"Будут удалены ({p.ToRemove.Count})")">
+                        <MudExpansionPanel Text="@T($"Will be removed ({p.ToRemove.Count})", $"Будут удалены ({p.ToRemove.Count})")">
                             <div class="utools-mono utools-break">@string.Join(", ", p.ToRemove)</div>
                         </MudExpansionPanel>
                     }
                     @if (p.ToPurge.Count > 0)
                     {
-                        <MudExpansionPanel Text="@($"Будут полностью удалены с конфигами ({p.ToPurge.Count})")">
+                        <MudExpansionPanel Text="@T($"Will be purged ({p.ToPurge.Count})", $"Будут полностью удалены с конфигами ({p.ToPurge.Count})")">
                             <div class="utools-mono utools-break">@string.Join(", ", p.ToPurge)</div>
                         </MudExpansionPanel>
                     }
                     @if (p.KeptBack.Count > 0)
                     {
-                        <MudExpansionPanel Text="@($"Отложены (kept back: {p.KeptBack.Count})")">
+                        <MudExpansionPanel Text="@T($"Kept back ({p.KeptBack.Count})", $"Отложены (kept back: {p.KeptBack.Count})")">
                             <div class="utools-mono utools-break">@string.Join(", ", p.KeptBack)</div>
                         </MudExpansionPanel>
                     }
                     @if (!string.IsNullOrWhiteSpace(p.RawSimulationOutput))
                     {
-                        <MudExpansionPanel Text="Полный вывод симуляции (apt-get -s)">
+                        <MudExpansionPanel Text="@T("Full simulation output (apt-get -s)", "Полный вывод симуляции (apt-get -s)")">
                             <div class="utools-job-log">@p.RawSimulationOutput</div>
                         </MudExpansionPanel>
                     }
@@ -137,12 +140,12 @@
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="Confirm"
                    Color="@(_purge ? Color.Error : ConfirmColor)"
                    Variant="Variant.Filled"
                    Disabled="@(_loading || _preview is null || !_preview.Succeeded)">
-            @ConfirmButtonText
+            @(ConfirmButtonText ?? T("Run", "Выполнить"))
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -164,10 +167,10 @@
     public PackageOperationPreviewRequest Request { get; set; } = null!;
 
     [Parameter]
-    public string OperationTitle { get; set; } = "Предварительный расчёт операции";
+    public string? OperationTitle { get; set; }
 
     [Parameter]
-    public string ConfirmButtonText { get; set; } = "Выполнить";
+    public string? ConfirmButtonText { get; set; }
 
     [Parameter]
     public Color ConfirmColor { get; set; } = Color.Primary;
@@ -191,7 +194,7 @@
         if (session is null)
         {
             _loading = false;
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -225,7 +228,7 @@
             }
             else
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
             }
         }
@@ -250,7 +253,7 @@
     {
         if (deltaBytes > 0) return "+" + UiText.FormatBytes(deltaBytes);
         if (deltaBytes < 0) return UiText.FormatBytes(deltaBytes);
-        return "0 Б";
+        return T("0 B", "0 Б");
     }
 
     private void Cancel() => MudDialog.Cancel();

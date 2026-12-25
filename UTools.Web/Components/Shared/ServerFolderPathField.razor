@@ -16,7 +16,7 @@
               Adornment="Adornment.End"
               AdornmentIcon="@Icons.Material.Filled.FolderOpen"
               AdornmentColor="Color.Primary"
-              AdornmentAriaLabel="@BrowseAriaLabel"
+              AdornmentAriaLabel="@(BrowseAriaLabel ?? T("Select folder on server", "Выбрать папку на сервере"))"
               OnAdornmentClick="OpenBrowserAsync" />
 
 @code {
@@ -46,11 +46,11 @@
 
     [Parameter] public string DefaultBrowsePath { get; set; } = "/";
 
-    [Parameter] public string DialogTitle { get; set; } = "Выбор папки на сервере";
+    [Parameter] public string? DialogTitle { get; set; }
 
     [Parameter] public bool AllowRoot { get; set; }
 
-    [Parameter] public string BrowseAriaLabel { get; set; } = "Выбрать папку на сервере";
+    [Parameter] public string? BrowseAriaLabel { get; set; }
 
     private string EffectiveClass =>
         string.IsNullOrWhiteSpace(Class) ? "utools-mono" : $"utools-mono {Class}";
@@ -87,7 +87,10 @@
             { x => x.AllowRoot, AllowRoot }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
-        IDialogReference dialog = await DialogService.ShowAsync<BrowseServerDirectoryDialog>(DialogTitle, parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<BrowseServerDirectoryDialog>(
+            DialogTitle ?? T("Select folder on server", "Выбор папки на сервере"),
+            parameters,
+            options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false, Data: string selectedPath })
         {

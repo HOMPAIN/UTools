@@ -6,13 +6,11 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                UTools не сканирует внешние и спящие диски автоматически при открытии страницы.
-                Укажите путь к папке хранилища на диске, чтобы по запросу прочитать метаданные копий
-                (<span class="utools-mono">*.utools.json</span>) и импортировать их в каталог.
+                @T("UTools does not scan external or sleeping drives automatically when opening this page. Specify the storage folder path on disk to read backup metadata (", "UTools не сканирует внешние и спящие диски автоматически при открытии страницы. Укажите путь к папке хранилища на диске, чтобы по запросу прочитать метаданные копий (")<span class="utools-mono">*.utools.json</span>@T(") on demand and import them into the catalog.", ") и импортировать их в каталог.")
             </MudAlert>
 
             <ServerFolderPathField @bind-Value="_targetDirectory"
-                                   Label="Папка хранилища на диске"
+                                   Label="@T("Storage folder on disk", "Папка хранилища на диске")"
                                    Placeholder="/mnt/backup-hdd/backups"
                                    DefaultBrowsePath="/mnt"
                                    Required="true"
@@ -20,12 +18,12 @@
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось просканировать папку хранилища" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to scan storage folder", "Не удалось просканировать папку хранилища")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -33,11 +31,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Сканирование…</span>
+                <span>@T("Scanning…", "Сканирование…")</span>
             }
             else
             {
-                <span>Сканировать</span>
+                <span>@T("Scan", "Сканировать")</span>
             }
         </MudButton>
     </DialogActions>
@@ -58,7 +56,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -67,7 +65,7 @@
 
         if (string.IsNullOrWhiteSpace(_targetDirectory))
         {
-            _error = "Укажите путь к папке хранилища.";
+            _error = T("Specify the storage folder path.", "Укажите путь к папке хранилища.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -82,7 +80,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

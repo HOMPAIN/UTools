@@ -1,15 +1,15 @@
 ﻿@page "/Error"
 @using System.Diagnostics
 
-<PageTitle>Ошибка — UTools</PageTitle>
+<PageTitle>@T("Error — UTools", "Ошибка — UTools")</PageTitle>
 
-<h1>Ошибка</h1>
-<p>При обработке запроса произошла ошибка.</p>
+<h1>@T("Error", "Ошибка")</h1>
+<p>@T("An error occurred while processing your request.", "При обработке запроса произошла ошибка.")</p>
 
 @if (ShowRequestId)
 {
     <p>
-        <strong>ID запроса:</strong> <code>@RequestId</code>
+        <strong>@T("Request ID:", "ID запроса:")</strong> <code>@RequestId</code>
     </p>
 }
 

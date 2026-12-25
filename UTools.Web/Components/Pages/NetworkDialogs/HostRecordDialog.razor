@@ -7,7 +7,7 @@
         <MudStack Spacing="2">
             <MudTextField T="string"
                           @bind-Value="_ipAddress"
-                          Label="IP-адрес (IPv4 или IPv6)"
+                          Label="@T("IP address (IPv4 or IPv6)", "IP-адрес (IPv4 или IPv6)")"
                           Placeholder="192.168.1.50"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -18,7 +18,7 @@
 
             <MudTextField T="string"
                           @bind-Value="_hostnamesText"
-                          Label="Имена хостов (через пробел или запятую)"
+                          Label="@T("Hostnames (space- or comma-separated)", "Имена хостов (через пробел или запятую)")"
                           Placeholder="server.local server"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -28,26 +28,26 @@
 
             <MudTextField T="string"
                           @bind-Value="_comment"
-                          Label="Комментарий (необязательно)"
-                          Placeholder="Локальный сервер"
+                          Label="@T("Comment (optional)", "Комментарий (необязательно)")"
+                          Placeholder="@T("Local server", "Локальный сервер")"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Disabled="_busy" />
 
             <MudSwitch T="bool"
                        @bind-Value="_isEnabled"
-                       Label="Запись активна"
+                       Label="@T("Entry enabled", "Запись активна")"
                        Color="Color.Primary"
                        Disabled="@(_busy || (ExistingEntry?.IsMandatoryLoopback ?? false))" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось сохранить запись /etc/hosts" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to save /etc/hosts entry", "Не удалось сохранить запись /etc/hosts")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -55,11 +55,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Сохранение…</span>
+                <span>@T("Saving…", "Сохранение…")</span>
             }
             else
             {
-                <span>@(ExistingEntry is null ? "Добавить" : "Сохранить")</span>
+                <span>@(ExistingEntry is null ? T("Add", "Добавить") : T("Save", "Сохранить"))</span>
             }
         </MudButton>
     </DialogActions>
@@ -97,7 +97,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -122,7 +122,7 @@
 
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

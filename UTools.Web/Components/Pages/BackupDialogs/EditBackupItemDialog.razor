@@ -16,10 +16,10 @@
                 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
                     <MudIcon Icon="@UiText.BackupKindIcon(Item.Kind)" Size="Size.Small" Color="@UiText.BackupKindColor(Item.Kind)" />
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        Тип: <b>@UiText.BackupKindName(Item.Kind)</b>
+                        @T("Type:", "Тип:") <b>@UiText.BackupKindName(Item.Kind)</b>
                         @if (isSystemDiskImage && !string.IsNullOrWhiteSpace(effectiveDisk))
                         {
-                            <span> • Диск: <b class="utools-mono">@effectiveDisk</b></span>
+                            <span> • @T("Disk:", "Диск:") <b class="utools-mono">@effectiveDisk</b></span>
                         }
                     </MudText>
                 </MudStack>
@@ -27,7 +27,7 @@
 
             <MudTextField T="string"
                           @bind-Value="_title"
-                          Label="Название копии"
+                          Label="@T("Backup name", "Название копии")"
                           Required="true"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
@@ -36,7 +36,7 @@
             @if (isFolder)
             {
                 <ServerFolderPathField @bind-Value="_sourcePath"
-                                       Label="Исходная папка"
+                                       Label="@T("Source folder", "Исходная папка")"
                                        Placeholder="/home/user/data"
                                        DefaultBrowsePath="/home"
                                        Required="true"
@@ -44,32 +44,30 @@
             }
 
             <ServerFolderPathField @bind-Value="_targetDirectory"
-                                   Label="Целевая папка хранилища"
+                                   Label="@T("Target storage folder", "Целевая папка хранилища")"
                                    Placeholder="/mnt/backup-hdd/backups"
                                    DefaultBrowsePath="/mnt"
                                    Required="true"
-                                   HelperText="При изменении папки новые файлы будут сохраняться туда после перезаписи или запуска по расписанию."
+                                   HelperText="@T("When changed, new files will be saved there after overwrite or scheduled runs.", "При изменении папки новые файлы будут сохраняться туда после перезаписи или запуска по расписанию.")"
                                    Disabled="_busy" />
 
             @if (isSystemDiskImage)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
-                    <b>Важно:</b> целевая папка для файла <span class="utools-mono">.img</span> обязательно должна находиться на
-                    <b>другом физическом диске</b>, отличном от системного диска
-                    <span class="utools-mono">@(effectiveDisk ?? "/")</span>.
+                    <b>@T("Important:", "Важно:")</b> @T("the target folder for the ", "целевая папка для файла ")<span class="utools-mono">.img</span>@T(" file must be on a ", " обязательно должна находиться на ")<b>@T("different physical disk", "другом физическом диске")</b>@T(" from the system disk ", ", отличном от системного диска ")<span class="utools-mono">@(effectiveDisk ?? "/")</span>.
                 </MudAlert>
 
                 <MudSelect T="BackupCompressionKind"
                            @bind-Value="_compression"
-                           Label="Сжатие образа диска"
+                           Label="@T("Disk image compression", "Сжатие образа диска")"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Disabled="_busy">
                     <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Zstd" Disabled="@(Capabilities is { HasZstd: false })">
-                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd) (.img.zst)@(Capabilities is { HasZstd: false } ? " (не установлено)" : "")
+                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd) (.img.zst)@(Capabilities is { HasZstd: false } ? T(" (not installed)", " (не установлено)") : "")
                     </MudSelectItem>
                     <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Gzip" Disabled="@(Capabilities is { HasGzip: false })">
-                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip) (.img.gz)@(Capabilities is { HasGzip: false } ? " (не установлено)" : "")
+                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip) (.img.gz)@(Capabilities is { HasGzip: false } ? T(" (not installed)", " (не установлено)") : "")
                     </MudSelectItem>
                 </MudSelect>
             }
@@ -77,15 +75,15 @@
             {
                 <MudSelect T="BackupCompressionKind"
                            @bind-Value="_compression"
-                           Label="Сжатие архива"
+                           Label="@T("Archive compression", "Сжатие архива")"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Disabled="_busy">
                     <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Zstd" Disabled="@(Capabilities is { HasZstd: false })">
-                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd)@(Capabilities is { HasZstd: false } ? " (не установлено)" : "")
+                        @UiText.BackupCompressionName(BackupCompressionKind.Zstd)@(Capabilities is { HasZstd: false } ? T(" (not installed)", " (не установлено)") : "")
                     </MudSelectItem>
                     <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.Gzip" Disabled="@(Capabilities is { HasGzip: false })">
-                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip)@(Capabilities is { HasGzip: false } ? " (не установлено)" : "")
+                        @UiText.BackupCompressionName(BackupCompressionKind.Gzip)@(Capabilities is { HasGzip: false } ? T(" (not installed)", " (не установлено)") : "")
                     </MudSelectItem>
                     <MudSelectItem T="BackupCompressionKind" Value="BackupCompressionKind.None">
                         @UiText.BackupCompressionName(BackupCompressionKind.None)
@@ -97,7 +95,7 @@
             {
                 <MudTextField T="string"
                               @bind-Value="_excludeText"
-                              Label="Исключения (по одному шаблону на строку, необязательно)"
+                              Label="@T("Exclusions (one pattern per line, optional)", "Исключения (по одному шаблону на строку, необязательно)")"
                               Placeholder="*.tmp&#10;node_modules/&#10;.cache/"
                               Lines="3"
                               Variant="Variant.Outlined"
@@ -111,25 +109,25 @@
                                  @bind-Value="_skipIfUnchanged"
                                  Color="Color.Primary"
                                  Disabled="_busy"
-                                 Label="Пропускать и не будить целевой диск, если исходные файлы не изменились" />
+                                 Label="@T("Skip and do not wake the target disk if source files have not changed", "Пропускать и не будить целевой диск, если исходные файлы не изменились")" />
                 }
             }
 
             @if (LinkedSchedule is not null)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
-                    Связанное расписание будет обновлено автоматически с новыми параметрами копии.
+                    @T("The linked schedule will be updated automatically with the new backup parameters.", "Связанное расписание будет обновлено автоматически с новыми параметрами копии.")
                 </MudAlert>
             }
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось сохранить изменения копии" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to save backup changes", "Не удалось сохранить изменения копии")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -137,11 +135,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Сохранение…</span>
+                <span>@T("Saving…", "Сохранение…")</span>
             }
             else
             {
-                <span>Сохранить</span>
+                <span>@T("Save", "Сохранить")</span>
             }
         </MudButton>
     </DialogActions>
@@ -198,7 +196,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -207,7 +205,7 @@
 
         if (string.IsNullOrWhiteSpace(_title))
         {
-            _error = "Укажите название копии.";
+            _error = T("Specify a backup name.", "Укажите название копии.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -215,14 +213,14 @@
         bool isFolder = Item.Kind is BackupKind.FolderRsync or BackupKind.FolderArchive;
         if (isFolder && string.IsNullOrWhiteSpace(_sourcePath))
         {
-            _error = "Укажите исходную папку.";
+            _error = T("Specify the source folder.", "Укажите исходную папку.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
 
         if (string.IsNullOrWhiteSpace(_targetDirectory))
         {
-            _error = "Укажите целевую папку хранилища.";
+            _error = T("Specify the target storage folder.", "Укажите целевую папку хранилища.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -261,7 +259,7 @@
                 await BackupService.UpdateBackupItemAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

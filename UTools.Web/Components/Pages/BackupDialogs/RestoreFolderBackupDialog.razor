@@ -9,13 +9,13 @@
                 <MudStack Spacing="1">
                     <MudText Typo="Typo.subtitle2"><b>@Item.Title</b></MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        Формат: @UiText.BackupKindName(Item.Kind) • Дата: @UiText.DateTime(Item.CreatedAtUtc) • Размер: @UiText.FormatBytes(Item.SizeBytes)
+                        @T("Format:", "Формат:") @UiText.BackupKindName(Item.Kind) • @T("Date:", "Дата:") @UiText.DateTime(Item.CreatedAtUtc) • @T("Size:", "Размер:") @UiText.FormatBytes(Item.SizeBytes)
                     </MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
-                        Исходный путь: @Item.SourcePath
+                        @T("Source path:", "Исходный путь:") @Item.SourcePath
                     </MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
-                        Артефакт: @Item.ArtifactPath
+                        @T("Artifact:", "Артефакт:") @Item.ArtifactPath
                     </MudText>
                 </MudStack>
             </MudPaper>
@@ -24,17 +24,17 @@
                            @bind-Value="_restoreToOriginal"
                            Disabled="_busy">
                 <MudRadio T="bool" Value="true" Color="Color.Primary">
-                    Восстановить в исходный каталог (<span class="utools-mono">@Item.SourcePath</span>)
+                    @T("Restore to original directory (", "Восстановить в исходный каталог (")<span class="utools-mono">@Item.SourcePath</span>)
                 </MudRadio>
                 <MudRadio T="bool" Value="false" Color="Color.Info">
-                    Восстановить в другой каталог
+                    @T("Restore to another directory", "Восстановить в другой каталог")
                 </MudRadio>
             </MudRadioGroup>
 
             @if (!_restoreToOriginal)
             {
                 <ServerFolderPathField @bind-Value="_customTargetPath"
-                                       Label="Целевой каталог восстановления"
+                                       Label="@T("Target restore directory", "Целевой каталог восстановления")"
                                        Placeholder="/tmp/restored-folder"
                                        DefaultBrowsePath="/tmp"
                                        Required="true"
@@ -45,23 +45,23 @@
                          @bind-Value="_deleteExtraneousFiles"
                          Color="Color.Warning"
                          Disabled="_busy"
-                         Label="Удалить в целевом каталоге файлы, отсутствующие в копии (--delete)" />
+                         Label="@T("Delete files in the target directory that do not exist in the backup (--delete)", "Удалить в целевом каталоге файлы, отсутствующие в копии (--delete)")" />
 
             @if (_deleteExtraneousFiles)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
-                    Файлы в целевой папке, которых не было на момент создания копии, будут безвозвратно удалены.
+                    @T("Files in the target folder that did not exist when the backup was created will be permanently deleted.", "Файлы в целевой папке, которых не было на момент создания копии, будут безвозвратно удалены.")
                 </MudAlert>
             }
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось запустить восстановление" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to start restore", "Не удалось запустить восстановление")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -69,11 +69,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Запуск…</span>
+                <span>@T("Starting…", "Запуск…")</span>
             }
             else
             {
-                <span>Восстановить</span>
+                <span>@T("Restore", "Восстановить")</span>
             }
         </MudButton>
     </DialogActions>
@@ -99,7 +99,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -108,7 +108,7 @@
 
         if (!_restoreToOriginal && string.IsNullOrWhiteSpace(_customTargetPath))
         {
-            _error = "Укажите целевой каталог для восстановления.";
+            _error = T("Specify the target directory for restore.", "Укажите целевой каталог для восстановления.");
             _errorCode = ModuleErrorCode.ValidationError;
             return;
         }
@@ -125,7 +125,7 @@
             ModuleResult<BackupJobSnapshot> res = await JobCoordinator.StartJobAsync(req, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

@@ -4,7 +4,7 @@
          Size="Size.Small"
          Color="Color.Secondary"
          Dense="true"
-         AriaLabel="@AriaLabel"
+         AriaLabel="@(AriaLabel ?? T("Help", "Справка"))"
          AnchorOrigin="Origin.BottomLeft"
          TransformOrigin="Origin.TopLeft"
          ListClass="pa-0">
@@ -37,7 +37,7 @@
 
     [Parameter] public string? Note { get; set; }
 
-    [Parameter] public string AriaLabel { get; set; } = "Справка";
+    [Parameter] public string? AriaLabel { get; set; }
 
     [Parameter] public RenderFragment? ChildContent { get; set; }
 }

@@ -5,7 +5,7 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1">
-                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mr-1">Быстрый переход:</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mr-1">@T("Quick jump:", "Быстрый переход:")</MudText>
                 @foreach (string quickPath in QuickPaths)
                 {
                     <MudButton Size="Size.Small"
@@ -23,7 +23,7 @@
                                Size="Size.Small"
                                Disabled="@(_loading || _parentPath is null)"
                                OnClick="@(() => NavigateAsync(_parentPath ?? "/"))"
-                               title="Вверх" />
+                               title="@T("Up", "Вверх")" />
                 <MudTextField T="string"
                               @bind-Value="_pathInput"
                               Immediate="true"
@@ -37,13 +37,13 @@
                            Variant="Variant.Outlined"
                            Disabled="_loading"
                            OnClick="@(() => NavigateAsync(_pathInput))">
-                    Перейти
+                    @T("Go", "Перейти")
                 </MudButton>
             </MudStack>
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Ошибка чтения каталога" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to read directory", "Ошибка чтения каталога")" Code="_errorCode" Message="@_error" />
             }
 
             @if (_showCreateDir)
@@ -54,7 +54,7 @@
                                       @bind-Value="_newDirName"
                                       Immediate="true"
                                       OnKeyDown="OnNewDirKeyDownAsync"
-                                      Label="Имя новой папки"
+                                      Label="@T("New folder name", "Имя новой папки")"
                                       Margin="Margin.Dense"
                                       Variant="Variant.Outlined"
                                       Disabled="_creating"
@@ -64,13 +64,13 @@
                                    Size="Size.Small"
                                    Disabled="@(_creating || string.IsNullOrWhiteSpace(_newDirName))"
                                    OnClick="CreateDirectoryAsync">
-                            Создать
+                            @T("Create", "Создать")
                         </MudButton>
                         <MudButton Variant="Variant.Text"
                                    Size="Size.Small"
                                    Disabled="_creating"
                                    OnClick="@(() => { _showCreateDir = false; _newDirName = string.Empty; })">
-                            Отмена
+                            @T("Cancel", "Отмена")
                         </MudButton>
                     </MudStack>
                 </MudPaper>
@@ -86,7 +86,7 @@
                 else if (_directories.Count == 0)
                 {
                     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
-                        В этом каталоге нет подпапок.
+                        @T("There are no subfolders in this directory.", "В этом каталоге нет подпапок.")
                     </MudText>
                 }
                 else
@@ -119,7 +119,7 @@
             </MudPaper>
 
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Выбрана папка: <b class="utools-mono">@_currentPath</b>
+                @T("Selected folder: ", "Выбрана папка: ")<b class="utools-mono">@_currentPath</b>
             </MudText>
         </MudStack>
     </DialogContent>
@@ -131,16 +131,16 @@
                        StartIcon="@Icons.Material.Filled.CreateNewFolder"
                        OnClick="@(() => _showCreateDir = true)"
                        Disabled="_loading">
-                Новая папка
+                @T("New folder", "Новая папка")
             </MudButton>
         }
         <MudSpacer />
-        <MudButton Variant="Variant.Text" OnClick="Cancel">Отмена</MudButton>
+        <MudButton Variant="Variant.Text" OnClick="Cancel">@T("Cancel", "Отмена")</MudButton>
         <MudButton Variant="Variant.Filled"
                    Color="Color.Primary"
                    Disabled="@(_loading || (!AllowRoot && _currentPath == "/"))"
                    OnClick="SelectCurrent">
-            Выбрать эту папку
+            @T("Select this folder", "Выбрать эту папку")
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -219,7 +219,7 @@
 
             if (!res.Succeeded || res.Value is null)
             {
-                _error = res.ErrorMessage ?? "Не удалось открыть каталог.";
+                _error = res.ErrorMessage ?? T("Failed to open directory.", "Не удалось открыть каталог.");
                 _errorCode = res.ErrorCode;
                 return;
             }
@@ -263,7 +263,7 @@
                 await ShareService.CreateDirectoryAsync(_currentPath, _newDirName.Trim(), session);
             if (!res.Succeeded || res.Value is null)
             {
-                _error = res.ErrorMessage ?? "Не удалось создать папку.";
+                _error = res.ErrorMessage ?? T("Failed to create folder.", "Не удалось создать папку.");
                 _errorCode = res.ErrorCode;
                 return;
             }

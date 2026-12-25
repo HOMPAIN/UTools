@@ -5,24 +5,24 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Группы — UTools</PageTitle>
+<PageTitle>@T("Groups — UTools", "Группы — UTools")</PageTitle>
 
 @{ bool canSudo = UiText.CanSudo(SessionState.Capabilities); }
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
     <UsersSectionSwitcher IsGroups="true" />
     <MudSpacer />
-    <MudTooltip Text="Требуются права sudo" Disabled="canSudo">
+    <MudTooltip Text="@T("Requires sudo privileges", "Требуются права sudo")" Disabled="canSudo">
         <span class="d-inline-block">
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        StartIcon="@Icons.Material.Filled.GroupAdd"
                        OnClick="OpenCreateGroupDialogAsync"
-                       Disabled="@(!canSudo)">Создать группу</MudButton>
+                       Disabled="@(!canSudo)">@T("Create group", "Создать группу")</MudButton>
         </span>
     </MudTooltip>
     <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh"
-               OnClick="LoadAsync" Disabled="@(_loading || _busy)">Обновить</MudButton>
+               OnClick="LoadAsync" Disabled="@(_loading || _busy)">@T("Refresh", "Обновить")</MudButton>
 </MudStack>
 
 <MudPaper Outlined="true" Class="pa-3 mb-3">
@@ -41,7 +41,7 @@
         <MudSpacer />
         <MudTextField T="string"
                       @bind-Value="_search"
-                      Placeholder="Поиск: группа, GID, описание, участник"
+                      Placeholder="@T("Search: group, GID, description, member", "Поиск: группа, GID, описание, участник")"
                       Variant="Variant.Outlined"
                       Margin="Margin.Dense"
                       Immediate="true"
@@ -60,7 +60,7 @@
 
 @if (_error is not null)
 {
-    <ErrorAlert Title="Ошибка при работе с группами" Code="_errorCode" Message="@_error" />
+    <ErrorAlert Title="@T("Group operation failed", "Ошибка при работе с группами")" Code="_errorCode" Message="@_error" />
 }
 
 @{ List<GroupDetailsDto> filtered = FilteredGroups; }
@@ -72,32 +72,33 @@
           Dense="true"
           Breakpoint="Breakpoint.Sm">
     <HeaderContent>
-        <MudTh>Группа</MudTh>
+        <MudTh>@T("Group", "Группа")</MudTh>
         <MudTh>GID</MudTh>
-        <MudTh>Категория и назначение</MudTh>
-        <MudTh>Основная для</MudTh>
-        <MudTh>Доп. участники</MudTh>
-        <MudTh>Действия</MudTh>
+        <MudTh>@T("Category & purpose", "Категория и назначение")</MudTh>
+        <MudTh>@T("Primary for", "Основная для")</MudTh>
+        <MudTh>@T("Secondary members", "Доп. участники")</MudTh>
+        <MudTh>@T("Actions", "Действия")</MudTh>
     </HeaderContent>
     <RowTemplate>
-        <MudTd DataLabel="Группа">
+        <MudTd DataLabel="@T("Group", "Группа")">
             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                 <b>@context.Name</b>
                 @if (context.IsSystemGroup)
                 {
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">системная</MudChip>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@T("system", "системная")</MudChip>
                 }
             </MudStack>
         </MudTd>
         <MudTd DataLabel="GID" Class="utools-mono">@context.Gid</MudTd>
-        <MudTd DataLabel="Категория и назначение">
+        <MudTd DataLabel="@T("Category & purpose", "Категория и назначение")">
             <MudText Typo="Typo.body2">@UiText.GroupCategoryName(context.Category)</MudText>
-            @if (!string.IsNullOrWhiteSpace(context.Description))
+            @{ string? groupDesc = UiText.GroupDescription(context.Name, context.Description); }
+            @if (!string.IsNullOrWhiteSpace(groupDesc))
             {
-                <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Description</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@groupDesc</MudText>
             }
         </MudTd>
-        <MudTd DataLabel="Основная для">
+        <MudTd DataLabel="@T("Primary for", "Основная для")">
             @if (context.PrimaryUsers.Count == 0)
             {
                 <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
@@ -107,7 +108,7 @@
                 <MudText Typo="Typo.body2">@string.Join(", ", context.PrimaryUsers)</MudText>
             }
         </MudTd>
-        <MudTd DataLabel="Доп. участники">
+        <MudTd DataLabel="@T("Secondary members", "Доп. участники")">
             @if (context.SecondaryMembers.Count == 0)
             {
                 <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
@@ -117,19 +118,19 @@
                 <MudText Typo="Typo.body2">@string.Join(", ", context.SecondaryMembers)</MudText>
             }
         </MudTd>
-        <MudTd DataLabel="Действия">
+        <MudTd DataLabel="@T("Actions", "Действия")">
             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                 @{
                     bool isRootGroup = string.Equals(context.Name, "root", StringComparison.Ordinal);
                     bool membersDisabled = !canSudo || isRootGroup || _busy;
                     string membersTooltip = !canSudo
-                        ? "Требуются права sudo"
-                        : (isRootGroup ? "Изменение состава группы root запрещено" : string.Empty);
+                        ? T("Requires sudo privileges", "Требуются права sudo")
+                        : (isRootGroup ? T("Modifying members of the root group is not allowed", "Изменение состава группы root запрещено") : string.Empty);
 
                     bool deleteDisabled = !canSudo || !context.CanDelete || _busy;
                     string deleteTooltip = !canSudo
-                        ? "Требуются права sudo"
-                        : (context.DeleteBlockedReason ?? "Удалить группу");
+                        ? T("Requires sudo privileges", "Требуются права sudo")
+                        : (context.DeleteBlockedReason ?? T("Delete group", "Удалить группу"));
                 }
                 <MudTooltip Text="@membersTooltip" Disabled="@(!membersDisabled)">
                     <span class="d-inline-block">
@@ -137,7 +138,7 @@
                                    Size="Size.Small"
                                    StartIcon="@Icons.Material.Filled.Group"
                                    OnClick="@(() => OpenEditMembersDialogAsync(context))"
-                                   Disabled="membersDisabled">Участники</MudButton>
+                                   Disabled="membersDisabled">@T("Members", "Участники")</MudButton>
                     </span>
                 </MudTooltip>
                 <MudTooltip Text="@deleteTooltip">
@@ -145,7 +146,7 @@
                         <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                        Color="Color.Error"
                                        Size="Size.Small"
-                                       aria-label="Удалить группу"
+                                       aria-label="@T("Delete group", "Удалить группу")"
                                        OnClick="@(() => ConfirmDeleteGroupAsync(context))"
                                        Disabled="deleteDisabled" />
                     </span>
@@ -155,7 +156,7 @@
     </RowTemplate>
     <NoRecordsContent>
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
-            @(_loading ? "Загрузка…" : "Группы не найдены.")
+            @(_loading ? T("Loading…", "Загрузка…") : T("No groups found.", "Группы не найдены."))
         </MudText>
     </NoRecordsContent>
 </MudTable>
@@ -163,7 +164,7 @@
 @if (_groups is not null)
 {
     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
-        Показано: @filtered.Count из @_groups.Count
+        @T($"Showing {filtered.Count} of {_groups.Count}", $"Показано: {filtered.Count} из {_groups.Count}")
     </MudText>
 }
 
@@ -210,9 +211,10 @@
                     return true;
                 }
 
+                string? desc = UiText.GroupDescription(g.Name, g.Description);
                 return g.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                        g.Gid.ToString().Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                       (!string.IsNullOrWhiteSpace(g.Description) && g.Description.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                       (!string.IsNullOrWhiteSpace(desc) && desc.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                        g.PrimaryUsers.Any(u => u.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                        g.SecondaryMembers.Any(u => u.Contains(term, StringComparison.OrdinalIgnoreCase));
             }).ToList();
@@ -253,7 +255,7 @@
             else
             {
                 _groups = [];
-                _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = result.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = result.ErrorCode;
             }
         }
@@ -283,11 +285,11 @@
     private async Task OpenCreateGroupDialogAsync()
     {
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<CreateGroupDialog>("Создать группу", options);
+        IDialogReference dialog = await DialogService.ShowAsync<CreateGroupDialog>(T("Create group", "Создать группу"), options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false, Data: string groupName } && !string.IsNullOrWhiteSpace(groupName))
         {
-            Snackbar.Add($"Группа «{groupName}» создана", Severity.Success);
+            Snackbar.Add(T($"Group \"{groupName}\" created", $"Группа «{groupName}» создана"), Severity.Success);
             await LoadAsync();
         }
     }
@@ -299,11 +301,14 @@
             { x => x.Group, group }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<EditGroupMembersDialog>($"Участники группы «{group.Name}»", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<EditGroupMembersDialog>(
+            T($"Members of group \"{group.Name}\"", $"Участники группы «{group.Name}»"),
+            parameters,
+            options);
         DialogResult? result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            Snackbar.Add($"Состав группы «{group.Name}» обновлён", Severity.Success);
+            Snackbar.Add(T($"Members of group \"{group.Name}\" updated", $"Состав группы «{group.Name}» обновлён"), Severity.Success);
             await LoadAsync();
         }
     }
@@ -312,12 +317,12 @@
     {
         var parameters = new DialogParameters<ConfirmDialog>
         {
-            { x => x.ContentText, $"Удалить группу «{group.Name}» (GID {group.Gid})?" },
-            { x => x.ButtonText, "Удалить" },
+            { x => x.ContentText, T($"Delete group \"{group.Name}\" (GID {group.Gid})?", $"Удалить группу «{group.Name}» (GID {group.Gid})?") },
+            { x => x.ButtonText, T("Delete", "Удалить") },
             { x => x.Color, Color.Error }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>("Удаление группы", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<ConfirmDialog>(T("Delete group", "Удаление группы"), parameters, options);
         DialogResult? confirm = await dialog.Result;
         if (confirm is not { Canceled: false })
         {
@@ -339,12 +344,12 @@
             ModuleResult result = await GroupService.DeleteGroupAsync(group.Name, session, _loadCts?.Token ?? CancellationToken.None);
             if (result.Succeeded)
             {
-                Snackbar.Add($"Группа «{group.Name}» удалена", Severity.Success);
+                Snackbar.Add(T($"Group \"{group.Name}\" deleted", $"Группа «{group.Name}» удалена"), Severity.Success);
                 await LoadAsync();
             }
             else
             {
-                _error = result.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = result.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = result.ErrorCode;
             }
         }

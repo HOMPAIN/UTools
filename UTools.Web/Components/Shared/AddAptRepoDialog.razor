@@ -6,7 +6,7 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudTextField @bind-Value="_nameSlug"
-                          Label="Идентификатор файла (slug)"
+                          Label="@T("File identifier (slug)", "Идентификатор файла (slug)")"
                           Placeholder="my-repo"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -14,11 +14,11 @@
                           Immediate="true"
                           AutoFocus="true"
                           Disabled="_busy"
-                          HelperText="@($"Будет создан файл /etc/apt/sources.list.d/utools-{PreviewSlug}.sources (только [a-z0-9_-])")"
+                          HelperText="@T($"File /etc/apt/sources.list.d/utools-{PreviewSlug}.sources will be created ([a-z0-9_-] only)", $"Будет создан файл /etc/apt/sources.list.d/utools-{PreviewSlug}.sources (только [a-z0-9_-])")"
                           Class="utools-mono" />
 
             <MudTextField @bind-Value="_uri"
-                          Label="URI репозитория"
+                          Label="@T("Repository URI", "URI репозитория")"
                           Placeholder="https://example.com/apt"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -28,7 +28,7 @@
                           Class="utools-mono" />
 
             <MudTextField @bind-Value="_suite"
-                          Label="Дистрибутив / Suite"
+                          Label="@T("Distribution / Suite", "Дистрибутив / Suite")"
                           Placeholder="stable / noble"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -38,7 +38,7 @@
                           Class="utools-mono" />
 
             <MudTextField @bind-Value="_components"
-                          Label="Компоненты (через пробел)"
+                          Label="@T("Components (space-separated)", "Компоненты (через пробел)")"
                           Placeholder="main"
                           Required="true"
                           Variant="Variant.Outlined"
@@ -48,40 +48,40 @@
                           Class="utools-mono" />
 
             <MudTextField @bind-Value="_gpgKeySource"
-                          Label="GPG-ключ (URL или путь к файлу, опционально)"
-                          Placeholder="https://example.com/keyring.gpg или /usr/share/keyrings/key.gpg"
+                          Label="@T("GPG key (URL or file path, optional)", "GPG-ключ (URL или путь к файлу, опционально)")"
+                          Placeholder="@T("https://example.com/keyring.gpg or /usr/share/keyrings/key.gpg", "https://example.com/keyring.gpg или /usr/share/keyrings/key.gpg")"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Immediate="true"
                           Disabled="_busy"
-                          HelperText="HTTPS/HTTP URL ключа (.gpg / .asc) для загрузки в /etc/apt/keyrings/ или локальный путь"
+                          HelperText="@T("HTTPS/HTTP URL of the key (.gpg / .asc) to download to /etc/apt/keyrings/, or a local path", "HTTPS/HTTP URL ключа (.gpg / .asc) для загрузки в /etc/apt/keyrings/ или локальный путь")"
                           Class="utools-mono" />
 
             <MudTextField @bind-Value="_architectures"
-                          Label="Архитектуры (опционально)"
+                          Label="@T("Architectures (optional)", "Архитектуры (опционально)")"
                           Placeholder="amd64"
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Immediate="true"
                           Disabled="_busy"
-                          HelperText="Через пробел (например: amd64 arm64); пусто — архитектуры системы по умолчанию"
+                          HelperText="@T("Space-separated (e.g., amd64 arm64); leave empty for system default architectures", "Через пробел (например: amd64 arm64); пусто — архитектуры системы по умолчанию")"
                           Class="utools-mono" />
 
             <MudCheckBox T="bool"
                          @bind-Value="_includeSourcePackages"
-                         Label="Добавить также пакеты с исходным кодом (deb-src)"
+                         Label="@T("Also include source packages (deb-src)", "Добавить также пакеты с исходным кодом (deb-src)")"
                          Color="Color.Primary"
                          Dense="true"
                          Disabled="_busy" />
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось добавить репозиторий" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to add repository", "Не удалось добавить репозиторий")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
@@ -89,11 +89,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Сохранение…</span>
+                <span>@T("Saving…", "Сохранение…")</span>
             }
             else
             {
-                <span>Добавить</span>
+                <span>@T("Add", "Добавить")</span>
             }
         </MudButton>
     </DialogActions>
@@ -128,7 +128,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -151,7 +151,7 @@
 
             if (!res.Succeeded || res.Value is null)
             {
-                _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _errorCode = res.ErrorCode;
                 return;
             }

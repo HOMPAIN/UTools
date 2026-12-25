@@ -6,23 +6,23 @@
     <DialogContent>
         <MudStack Spacing="2">
             <MudText Typo="Typo.body1">
-                Удалить резервную копию <b>«@Item.Title»</b> из каталога UTools?
+                @T("Delete backup ", "Удалить резервную копию ")<b>@T($"\"{Item.Title}\"", $"«{Item.Title}»")</b>@T(" from the UTools catalog?", " из каталога UTools?")
             </MudText>
 
             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono utools-break">
-                Путь: @Item.ArtifactPath
+                @T("Path:", "Путь:") @Item.ArtifactPath
             </MudText>
 
             <MudCheckBox T="bool"
                          @bind-Value="_deleteFilesFromDisk"
                          Color="Color.Error"
                          Disabled="_busy"
-                         Label="Также удалить файлы копии с диска" />
+                         Label="@T("Also delete backup files from disk", "Также удалить файлы копии с диска")" />
 
             @if (_deleteFilesFromDisk)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined">
-                    Артефакт на диске и его sidecar-файл метаданных будут удалены безвозвратно.
+                    @T("The artifact on disk and its metadata sidecar file will be permanently deleted.", "Артефакт на диске и его sidecar-файл метаданных будут удалены безвозвратно.")
                 </MudAlert>
             }
 
@@ -32,17 +32,17 @@
                              @bind-Value="_deleteLinkedSchedule"
                              Color="Color.Warning"
                              Disabled="_busy"
-                             Label="@($"Также удалить связанное расписание «{LinkedSchedule.Title}»")" />
+                             Label="@T($"Also delete linked schedule \"{LinkedSchedule.Title}\"", $"Также удалить связанное расписание «{LinkedSchedule.Title}»")" />
             }
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Не удалось удалить резервную копию" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to delete backup", "Не удалось удалить резервную копию")" Code="_errorCode" Message="@_error" />
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">Отмена</MudButton>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Disabled="_busy">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="SubmitAsync"
                    Color="Color.Error"
                    Variant="Variant.Filled"
@@ -50,11 +50,11 @@
             @if (_busy)
             {
                 <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
-                <span>Удаление…</span>
+                <span>@T("Deleting…", "Удаление…")</span>
             }
             else
             {
-                <span>Удалить</span>
+                <span>@T("Delete", "Удалить")</span>
             }
         </MudButton>
     </DialogActions>
@@ -83,7 +83,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -102,7 +102,7 @@
 
                 if (!res.Succeeded)
                 {
-                    _error = res.ErrorMessage ?? "Неизвестная ошибка.";
+                    _error = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                     _errorCode = res.ErrorCode;
                     return;
                 }
@@ -120,7 +120,8 @@
 
                 if (!schedRes.Succeeded)
                 {
-                    _error = $"Копия удалена, но не удалось удалить расписание: {schedRes.ErrorMessage ?? "Неизвестная ошибка."}";
+                    string schedErr = schedRes.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
+                    _error = T($"Backup deleted, but failed to delete schedule: {schedErr}", $"Копия удалена, но не удалось удалить расписание: {schedErr}");
                     _errorCode = schedRes.ErrorCode;
                     return;
                 }

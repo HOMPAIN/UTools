@@ -8,7 +8,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Сеть — UTools</PageTitle>
+<PageTitle>@T("Network — UTools", "Сеть — UTools")</PageTitle>
 
 @{
     bool isAuthenticated = SessionState.IsAuthenticated;
@@ -19,19 +19,19 @@
     bool mutateSystemDisabled = !isAuthenticated || !canSudo || _actionBusy;
 
     string mutateNetTooltip = !isAuthenticated
-        ? "Выполните вход в систему"
+        ? T("Please sign in", "Выполните вход в систему")
         : !canSudo
-            ? "Требуются права sudo"
+            ? T("sudo privileges required", "Требуются права sudo")
             : !canPersist
-                ? (_backendStatus?.DiagnosticNote ?? "Текущий бэкенд работает в режиме только для чтения")
+                ? (_backendStatus?.DiagnosticNote ?? T("Current backend is in read-only mode", "Текущий бэкенд работает в режиме только для чтения"))
                 : hasPending
-                    ? "Сначала подтвердите или откатите текущее изменение"
+                    ? T("Confirm or roll back the pending change first", "Сначала подтвердите или откатите текущее изменение")
                     : string.Empty;
 
     string mutateSystemTooltip = !isAuthenticated
-        ? "Выполните вход в систему"
+        ? T("Please sign in", "Выполните вход в систему")
         : !canSudo
-            ? "Требуются права sudo"
+            ? T("sudo privileges required", "Требуются права sudo")
             : string.Empty;
 }
 
@@ -40,7 +40,7 @@
     <MudPaper Outlined="true" Class="pa-3 mb-3">
         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
             <MudIcon Icon="@Icons.Material.Filled.Lan" Color="Color.Primary" />
-            <MudText Typo="Typo.subtitle1"><b>Управление сетью</b></MudText>
+            <MudText Typo="Typo.subtitle1"><b>@T("Network Management", "Управление сетью")</b></MudText>
             <MudChip T="string" Size="Size.Small" Color="@UiText.NetworkBackendColor(bs.Backend)">
                 @UiText.NetworkBackendName(bs.Backend)
             </MudChip>
@@ -53,14 +53,14 @@
             @if (bs.NetplanConfigFiles.Count > 0)
             {
                 <MudText Typo="Typo.caption" Color="Color.Secondary" Class="utools-mono">
-                    Netplan: @bs.NetplanConfigFiles.Count файл(ов)
+                    Netplan: @bs.NetplanConfigFiles.Count @T("file(s)", "файл(ов)")
                 </MudText>
             }
             <MudSpacer />
             @if (!canSudo)
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.Visibility">
-                    Режим только чтения (нет sudo)
+                    @T("Read-only mode (no sudo)", "Режим только чтения (нет sudo)")
                 </MudChip>
             }
         </MudStack>
@@ -84,17 +84,17 @@ else if (_backendLoading)
          ActivePanelIndexChanged="OnTabIndexChangedAsync">
 
     @* ===================== TAB 0: ADAPTERS ===================== *@
-    <MudTabPanel Text="Адаптеры" Icon="@Icons.Material.Filled.SettingsEthernet">
+    <MudTabPanel Text="@T("Adapters", "Адаптеры")" Icon="@Icons.Material.Filled.SettingsEthernet">
         <MudPaper Outlined="true" Class="pa-3 mb-3">
             <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                 <MudSwitch T="bool"
                            @bind-Value="_showAllInterfaces"
-                           Label="Показать loopback и виртуальные"
+                           Label="@T("Show loopback and virtual", "Показать loopback и виртуальные")"
                            Color="Color.Primary" />
                 <MudSpacer />
                 <MudTextField T="string"
                               @bind-Value="_adaptersSearch"
-                              Placeholder="Поиск по имени, IP или MAC"
+                              Placeholder="@T("Search by name, IP, or MAC", "Поиск по имени, IP или MAC")"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true"
@@ -107,14 +107,14 @@ else if (_backendLoading)
                            StartIcon="@Icons.Material.Filled.Refresh"
                            OnClick="@(() => RefreshTabAsync(0))"
                            Disabled="@(_backendLoading || _adaptersLoading)">
-                    Обновить
+                    @T("Refresh", "Обновить")
                 </MudButton>
             </MudStack>
         </MudPaper>
 
         @if (_adaptersError is not null)
         {
-            <ErrorAlert Title="Не удалось загрузить сетевые интерфейсы" Code="_adaptersErrorCode" Message="@_adaptersError" />
+            <ErrorAlert Title="@T("Failed to load network interfaces", "Не удалось загрузить сетевые интерфейсы")" Code="_adaptersErrorCode" Message="@_adaptersError" />
         }
 
         @{ List<NetworkInterfaceInfo> filteredInterfaces = GetFilteredInterfaces(); }
@@ -126,15 +126,15 @@ else if (_backendLoading)
                   Dense="true"
                   Breakpoint="Breakpoint.Sm">
             <HeaderContent>
-                <MudTh>Интерфейс</MudTh>
-                <MudTh>Состояние</MudTh>
-                <MudTh>IP-адреса и шлюз</MudTh>
-                <MudTh>Канал / MAC / MTU</MudTh>
-                <MudTh>Трафик (RX / TX)</MudTh>
-                <MudTh>Действия</MudTh>
+                <MudTh>@T("Interface", "Интерфейс")</MudTh>
+                <MudTh>@T("State", "Состояние")</MudTh>
+                <MudTh>@T("IP addresses & gateway", "IP-адреса и шлюз")</MudTh>
+                <MudTh>@T("Link / MAC / MTU", "Канал / MAC / MTU")</MudTh>
+                <MudTh>@T("Traffic (RX / TX)", "Трафик (RX / TX)")</MudTh>
+                <MudTh>@T("Actions", "Действия")</MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Интерфейс">
+                <MudTd DataLabel="@T("Interface", "Интерфейс")">
                     <MudStack Spacing="1">
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                             <MudText Typo="Typo.body1" Class="utools-mono"><b>@context.Name</b></MudText>
@@ -161,17 +161,17 @@ else if (_backendLoading)
                         }
                     </MudStack>
                 </MudTd>
-                <MudTd DataLabel="Состояние">
+                <MudTd DataLabel="@T("State", "Состояние")">
                     <MudStack Spacing="1">
                         <MudChip T="string" Size="Size.Small" Color="@UiText.OperationalStateColor(context.State)">
                             @UiText.OperationalStateName(context.State)
                         </MudChip>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Admin: @(context.IsAdminUp ? "UP" : "DOWN") • Carrier: @(context.HasCarrier ? "да" : "нет")
+                            Admin: @(context.IsAdminUp ? "UP" : "DOWN") • Carrier: @(context.HasCarrier ? T("yes", "да") : T("no", "нет"))
                         </MudText>
                     </MudStack>
                 </MudTd>
-                <MudTd DataLabel="IP-адреса и шлюз" Class="utools-mono">
+                <MudTd DataLabel="@T("IP addresses & gateway", "IP-адреса и шлюз")" Class="utools-mono">
                     @if (context.Addresses.Count == 0)
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary">—</MudText>
@@ -198,17 +198,17 @@ else if (_backendLoading)
                         <MudText Typo="Typo.caption" Color="Color.Secondary">gw6: @context.ActiveIpv6Gateway</MudText>
                     }
                 </MudTd>
-                <MudTd DataLabel="Канал / MAC / MTU" Class="utools-mono">
+                <MudTd DataLabel="@T("Link / MAC / MTU", "Канал / MAC / MTU")" Class="utools-mono">
                     <div>@UiText.FormatLinkSpeed(context.SpeedMbps)@(string.IsNullOrWhiteSpace(context.Duplex) ? "" : $" ({context.Duplex})")</div>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
                         MAC: @UiText.OrDash(context.MacAddress) • MTU: @context.Mtu
                     </MudText>
                 </MudTd>
-                <MudTd DataLabel="Трафик (RX / TX)">
+                <MudTd DataLabel="@T("Traffic (RX / TX)", "Трафик (RX / TX)")">
                     <div class="utools-mono">↓ @UiText.FormatBytes(context.Stats.RxBytes)</div>
                     <div class="utools-mono">↑ @UiText.FormatBytes(context.Stats.TxBytes)</div>
                 </MudTd>
-                <MudTd DataLabel="Действия">
+                <MudTd DataLabel="@T("Actions", "Действия")">
                     @{
                         bool ifaceBlocked = mutateNetDisabled || !context.CanManage;
                         string ifaceTip = !string.IsNullOrWhiteSpace(mutateNetTooltip)
@@ -223,14 +223,14 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.Tune"
                                        OnClick="@(() => OpenAdapterEditDialogAsync(context))"
                                        Disabled="ifaceBlocked">
-                                Настроить…
+                                @T("Configure…", "Настроить…")
                             </MudButton>
                             <MudButton Variant="Variant.Outlined"
                                        Color="@(context.IsAdminUp ? Color.Warning : Color.Success)"
                                        Size="Size.Small"
                                        OnClick="@(() => ToggleInterfaceAdminStateAsync(context))"
                                        Disabled="ifaceBlocked">
-                                @(context.IsAdminUp ? "Откл." : "Вкл.")
+                                @(context.IsAdminUp ? T("Disable", "Откл.") : T("Enable", "Вкл."))
                             </MudButton>
                             @if (CanMigrateToBridge(context))
                             {
@@ -240,7 +240,7 @@ else if (_backendLoading)
                                            StartIcon="@Icons.Material.Filled.Hub"
                                            OnClick="@(() => OpenMigrateToBridgeDialogAsync(context.Name))"
                                            Disabled="ifaceBlocked">
-                                    В мост…
+                                    @T("To bridge…", "В мост…")
                                 </MudButton>
                             }
                         </MudStack>
@@ -249,22 +249,22 @@ else if (_backendLoading)
             </RowTemplate>
             <NoRecordsContent>
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-4">
-                    @(_adaptersLoading ? "Загрузка интерфейсов…" : "Сетевые интерфейсы не найдены.")
+                    @(_adaptersLoading ? T("Loading interfaces…", "Загрузка интерфейсов…") : T("No network interfaces found.", "Сетевые интерфейсы не найдены."))
                 </MudText>
             </NoRecordsContent>
         </MudTable>
     </MudTabPanel>
 
     @* ===================== TAB 1: BRIDGES, VLANS, BONDS ===================== *@
-    <MudTabPanel Text="Мосты и виртуальные сети" Icon="@Icons.Material.Filled.Hub">
+    <MudTabPanel Text="@T("Bridges & Virtual Networks", "Мосты и виртуальные сети")" Icon="@Icons.Material.Filled.Hub">
         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3" Spacing="2">
-            <MudText Typo="Typo.h6">Мосты, VLAN и агрегация каналов</MudText>
+            <MudText Typo="Typo.h6">@T("Bridges, VLANs & Link Aggregation", "Мосты, VLAN и агрегация каналов")</MudText>
             <MudSpacer />
             <MudButton Variant="Variant.Outlined"
                        StartIcon="@Icons.Material.Filled.Refresh"
                        OnClick="@(() => RefreshTabAsync(1))"
                        Disabled="_topologyLoading">
-                Обновить
+                @T("Refresh", "Обновить")
             </MudButton>
         </MudStack>
 
@@ -275,7 +275,7 @@ else if (_backendLoading)
 
         @if (_topologyError is not null)
         {
-            <ErrorAlert Title="Не удалось загрузить виртуальные интерфейсы" Code="_topologyErrorCode" Message="@_topologyError" />
+            <ErrorAlert Title="@T("Failed to load virtual interfaces", "Не удалось загрузить виртуальные интерфейсы")" Code="_topologyErrorCode" Message="@_topologyError" />
         }
 
         <MudStack Spacing="3">
@@ -283,11 +283,11 @@ else if (_backendLoading)
             <MudPaper Outlined="true" Class="pa-3">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                        <MudText Typo="Typo.subtitle1"><b>Мосты (Bridges)</b></MudText>
-                        <HelpPopoverButton Title="Сетевой мост (Linux Bridge)"
-                                           AriaLabel="Справка о сетевых мостах"
-                                           Description="Программный L2-коммутатор, объединяющий несколько сетевых интерфейсов в один широковещательный домен (например, для виртуальных машин KVM/QEMU и контейнеров)."
-                                           Note="Важно: порт, добавленный в мост, теряет собственный IP-адрес. При миграции активного порта используйте «Мигрировать адаптер в мост…», чтобы перенести IP, шлюз и DNS на сам мост." />
+                        <MudText Typo="Typo.subtitle1"><b>@T("Bridges", "Мосты (Bridges)")</b></MudText>
+                        <HelpPopoverButton Title="@T("Network Bridge (Linux Bridge)", "Сетевой мост (Linux Bridge)")"
+                                           AriaLabel="@T("Help on network bridges", "Справка о сетевых мостах")"
+                                           Description="@T("Software L2 switch combining multiple network interfaces into a single broadcast domain (e.g. for KVM/QEMU virtual machines and containers).", "Программный L2-коммутатор, объединяющий несколько сетевых интерфейсов в один широковещательный домен (например, для виртуальных машин KVM/QEMU и контейнеров).")"
+                                           Note="@T("Important: a port added to a bridge loses its own IP address. When migrating an active port, use 'Migrate adapter to bridge…' to move its IP, gateway, and DNS to the bridge itself.", "Важно: порт, добавленный в мост, теряет собственный IP-адрес. При миграции активного порта используйте «Мигрировать адаптер в мост…», чтобы перенести IP, шлюз и DNS на сам мост.")" />
                     </MudStack>
                     <MudSpacer />
                     <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
@@ -298,7 +298,7 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.Transform"
                                        OnClick="@(() => OpenMigrateToBridgeDialogAsync(null))"
                                        Disabled="mutateNetDisabled">
-                                Мигрировать адаптер в мост…
+                                @T("Migrate adapter to bridge…", "Мигрировать адаптер в мост…")
                             </MudButton>
                             <MudButton Variant="Variant.Filled"
                                        Color="Color.Primary"
@@ -306,7 +306,7 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.Add"
                                        OnClick="OpenCreateBridgeDialogAsync"
                                        Disabled="mutateNetDisabled">
-                                Создать мост…
+                                @T("Create bridge…", "Создать мост…")
                             </MudButton>
                         </MudStack>
                     </MudTooltip>
@@ -314,27 +314,27 @@ else if (_backendLoading)
 
                 <MudTable T="NetworkBridgeInfo" Items="_bridges ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
                     <HeaderContent>
-                        <MudTh>Мост</MudTh>
-                        <MudTh>Состояние</MudTh>
-                        <MudTh>Порты</MudTh>
+                        <MudTh>@T("Bridge", "Мост")</MudTh>
+                        <MudTh>@T("State", "Состояние")</MudTh>
+                        <MudTh>@T("Ports", "Порты")</MudTh>
                         <MudTh>STP</MudTh>
-                        <MudTh>IP-адреса</MudTh>
+                        <MudTh>@T("IP addresses", "IP-адреса")</MudTh>
                         <MudTh></MudTh>
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Мост" Class="utools-mono"><b>@context.Name</b></MudTd>
-                        <MudTd DataLabel="Состояние">
+                        <MudTd DataLabel="@T("Bridge", "Мост")" Class="utools-mono"><b>@context.Name</b></MudTd>
+                        <MudTd DataLabel="@T("State", "Состояние")">
                             <MudChip T="string" Size="Size.Small" Color="@UiText.OperationalStateColor(context.State)">
                                 @UiText.OperationalStateName(context.State)
                             </MudChip>
                         </MudTd>
-                        <MudTd DataLabel="Порты" Class="utools-mono">
+                        <MudTd DataLabel="@T("Ports", "Порты")" Class="utools-mono">
                             @(context.MemberInterfaces.Count == 0 ? "—" : string.Join(", ", context.MemberInterfaces))
                         </MudTd>
                         <MudTd DataLabel="STP">
-                            @(context.StpEnabled == true ? $"Вкл (delay={context.ForwardDelaySeconds?.ToString() ?? "-"})" : context.StpEnabled == false ? "Выкл" : "—")
+                            @(context.StpEnabled == true ? T($"On (delay={context.ForwardDelaySeconds?.ToString() ?? "-"})", $"Вкл (delay={context.ForwardDelaySeconds?.ToString() ?? "-"})") : context.StpEnabled == false ? T("Off", "Выкл") : "—")
                         </MudTd>
-                        <MudTd DataLabel="IP-адреса" Class="utools-mono utools-break">
+                        <MudTd DataLabel="@T("IP addresses", "IP-адреса")" Class="utools-mono utools-break">
                             @(context.Addresses.Count == 0 ? "—" : string.Join(", ", context.Addresses.Select(a => a.Cidr)))
                         </MudTd>
                         <MudTd>
@@ -343,7 +343,7 @@ else if (_backendLoading)
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                    Color="Color.Error"
                                                    Size="Size.Small"
-                                                   aria-label="Удалить мост"
+                                                   aria-label="@T("Delete bridge", "Удалить мост")"
                                                    OnClick="@(() => DeleteBridgeAsync(context.Name))"
                                                    Disabled="mutateNetDisabled" />
                                 </span>
@@ -351,7 +351,7 @@ else if (_backendLoading)
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Мосты не настроены.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">@T("No bridges configured.", "Мосты не настроены.")</MudText>
                     </NoRecordsContent>
                 </MudTable>
             </MudPaper>
@@ -362,9 +362,9 @@ else if (_backendLoading)
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                         <MudText Typo="Typo.subtitle1"><b>VLAN (802.1Q)</b></MudText>
                         <HelpPopoverButton Title="VLAN (IEEE 802.1Q)"
-                                           AriaLabel="Справка о VLAN 802.1Q"
-                                           Description="Тегированные 802.1Q подинтерфейсы для логической сегментации и разделения трафика нескольких сетей поверх одного физического trunk-порта (VLAN ID 1..4094)."
-                                           Note="Убедитесь, что порт коммутатора настроен в режиме trunk и пропускает нужный VLAN ID." />
+                                           AriaLabel="@T("Help on VLAN 802.1Q", "Справка о VLAN 802.1Q")"
+                                           Description="@T("Tagged 802.1Q subinterfaces for logical segmentation and traffic isolation across multiple networks over a single physical trunk port (VLAN ID 1..4094).", "Тегированные 802.1Q подинтерфейсы для логической сегментации и разделения трафика нескольких сетей поверх одного физического trunk-порта (VLAN ID 1..4094).")"
+                                           Note="@T("Ensure the switch port is configured in trunk mode and allows the required VLAN ID.", "Убедитесь, что порт коммутатора настроен в режиме trunk и пропускает нужный VLAN ID.")" />
                     </MudStack>
                     <MudSpacer />
                     <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
@@ -375,7 +375,7 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.Add"
                                        OnClick="OpenCreateVlanDialogAsync"
                                        Disabled="mutateNetDisabled">
-                                Создать VLAN…
+                                @T("Create VLAN…", "Создать VLAN…")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -383,23 +383,23 @@ else if (_backendLoading)
 
                 <MudTable T="NetworkVlanInfo" Items="_vlans ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
                     <HeaderContent>
-                        <MudTh>Интерфейс</MudTh>
-                        <MudTh>Родитель</MudTh>
+                        <MudTh>@T("Interface", "Интерфейс")</MudTh>
+                        <MudTh>@T("Parent", "Родитель")</MudTh>
                         <MudTh>VLAN ID</MudTh>
-                        <MudTh>Состояние</MudTh>
-                        <MudTh>IP-адреса</MudTh>
+                        <MudTh>@T("State", "Состояние")</MudTh>
+                        <MudTh>@T("IP addresses", "IP-адреса")</MudTh>
                         <MudTh></MudTh>
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Интерфейс" Class="utools-mono"><b>@context.Name</b></MudTd>
-                        <MudTd DataLabel="Родитель" Class="utools-mono">@context.ParentInterface</MudTd>
+                        <MudTd DataLabel="@T("Interface", "Интерфейс")" Class="utools-mono"><b>@context.Name</b></MudTd>
+                        <MudTd DataLabel="@T("Parent", "Родитель")" Class="utools-mono">@context.ParentInterface</MudTd>
                         <MudTd DataLabel="VLAN ID" Class="utools-mono">@context.VlanId</MudTd>
-                        <MudTd DataLabel="Состояние">
+                        <MudTd DataLabel="@T("State", "Состояние")">
                             <MudChip T="string" Size="Size.Small" Color="@UiText.OperationalStateColor(context.State)">
                                 @UiText.OperationalStateName(context.State)
                             </MudChip>
                         </MudTd>
-                        <MudTd DataLabel="IP-адреса" Class="utools-mono utools-break">
+                        <MudTd DataLabel="@T("IP addresses", "IP-адреса")" Class="utools-mono utools-break">
                             @(context.Addresses.Count == 0 ? "—" : string.Join(", ", context.Addresses.Select(a => a.Cidr)))
                         </MudTd>
                         <MudTd>
@@ -408,7 +408,7 @@ else if (_backendLoading)
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                    Color="Color.Error"
                                                    Size="Size.Small"
-                                                   aria-label="Удалить VLAN"
+                                                   aria-label="@T("Delete VLAN", "Удалить VLAN")"
                                                    OnClick="@(() => DeleteVlanAsync(context.Name))"
                                                    Disabled="mutateNetDisabled" />
                                 </span>
@@ -416,7 +416,7 @@ else if (_backendLoading)
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">VLAN-интерфейсы не настроены.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">@T("No VLAN interfaces configured.", "VLAN-интерфейсы не настроены.")</MudText>
                     </NoRecordsContent>
                 </MudTable>
             </MudPaper>
@@ -425,11 +425,11 @@ else if (_backendLoading)
             <MudPaper Outlined="true" Class="pa-3">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
-                        <MudText Typo="Typo.subtitle1"><b>Агрегация каналов (Bonds)</b></MudText>
-                        <HelpPopoverButton Title="Агрегация каналов (Bond / LAG)"
-                                           AriaLabel="Справка об агрегации каналов"
-                                           Description="Объединение нескольких физических сетевых адаптеров в один логический интерфейс для отказоустойчивости (резервирования) или увеличения пропускной способности."
-                                           Note="Основные режимы: active-backup (резервирование без настройки коммутатора), 802.3ad (динамический LACP с поддержкой на коммутаторе), balance-rr (поочерёдная балансировка)." />
+                        <MudText Typo="Typo.subtitle1"><b>@T("Link Aggregation (Bonds)", "Агрегация каналов (Bonds)")</b></MudText>
+                        <HelpPopoverButton Title="@T("Link Aggregation (Bond / LAG)", "Агрегация каналов (Bond / LAG)")"
+                                           AriaLabel="@T("Help on link aggregation", "Справка об агрегации каналов")"
+                                           Description="@T("Combines multiple physical network adapters into a single logical interface for fault tolerance (redundancy) or increased throughput.", "Объединение нескольких физических сетевых адаптеров в один логический интерфейс для отказоустойчивости (резервирования) или увеличения пропускной способности.")"
+                                           Note="@T("Main modes: active-backup (failover without switch configuration), 802.3ad (dynamic LACP with switch support), balance-rr (round-robin balancing).", "Основные режимы: active-backup (резервирование без настройки коммутатора), 802.3ad (динамический LACP с поддержкой на коммутаторе), balance-rr (поочерёдная балансировка).")" />
                     </MudStack>
                     <MudSpacer />
                     <MudTooltip Text="@mutateNetTooltip" Disabled="@(!mutateNetDisabled)">
@@ -440,7 +440,7 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.Add"
                                        OnClick="OpenCreateBondDialogAsync"
                                        Disabled="mutateNetDisabled">
-                                Создать Bond…
+                                @T("Create Bond…", "Создать Bond…")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -448,25 +448,25 @@ else if (_backendLoading)
 
                 <MudTable T="NetworkBondInfo" Items="_bonds ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
                     <HeaderContent>
-                        <MudTh>Интерфейс</MudTh>
-                        <MudTh>Режим</MudTh>
-                        <MudTh>Порты</MudTh>
-                        <MudTh>Состояние</MudTh>
-                        <MudTh>IP-адреса</MudTh>
+                        <MudTh>@T("Interface", "Интерфейс")</MudTh>
+                        <MudTh>@T("Mode", "Режим")</MudTh>
+                        <MudTh>@T("Ports", "Порты")</MudTh>
+                        <MudTh>@T("State", "Состояние")</MudTh>
+                        <MudTh>@T("IP addresses", "IP-адреса")</MudTh>
                         <MudTh></MudTh>
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Интерфейс" Class="utools-mono"><b>@context.Name</b></MudTd>
-                        <MudTd DataLabel="Режим">@UiText.BondModeName(context.Mode)</MudTd>
-                        <MudTd DataLabel="Порты" Class="utools-mono">
+                        <MudTd DataLabel="@T("Interface", "Интерфейс")" Class="utools-mono"><b>@context.Name</b></MudTd>
+                        <MudTd DataLabel="@T("Mode", "Режим")">@UiText.BondModeName(context.Mode)</MudTd>
+                        <MudTd DataLabel="@T("Ports", "Порты")" Class="utools-mono">
                             @(context.MemberInterfaces.Count == 0 ? "—" : string.Join(", ", context.MemberInterfaces))
                         </MudTd>
-                        <MudTd DataLabel="Состояние">
+                        <MudTd DataLabel="@T("State", "Состояние")">
                             <MudChip T="string" Size="Size.Small" Color="@UiText.OperationalStateColor(context.State)">
                                 @UiText.OperationalStateName(context.State)
                             </MudChip>
                         </MudTd>
-                        <MudTd DataLabel="IP-адреса" Class="utools-mono utools-break">
+                        <MudTd DataLabel="@T("IP addresses", "IP-адреса")" Class="utools-mono utools-break">
                             @(context.Addresses.Count == 0 ? "—" : string.Join(", ", context.Addresses.Select(a => a.Cidr)))
                         </MudTd>
                         <MudTd>
@@ -475,7 +475,7 @@ else if (_backendLoading)
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                    Color="Color.Error"
                                                    Size="Size.Small"
-                                                   aria-label="Удалить Bond"
+                                                   aria-label="@T("Delete Bond", "Удалить Bond")"
                                                    OnClick="@(() => DeleteBondAsync(context.Name))"
                                                    Disabled="mutateNetDisabled" />
                                 </span>
@@ -483,7 +483,7 @@ else if (_backendLoading)
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Bond-интерфейсы не настроены.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">@T("No Bond interfaces configured.", "Bond-интерфейсы не настроены.")</MudText>
                     </NoRecordsContent>
                 </MudTable>
             </MudPaper>
@@ -491,35 +491,35 @@ else if (_backendLoading)
     </MudTabPanel>
 
     @* ===================== TAB 2: ROUTES & NEIGHBORS ===================== *@
-    <MudTabPanel Text="Маршруты и соседи" Icon="@Icons.Material.Filled.AltRoute">
+    <MudTabPanel Text="@T("Routes & Neighbors", "Маршруты и соседи")" Icon="@Icons.Material.Filled.AltRoute">
         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3" Spacing="2">
-            <MudText Typo="Typo.h6">Таблица маршрутизации и ARP/NDP</MudText>
+            <MudText Typo="Typo.h6">@T("Routing Table & ARP/NDP", "Таблица маршрутизации и ARP/NDP")</MudText>
             <MudSpacer />
             <MudButton Variant="Variant.Outlined"
                        StartIcon="@Icons.Material.Filled.Refresh"
                        OnClick="@(() => RefreshTabAsync(2))"
                        Disabled="_routesLoading">
-                Обновить
+                @T("Refresh", "Обновить")
             </MudButton>
         </MudStack>
 
         @if (_routesError is not null)
         {
-            <ErrorAlert Title="Ошибка загрузки маршрутов и соседей" Code="_routesErrorCode" Message="@_routesError" />
+            <ErrorAlert Title="@T("Failed to load routes and neighbors", "Ошибка загрузки маршрутов и соседей")" Code="_routesErrorCode" Message="@_routesError" />
         }
 
         <MudStack Spacing="3">
             @* Routes *@
             <MudPaper Outlined="true" Class="pa-3">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
-                    <MudText Typo="Typo.subtitle1"><b>Маршруты</b></MudText>
+                    <MudText Typo="Typo.subtitle1"><b>@T("Routes", "Маршруты")</b></MudText>
                     <MudChipSet T="string"
                                 @bind-SelectedValue="_routeFamilyFilter"
                                 SelectionMode="SelectionMode.SingleSelection"
                                 CheckMark="false"
                                 Variant="Variant.Outlined"
                                 SelectedColor="Color.Primary">
-                        <MudChip T="string" Value="@("all")" Text="Все" />
+                        <MudChip T="string" Value="@("all")" Text="@T("All", "Все")" />
                         <MudChip T="string" Value="@("ipv4")" Text="IPv4" />
                         <MudChip T="string" Value="@("ipv6")" Text="IPv6" />
                     </MudChipSet>
@@ -532,7 +532,7 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.Add"
                                        OnClick="OpenAddStaticRouteDialogAsync"
                                        Disabled="mutateNetDisabled">
-                                Добавить статический маршрут…
+                                @T("Add static route…", "Добавить статический маршрут…")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -545,34 +545,34 @@ else if (_backendLoading)
                           Hover="true"
                           Breakpoint="Breakpoint.Sm">
                     <HeaderContent>
-                        <MudTh>Семейство</MudTh>
-                        <MudTh>Назначение</MudTh>
-                        <MudTh>Шлюз</MudTh>
-                        <MudTh>Интерфейс</MudTh>
-                        <MudTh>Метрика</MudTh>
-                        <MudTh>Тип</MudTh>
+                        <MudTh>@T("Family", "Семейство")</MudTh>
+                        <MudTh>@T("Destination", "Назначение")</MudTh>
+                        <MudTh>@T("Gateway", "Шлюз")</MudTh>
+                        <MudTh>@T("Interface", "Интерфейс")</MudTh>
+                        <MudTh>@T("Metric", "Метрика")</MudTh>
+                        <MudTh>@T("Type", "Тип")</MudTh>
                         <MudTh></MudTh>
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Семейство">
+                        <MudTd DataLabel="@T("Family", "Семейство")">
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
                                 @(context.IsIpv6 ? "IPv6" : "IPv4")
                             </MudChip>
                         </MudTd>
-                        <MudTd DataLabel="Назначение" Class="utools-mono">
+                        <MudTd DataLabel="@T("Destination", "Назначение")" Class="utools-mono">
                             <b>@context.Destination</b>
                             @if (context.IsDefault)
                             {
                                 <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="ml-1">default</MudChip>
                             }
                         </MudTd>
-                        <MudTd DataLabel="Шлюз" Class="utools-mono">@UiText.OrDash(context.Gateway)</MudTd>
-                        <MudTd DataLabel="Интерфейс" Class="utools-mono">@UiText.OrDash(context.InterfaceName)</MudTd>
-                        <MudTd DataLabel="Метрика" Class="utools-mono">@(context.Metric?.ToString() ?? "—")</MudTd>
-                        <MudTd DataLabel="Тип">
+                        <MudTd DataLabel="@T("Gateway", "Шлюз")" Class="utools-mono">@UiText.OrDash(context.Gateway)</MudTd>
+                        <MudTd DataLabel="@T("Interface", "Интерфейс")" Class="utools-mono">@UiText.OrDash(context.InterfaceName)</MudTd>
+                        <MudTd DataLabel="@T("Metric", "Метрика")" Class="utools-mono">@(context.Metric?.ToString() ?? "—")</MudTd>
+                        <MudTd DataLabel="@T("Type", "Тип")">
                             @if (context.IsPersistent)
                             {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Info">Постоянный</MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info">@T("Persistent", "Постоянный")</MudChip>
                             }
                             else
                             {
@@ -587,7 +587,7 @@ else if (_backendLoading)
                                         <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                        Color="Color.Error"
                                                        Size="Size.Small"
-                                                       aria-label="Удалить постоянный маршрут"
+                                                       aria-label="@T("Delete persistent route", "Удалить постоянный маршрут")"
                                                        OnClick="@(() => DeleteStaticRouteAsync(context))"
                                                        Disabled="mutateNetDisabled" />
                                     </span>
@@ -596,7 +596,7 @@ else if (_backendLoading)
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Маршруты не найдены.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">@T("No routes found.", "Маршруты не найдены.")</MudText>
                     </NoRecordsContent>
                 </MudTable>
             </MudPaper>
@@ -604,11 +604,11 @@ else if (_backendLoading)
             @* Neighbors *@
             <MudPaper Outlined="true" Class="pa-3">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
-                    <MudText Typo="Typo.subtitle1"><b>Кэш соседей (ARP / NDP)</b></MudText>
+                    <MudText Typo="Typo.subtitle1"><b>@T("Neighbor Cache (ARP / NDP)", "Кэш соседей (ARP / NDP)")</b></MudText>
                     <MudSpacer />
                     <MudTextField T="string"
                                   @bind-Value="_neighborsSearch"
-                                  Placeholder="Фильтр по IP, MAC или интерфейсу"
+                                  Placeholder="@T("Filter by IP, MAC, or interface", "Фильтр по IP, MAC или интерфейсу")"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Immediate="true"
@@ -625,7 +625,7 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.CleaningServices"
                                        OnClick="FlushNeighborsAsync"
                                        Disabled="mutateSystemDisabled">
-                                Очистить кэш ARP/NDP
+                                @T("Flush ARP/NDP cache", "Очистить кэш ARP/NDP")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -639,22 +639,22 @@ else if (_backendLoading)
                           Hover="true"
                           Breakpoint="Breakpoint.Sm">
                     <HeaderContent>
-                        <MudTh>IP-адрес</MudTh>
-                        <MudTh>Интерфейс</MudTh>
-                        <MudTh>MAC-адрес</MudTh>
-                        <MudTh>Состояние</MudTh>
+                        <MudTh>@T("IP address", "IP-адрес")</MudTh>
+                        <MudTh>@T("Interface", "Интерфейс")</MudTh>
+                        <MudTh>@T("MAC address", "MAC-адрес")</MudTh>
+                        <MudTh>@T("State", "Состояние")</MudTh>
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="IP-адрес" Class="utools-mono">@context.IpAddress</MudTd>
-                        <MudTd DataLabel="Интерфейс" Class="utools-mono">@context.InterfaceName</MudTd>
-                        <MudTd DataLabel="MAC-адрес" Class="utools-mono">@UiText.OrDash(context.MacAddress)</MudTd>
-                        <MudTd DataLabel="Состояние" Class="utools-mono">@context.State</MudTd>
+                        <MudTd DataLabel="@T("IP address", "IP-адрес")" Class="utools-mono">@context.IpAddress</MudTd>
+                        <MudTd DataLabel="@T("Interface", "Интерфейс")" Class="utools-mono">@context.InterfaceName</MudTd>
+                        <MudTd DataLabel="@T("MAC address", "MAC-адрес")" Class="utools-mono">@UiText.OrDash(context.MacAddress)</MudTd>
+                        <MudTd DataLabel="@T("State", "Состояние")" Class="utools-mono">@context.State</MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Записи соседей отсутствуют.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">@T("No neighbor entries found.", "Записи соседей отсутствуют.")</MudText>
                     </NoRecordsContent>
                     <PagerContent>
-                        <MudTablePager RowsPerPageString="Строк на странице:" />
+                        <MudTablePager RowsPerPageString="@T("Rows per page:", "Строк на странице:")" />
                     </PagerContent>
                 </MudTable>
             </MudPaper>
@@ -662,15 +662,15 @@ else if (_backendLoading)
     </MudTabPanel>
 
     @* ===================== TAB 3: HOSTNAME & DNS / HOSTS ===================== *@
-    <MudTabPanel Text="Имя хоста и DNS" Icon="@Icons.Material.Filled.Dns">
+    <MudTabPanel Text="@T("Hostname & DNS", "Имя хоста и DNS")" Icon="@Icons.Material.Filled.Dns">
         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3" Spacing="2">
-            <MudText Typo="Typo.h6">Имя хоста, резолвер DNS и файл /etc/hosts</MudText>
+            <MudText Typo="Typo.h6">@T("Hostname, DNS Resolver & /etc/hosts", "Имя хоста, резолвер DNS и файл /etc/hosts")</MudText>
             <MudSpacer />
             <MudButton Variant="Variant.Outlined"
                        StartIcon="@Icons.Material.Filled.Refresh"
                        OnClick="@(() => RefreshTabAsync(3))"
                        Disabled="_dnsLoading">
-                Обновить
+                @T("Refresh", "Обновить")
             </MudButton>
         </MudStack>
 
@@ -681,7 +681,7 @@ else if (_backendLoading)
 
         @if (_dnsError is not null)
         {
-            <ErrorAlert Title="Ошибка загрузки параметров имени хоста и DNS" Code="_dnsErrorCode" Message="@_dnsError" />
+            <ErrorAlert Title="@T("Failed to load hostname and DNS settings", "Ошибка загрузки параметров имени хоста и DNS")" Code="_dnsErrorCode" Message="@_dnsError" />
         }
 
         <MudStack Spacing="3">
@@ -691,11 +691,11 @@ else if (_backendLoading)
                     <MudGrid Spacing="3">
                         <MudItem xs="12" md="6">
                             <MudStack Spacing="2">
-                                <MudText Typo="Typo.subtitle1"><b>Имя хоста</b></MudText>
+                                <MudText Typo="Typo.subtitle1"><b>@T("Hostname", "Имя хоста")</b></MudText>
                                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                     <MudTextField T="string"
                                                   @bind-Value="_editHostname"
-                                                  Label="Статическое имя хоста (hostname)"
+                                                  Label="@T("Static hostname", "Статическое имя хоста (hostname)")"
                                                   Variant="Variant.Outlined"
                                                   Margin="Margin.Dense"
                                                   Disabled="mutateSystemDisabled"
@@ -706,7 +706,7 @@ else if (_backendLoading)
                                                        Color="Color.Primary"
                                                        OnClick="SaveHostnameAsync"
                                                        Disabled="@(mutateSystemDisabled || string.IsNullOrWhiteSpace(_editHostname))">
-                                                Сохранить
+                                                @T("Save", "Сохранить")
                                             </MudButton>
                                         </span>
                                     </MudTooltip>
@@ -714,26 +714,26 @@ else if (_backendLoading)
                                 @if (!string.IsNullOrWhiteSpace(hd.TransientHostname) && hd.TransientHostname != hd.StaticHostname)
                                 {
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                        Временное имя (transient): <span class="utools-mono">@hd.TransientHostname</span>
+                                        @T("Transient hostname:", "Временное имя (transient):") <span class="utools-mono">@hd.TransientHostname</span>
                                     </MudText>
                                 }
                             </MudStack>
                         </MudItem>
                         <MudItem xs="12" md="6">
                             <MudStack Spacing="1">
-                                <MudText Typo="Typo.subtitle1"><b>Системный DNS-резолвер</b></MudText>
+                                <MudText Typo="Typo.subtitle1"><b>@T("System DNS Resolver", "Системный DNS-резолвер")</b></MudText>
                                 <MudText Typo="Typo.body2">
-                                    Источник: <b class="utools-mono">@hd.DnsResolverSource</b>
+                                    @T("Source:", "Источник:") <b class="utools-mono">@hd.DnsResolverSource</b>
                                     @(hd.IsResolvConfSymlink ? " (resolv.conf symlink)" : string.Empty)
                                 </MudText>
                                 <MudText Typo="Typo.body2">
-                                    DNS-серверы:
+                                    @T("DNS servers:", "DNS-серверы:")
                                     <span class="utools-mono">
                                         @(hd.EffectiveDnsServers.Count == 0 ? "—" : string.Join(", ", hd.EffectiveDnsServers))
                                     </span>
                                 </MudText>
                                 <MudText Typo="Typo.body2">
-                                    Домены поиска:
+                                    @T("Search domains:", "Домены поиска:")
                                     <span class="utools-mono">
                                         @(hd.SearchDomains.Count == 0 ? "—" : string.Join(", ", hd.SearchDomains))
                                     </span>
@@ -746,7 +746,7 @@ else if (_backendLoading)
 
             <MudPaper Outlined="true" Class="pa-3">
                 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2" Spacing="2">
-                    <MudText Typo="Typo.subtitle1"><b>Файл /etc/hosts</b></MudText>
+                    <MudText Typo="Typo.subtitle1"><b>@T("/etc/hosts File", "Файл /etc/hosts")</b></MudText>
                     <MudSpacer />
                     <MudTooltip Text="@mutateSystemTooltip" Disabled="@(!mutateSystemDisabled)">
                         <span class="d-inline-block">
@@ -756,7 +756,7 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.Add"
                                        OnClick="@(() => OpenHostRecordDialogAsync(null))"
                                        Disabled="mutateSystemDisabled">
-                                Добавить запись…
+                                @T("Add entry…", "Добавить запись…")
                             </MudButton>
                         </span>
                     </MudTooltip>
@@ -764,16 +764,16 @@ else if (_backendLoading)
 
                 <MudTable T="HostEntryRecord" Items="_hostsEntries ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
                     <HeaderContent>
-                        <MudTh>Вкл.</MudTh>
-                        <MudTh>IP-адрес</MudTh>
-                        <MudTh>Имена хостов</MudTh>
-                        <MudTh>Комментарий</MudTh>
-                        <MudTh>Строка</MudTh>
+                        <MudTh>@T("On", "Вкл.")</MudTh>
+                        <MudTh>@T("IP address", "IP-адрес")</MudTh>
+                        <MudTh>@T("Hostnames", "Имена хостов")</MudTh>
+                        <MudTh>@T("Comment", "Комментарий")</MudTh>
+                        <MudTh>@T("Line", "Строка")</MudTh>
                         <MudTh></MudTh>
                     </HeaderContent>
                     <RowTemplate>
-                        <MudTd DataLabel="Вкл.">
-                            <MudTooltip Text="@(context.IsMandatoryLoopback ? "Обязательная loopback-запись защищена" : mutateSystemTooltip)"
+                        <MudTd DataLabel="@T("On", "Вкл.")">
+                            <MudTooltip Text="@(context.IsMandatoryLoopback ? T("Mandatory loopback entry is protected", "Обязательная loopback-запись защищена") : mutateSystemTooltip)"
                                         Disabled="@(!mutateSystemDisabled && !context.IsMandatoryLoopback)">
                                 <MudSwitch T="bool"
                                            Value="context.IsEnabled"
@@ -782,20 +782,20 @@ else if (_backendLoading)
                                            Disabled="@(mutateSystemDisabled || context.IsMandatoryLoopback)" />
                             </MudTooltip>
                         </MudTd>
-                        <MudTd DataLabel="IP-адрес" Class="utools-mono">
+                        <MudTd DataLabel="@T("IP address", "IP-адрес")" Class="utools-mono">
                             <b>@context.IpAddress</b>
                             @if (context.IsMandatoryLoopback)
                             {
-                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Class="ml-1">системная</MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined" Class="ml-1">@T("system", "системная")</MudChip>
                             }
                         </MudTd>
-                        <MudTd DataLabel="Имена хостов" Class="utools-mono utools-break">
+                        <MudTd DataLabel="@T("Hostnames", "Имена хостов")" Class="utools-mono utools-break">
                             @string.Join(", ", context.Hostnames)
                         </MudTd>
-                        <MudTd DataLabel="Комментарий">
+                        <MudTd DataLabel="@T("Comment", "Комментарий")">
                             <MudText Typo="Typo.body2" Color="Color.Secondary">@UiText.OrDash(context.Comment)</MudText>
                         </MudTd>
-                        <MudTd DataLabel="Строка" Class="utools-mono">@context.LineNumber</MudTd>
+                        <MudTd DataLabel="@T("Line", "Строка")" Class="utools-mono">@context.LineNumber</MudTd>
                         <MudTd>
                             <MudStack Row="true" Spacing="1">
                                 <MudTooltip Text="@mutateSystemTooltip" Disabled="@(!mutateSystemDisabled)">
@@ -803,7 +803,7 @@ else if (_backendLoading)
                                         <MudIconButton Icon="@Icons.Material.Filled.Edit"
                                                        Color="Color.Primary"
                                                        Size="Size.Small"
-                                                       aria-label="Редактировать запись"
+                                                       aria-label="@T("Edit entry", "Редактировать запись")"
                                                        OnClick="@(() => OpenHostRecordDialogAsync(context))"
                                                        Disabled="mutateSystemDisabled" />
                                     </span>
@@ -815,7 +815,7 @@ else if (_backendLoading)
                                             <MudIconButton Icon="@Icons.Material.Filled.Delete"
                                                            Color="Color.Error"
                                                            Size="Size.Small"
-                                                           aria-label="Удалить запись"
+                                                           aria-label="@T("Delete entry", "Удалить запись")"
                                                            OnClick="@(() => DeleteHostEntryAsync(context))"
                                                            Disabled="mutateSystemDisabled" />
                                         </span>
@@ -825,7 +825,7 @@ else if (_backendLoading)
                         </MudTd>
                     </RowTemplate>
                     <NoRecordsContent>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Записи /etc/hosts не найдены.</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">@T("No /etc/hosts entries found.", "Записи /etc/hosts не найдены.")</MudText>
                     </NoRecordsContent>
                 </MudTable>
             </MudPaper>
@@ -833,7 +833,7 @@ else if (_backendLoading)
     </MudTabPanel>
 
     @* ===================== TAB 4: DIAGNOSTICS ===================== *@
-    <MudTabPanel Text="Диагностика" Icon="@Icons.Material.Filled.NetworkCheck">
+    <MudTabPanel Text="@T("Diagnostics", "Диагностика")" Icon="@Icons.Material.Filled.NetworkCheck">
         <MudGrid Spacing="3">
             @* Ping & Traceroute *@
             <MudItem xs="12" lg="6">
@@ -842,8 +842,8 @@ else if (_backendLoading)
                         <MudText Typo="Typo.h6">Ping / Traceroute</MudText>
                         <MudTextField T="string"
                                       @bind-Value="_diagTarget"
-                                      Label="Хост или IP-адрес"
-                                      Placeholder="1.1.1.1 или example.com"
+                                      Label="@T("Host or IP address", "Хост или IP-адрес")"
+                                      Placeholder="@T("1.1.1.1 or example.com", "1.1.1.1 или example.com")"
                                       Variant="Variant.Outlined"
                                       Margin="Margin.Dense"
                                       Disabled="_streamRunning"
@@ -853,7 +853,7 @@ else if (_backendLoading)
                             <MudItem xs="6" sm="4">
                                 <MudNumericField T="int"
                                                  @bind-Value="_pingCount"
-                                                 Label="Ping: пакеты"
+                                                 Label="@T("Ping: count", "Ping: пакеты")"
                                                  Min="1"
                                                  Max="20"
                                                  Variant="Variant.Outlined"
@@ -863,7 +863,7 @@ else if (_backendLoading)
                             <MudItem xs="6" sm="4">
                                 <MudNumericField T="int"
                                                  @bind-Value="_tracerouteMaxHops"
-                                                 Label="Макс. переходов"
+                                                 Label="@T("Max hops", "Макс. переходов")"
                                                  Min="1"
                                                  Max="64"
                                                  Variant="Variant.Outlined"
@@ -873,11 +873,11 @@ else if (_backendLoading)
                             <MudItem xs="12" sm="4">
                                 <MudSelect T="string"
                                            @bind-Value="_diagIpFamily"
-                                           Label="Протокол"
+                                           Label="@T("Protocol", "Протокол")"
                                            Variant="Variant.Outlined"
                                            Margin="Margin.Dense"
                                            Disabled="_streamRunning">
-                                    <MudSelectItem T="string" Value="@("auto")">Авто</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("auto")">@T("Auto", "Авто")</MudSelectItem>
                                     <MudSelectItem T="string" Value="@("ipv4")">IPv4</MudSelectItem>
                                     <MudSelectItem T="string" Value="@("ipv6")">IPv6</MudSelectItem>
                                 </MudSelect>
@@ -885,12 +885,12 @@ else if (_backendLoading)
                             <MudItem xs="12">
                                 <MudSelect T="string"
                                            @bind-Value="_tracerouteMode"
-                                           Label="Режим трассировки"
+                                           Label="@T("Traceroute mode", "Режим трассировки")"
                                            Variant="Variant.Outlined"
                                            Margin="Margin.Dense"
                                            Disabled="_streamRunning">
-                                    <MudSelectItem T="string" Value="@("auto")">Трассировка: Авто (ICMP / traceroute)</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("tracepath")">Трассировка: UDP tracepath (PMTU)</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("auto")">@T("Traceroute: Auto (ICMP / traceroute)", "Трассировка: Авто (ICMP / traceroute)")</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("tracepath")">@T("Traceroute: UDP tracepath (PMTU)", "Трассировка: UDP tracepath (PMTU)")</MudSelectItem>
                                 </MudSelect>
                             </MudItem>
                         </MudGrid>
@@ -901,14 +901,14 @@ else if (_backendLoading)
                                        StartIcon="@Icons.Material.Filled.PlayArrow"
                                        OnClick="RunPingAsync"
                                        Disabled="@(_streamRunning || string.IsNullOrWhiteSpace(_diagTarget))">
-                                Запустить Ping
+                                @T("Run Ping", "Запустить Ping")
                             </MudButton>
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Primary"
                                        StartIcon="@Icons.Material.Filled.Route"
                                        OnClick="RunTracerouteAsync"
                                        Disabled="@(_streamRunning || string.IsNullOrWhiteSpace(_diagTarget))">
-                                Запустить Traceroute
+                                @T("Run Traceroute", "Запустить Traceroute")
                             </MudButton>
                             @if (_streamRunning)
                             {
@@ -916,24 +916,24 @@ else if (_backendLoading)
                                            Color="Color.Warning"
                                            StartIcon="@Icons.Material.Filled.Stop"
                                            OnClick="CancelStreamingDiag">
-                                    Остановить
+                                    @T("Stop", "Остановить")
                                 </MudButton>
                             }
                             <MudSpacer />
                             @if (_streamSummary is { } sum)
                             {
                                 <MudChip T="string" Size="Size.Small" Color="@(sum.Succeeded ? Color.Success : Color.Error)">
-                                    @UiText.DiagnosticToolName(sum.ToolUsed): exit @sum.ExitCode (@sum.ElapsedMs.ToString("0") мс)
+                                    @UiText.DiagnosticToolName(sum.ToolUsed): exit @sum.ExitCode (@sum.ElapsedMs.ToString("0") @T("ms", "мс"))
                                 </MudChip>
                             }
                         </MudStack>
 
                         @if (_streamError is not null)
                         {
-                            <ErrorAlert Title="Ошибка выполнения диагностики" Code="_streamErrorCode" Message="@_streamError" />
+                            <ErrorAlert Title="@T("Diagnostic execution error", "Ошибка выполнения диагностики")" Code="_streamErrorCode" Message="@_streamError" />
                         }
 
-                        <div class="utools-job-log">@(string.IsNullOrEmpty(_streamOutput) ? "Вывод появится здесь после запуска…" : _streamOutput)</div>
+                        <div class="utools-job-log">@(string.IsNullOrEmpty(_streamOutput) ? T("Output will appear here after launch…", "Вывод появится здесь после запуска…") : _streamOutput)</div>
                     </MudStack>
                 </MudPaper>
             </MudItem>
@@ -943,12 +943,12 @@ else if (_backendLoading)
                 <MudStack Spacing="3">
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.h6">DNS-запрос</MudText>
+                            <MudText Typo="Typo.h6">@T("DNS Lookup", "DNS-запрос")</MudText>
                             <MudGrid Spacing="2">
                                 <MudItem xs="12" sm="5">
                                     <MudTextField T="string"
                                                   @bind-Value="_dnsQuery"
-                                                  Label="Домен или IP"
+                                                  Label="@T("Domain or IP", "Домен или IP")"
                                                   Placeholder="example.com"
                                                   Variant="Variant.Outlined"
                                                   Margin="Margin.Dense"
@@ -958,7 +958,7 @@ else if (_backendLoading)
                                 <MudItem xs="6" sm="3">
                                     <MudSelect T="string"
                                                @bind-Value="_dnsRecordType"
-                                               Label="Тип"
+                                               Label="@T("Type", "Тип")"
                                                Variant="Variant.Outlined"
                                                Margin="Margin.Dense"
                                                Disabled="_dnsLookupBusy">
@@ -971,7 +971,7 @@ else if (_backendLoading)
                                 <MudItem xs="6" sm="4">
                                     <MudTextField T="string"
                                                   @bind-Value="_dnsServer"
-                                                  Label="DNS-сервер (опц.)"
+                                                  Label="@T("DNS server (opt.)", "DNS-сервер (опц.)")"
                                                   Placeholder="1.1.1.1"
                                                   Variant="Variant.Outlined"
                                                   Margin="Margin.Dense"
@@ -986,26 +986,26 @@ else if (_backendLoading)
                                            StartIcon="@Icons.Material.Filled.Search"
                                            OnClick="RunDnsLookupAsync"
                                            Disabled="@(_dnsLookupBusy || string.IsNullOrWhiteSpace(_dnsQuery))">
-                                    @(_dnsLookupBusy ? "Выполнение…" : "Выполнить DNS-запрос")
+                                    @(_dnsLookupBusy ? T("Querying…", "Выполнение…") : T("Run DNS lookup", "Выполнить DNS-запрос"))
                                 </MudButton>
                             </div>
 
                             @if (_dnsLookupError is not null)
                             {
-                                <ErrorAlert Title="Ошибка DNS-запроса" Code="_dnsLookupErrorCode" Message="@_dnsLookupError" />
+                                <ErrorAlert Title="@T("DNS lookup error", "Ошибка DNS-запроса")" Code="_dnsLookupErrorCode" Message="@_dnsLookupError" />
                             }
 
                             @if (_dnsLookupResult is { } dnsRes)
                             {
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    Утилита: @dnsRes.ToolUsed • Сервер: @(dnsRes.DnsServerUsed ?? "системный") • @dnsRes.ElapsedMs.ToString("0.0") мс
+                                    @T("Tool:", "Утилита:") @dnsRes.ToolUsed • @T("Server:", "Сервер:") @(dnsRes.DnsServerUsed ?? T("system", "системный")) • @dnsRes.ElapsedMs.ToString("0.0") @T("ms", "мс")
                                 </MudText>
                                 <MudTable T="DnsRecordEntry" Items="dnsRes.Records" Dense="true" Hover="true">
                                     <HeaderContent>
-                                        <MudTh>Имя</MudTh>
-                                        <MudTh>Тип</MudTh>
+                                        <MudTh>@T("Name", "Имя")</MudTh>
+                                        <MudTh>@T("Type", "Тип")</MudTh>
                                         <MudTh>TTL</MudTh>
-                                        <MudTh>Значение</MudTh>
+                                        <MudTh>@T("Value", "Значение")</MudTh>
                                     </HeaderContent>
                                     <RowTemplate>
                                         <MudTd Class="utools-mono utools-break">@context.Name</MudTd>
@@ -1014,7 +1014,7 @@ else if (_backendLoading)
                                         <MudTd Class="utools-mono utools-break">@context.Value</MudTd>
                                     </RowTemplate>
                                     <NoRecordsContent>
-                                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">Записи не найдены.</MudText>
+                                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pa-2">@T("No records found.", "Записи не найдены.")</MudText>
                                     </NoRecordsContent>
                                 </MudTable>
                             }
@@ -1023,12 +1023,12 @@ else if (_backendLoading)
 
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudText Typo="Typo.h6">Проверка TCP-порта</MudText>
+                            <MudText Typo="Typo.h6">@T("TCP Port Check", "Проверка TCP-порта")</MudText>
                             <MudGrid Spacing="2">
                                 <MudItem xs="12" sm="6">
                                     <MudTextField T="string"
                                                   @bind-Value="_tcpHost"
-                                                  Label="Хост или IP"
+                                                  Label="@T("Host or IP", "Хост или IP")"
                                                   Placeholder="127.0.0.1"
                                                   Variant="Variant.Outlined"
                                                   Margin="Margin.Dense"
@@ -1038,7 +1038,7 @@ else if (_backendLoading)
                                 <MudItem xs="6" sm="3">
                                     <MudNumericField T="int"
                                                      @bind-Value="_tcpPort"
-                                                     Label="Порт"
+                                                     Label="@T("Port", "Порт")"
                                                      Min="1"
                                                      Max="65535"
                                                      Variant="Variant.Outlined"
@@ -1048,7 +1048,7 @@ else if (_backendLoading)
                                 <MudItem xs="6" sm="3">
                                     <MudNumericField T="int"
                                                      @bind-Value="_tcpTimeoutMs"
-                                                     Label="Таймаут (мс)"
+                                                     Label="@T("Timeout (ms)", "Таймаут (мс)")"
                                                      Min="200"
                                                      Max="15000"
                                                      Variant="Variant.Outlined"
@@ -1063,26 +1063,26 @@ else if (_backendLoading)
                                            StartIcon="@Icons.Material.Filled.Cable"
                                            OnClick="RunTcpCheckAsync"
                                            Disabled="@(_tcpCheckBusy || string.IsNullOrWhiteSpace(_tcpHost))">
-                                    @(_tcpCheckBusy ? "Проверка…" : "Проверить порт")
+                                    @(_tcpCheckBusy ? T("Checking…", "Проверка…") : T("Check port", "Проверить порт"))
                                 </MudButton>
                             </div>
 
                             @if (_tcpCheckError is not null)
                             {
-                                <ErrorAlert Title="Ошибка проверки TCP-порта" Code="_tcpCheckErrorCode" Message="@_tcpCheckError" />
+                                <ErrorAlert Title="@T("TCP port check error", "Ошибка проверки TCP-порта")" Code="_tcpCheckErrorCode" Message="@_tcpCheckError" />
                             }
 
                             @if (_tcpCheckResult is { } tcpRes)
                             {
                                 <MudAlert Severity="@(tcpRes.Reachable ? Severity.Success : Severity.Warning)" Dense="true" Variant="Variant.Outlined">
                                     <div>
-                                        <b>@(tcpRes.Reachable ? "Порт доступен" : "Порт недоступен")</b>:
+                                        <b>@(tcpRes.Reachable ? T("Port is reachable", "Порт доступен") : T("Port is unreachable", "Порт недоступен"))</b>:
                                         <span class="utools-mono">@tcpRes.Host:@tcpRes.Port</span>
                                         @if (!string.IsNullOrWhiteSpace(tcpRes.ResolvedAddress))
                                         {
                                             <span> (<span class="utools-mono">@tcpRes.ResolvedAddress</span>)</span>
                                         }
-                                        • Задержка: @tcpRes.LatencyMs.ToString("0.0") мс
+                                        • @T("Latency:", "Задержка:") @tcpRes.LatencyMs.ToString("0.0") @T("ms", "мс")
                                     </div>
                                     @if (!string.IsNullOrWhiteSpace(tcpRes.ErrorMessage))
                                     {
@@ -1310,7 +1310,7 @@ else if (_backendLoading)
             else
             {
                 _interfaces = [];
-                _adaptersError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _adaptersError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _adaptersErrorCode = res.ErrorCode;
             }
         }
@@ -1369,11 +1369,11 @@ else if (_backendLoading)
             { x => x.Interface, iface }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<AdapterEditDialog>($"Настройка адаптера {iface.Name}", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<AdapterEditDialog>(T($"Configure adapter {iface.Name}", $"Настройка адаптера {iface.Name}"), parameters, options);
         DialogResult? res = await dialog.Result;
         if (res is { Canceled: false, Data: true })
         {
-            Snackbar.Add($"Настройки адаптера {iface.Name} применены. Подтвердите их в баннере.", Severity.Warning);
+            Snackbar.Add(T($"Settings for adapter {iface.Name} applied. Confirm them in the banner.", $"Настройки адаптера {iface.Name} применены. Подтвердите их в баннере."), Severity.Warning);
             await LoadAdaptersAsync();
         }
     }
@@ -1387,7 +1387,9 @@ else if (_backendLoading)
         _actionBusy = true;
         try
         {
-            string opTitle = targetUp ? $"Включение интерфейса {iface.Name}" : $"Отключение интерфейса {iface.Name}";
+            string opTitle = targetUp
+                ? T($"Enable interface {iface.Name}", $"Включение интерфейса {iface.Name}")
+                : T($"Disable interface {iface.Name}", $"Отключение интерфейса {iface.Name}");
             ModuleResult<PendingNetworkChangeInfo> res = await ChangeCoordinator.ApplyProtectedAsync(
                 opTitle,
                 iface.Name,
@@ -1397,11 +1399,11 @@ else if (_backendLoading)
 
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить состояние интерфейса.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to change interface state.", "Не удалось изменить состояние интерфейса."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"{opTitle}: ожидается подтверждение.", Severity.Warning);
+            Snackbar.Add(T($"{opTitle}: awaiting confirmation.", $"{opTitle}: ожидается подтверждение."), Severity.Warning);
             await LoadAdaptersAsync();
         }
         finally
@@ -1505,10 +1507,10 @@ else if (_backendLoading)
             { x => x.CandidateInterfaces, GetCandidateSlaveInterfaces() }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<BridgeEditDialog>("Создать сетевой мост", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<BridgeEditDialog>(T("Create network bridge", "Создать сетевой мост"), parameters, options);
         if (await dialog.Result is { Canceled: false, Data: true })
         {
-            Snackbar.Add("Мост создан. Подтвердите изменения в баннере.", Severity.Warning);
+            Snackbar.Add(T("Bridge created. Confirm changes in the banner.", "Мост создан. Подтвердите изменения в баннере."), Severity.Warning);
             await RefreshTabAsync(1);
         }
     }
@@ -1523,10 +1525,10 @@ else if (_backendLoading)
             { x => x.PreselectedSourceInterface, sourceInterface }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<MigrateToBridgeDialog>("Миграция адаптера в мост", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<MigrateToBridgeDialog>(T("Migrate adapter to bridge", "Миграция адаптера в мост"), parameters, options);
         if (await dialog.Result is { Canceled: false, Data: true })
         {
-            Snackbar.Add("Миграция в мост применена. Подтвердите изменения в баннере.", Severity.Warning);
+            Snackbar.Add(T("Bridge migration applied. Confirm changes in the banner.", "Миграция в мост применена. Подтвердите изменения в баннере."), Severity.Warning);
             InvalidateNetworkCaches();
             await LoadActiveTabAsync(forceReload: true);
         }
@@ -1540,10 +1542,10 @@ else if (_backendLoading)
             { x => x.ParentInterfaces, GetVlanParentCandidates() }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<VlanEditDialog>("Создать VLAN (802.1Q)", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<VlanEditDialog>(T("Create VLAN (802.1Q)", "Создать VLAN (802.1Q)"), parameters, options);
         if (await dialog.Result is { Canceled: false, Data: true })
         {
-            Snackbar.Add("VLAN создан. Подтвердите изменения в баннере.", Severity.Warning);
+            Snackbar.Add(T("VLAN created. Confirm changes in the banner.", "VLAN создан. Подтвердите изменения в баннере."), Severity.Warning);
             await RefreshTabAsync(1);
         }
     }
@@ -1556,30 +1558,30 @@ else if (_backendLoading)
             { x => x.CandidateInterfaces, GetCandidateSlaveInterfaces() }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<BondEditDialog>("Создать Bond-интерфейс", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<BondEditDialog>(T("Create Bond interface", "Создать Bond-интерфейс"), parameters, options);
         if (await dialog.Result is { Canceled: false, Data: true })
         {
-            Snackbar.Add("Bond создан. Подтвердите изменения в баннере.", Severity.Warning);
+            Snackbar.Add(T("Bond created. Confirm changes in the banner.", "Bond создан. Подтвердите изменения в баннере."), Severity.Warning);
             await RefreshTabAsync(1);
         }
     }
 
     private async Task DeleteBridgeAsync(string bridgeName)
     {
-        if (!await ConfirmDangerAsync("Удаление моста", $"Удалить сетевой мост «{bridgeName}»?")) return;
-        await RunProtectedDeleteAsync($"Удаление моста {bridgeName}", bridgeName, (s, ct) => NetworkService.DeleteBridgeAsync(bridgeName, s, ct));
+        if (!await ConfirmDangerAsync(T("Delete bridge", "Удаление моста"), T($"Delete network bridge \"{bridgeName}\"?", $"Удалить сетевой мост «{bridgeName}»?"))) return;
+        await RunProtectedDeleteAsync(T($"Delete bridge {bridgeName}", $"Удаление моста {bridgeName}"), bridgeName, (s, ct) => NetworkService.DeleteBridgeAsync(bridgeName, s, ct));
     }
 
     private async Task DeleteVlanAsync(string vlanName)
     {
-        if (!await ConfirmDangerAsync("Удаление VLAN", $"Удалить VLAN-интерфейс «{vlanName}»?")) return;
-        await RunProtectedDeleteAsync($"Удаление VLAN {vlanName}", vlanName, (s, ct) => NetworkService.DeleteVlanAsync(vlanName, s, ct));
+        if (!await ConfirmDangerAsync(T("Delete VLAN", "Удаление VLAN"), T($"Delete VLAN interface \"{vlanName}\"?", $"Удалить VLAN-интерфейс «{vlanName}»?"))) return;
+        await RunProtectedDeleteAsync(T($"Delete VLAN {vlanName}", $"Удаление VLAN {vlanName}"), vlanName, (s, ct) => NetworkService.DeleteVlanAsync(vlanName, s, ct));
     }
 
     private async Task DeleteBondAsync(string bondName)
     {
-        if (!await ConfirmDangerAsync("Удаление Bond", $"Удалить Bond-интерфейс «{bondName}»?")) return;
-        await RunProtectedDeleteAsync($"Удаление Bond {bondName}", bondName, (s, ct) => NetworkService.DeleteBondAsync(bondName, s, ct));
+        if (!await ConfirmDangerAsync(T("Delete Bond", "Удаление Bond"), T($"Delete Bond interface \"{bondName}\"?", $"Удалить Bond-интерфейс «{bondName}»?"))) return;
+        await RunProtectedDeleteAsync(T($"Delete Bond {bondName}", $"Удаление Bond {bondName}"), bondName, (s, ct) => NetworkService.DeleteBondAsync(bondName, s, ct));
     }
 
     private async Task RunProtectedDeleteAsync(
@@ -1602,11 +1604,11 @@ else if (_backendLoading)
 
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Операция удаления завершилась ошибкой.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Delete operation failed.", "Операция удаления завершилась ошибкой."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add($"{title}: ожидается подтверждение.", Severity.Warning);
+            Snackbar.Add(T($"{title}: awaiting confirmation.", $"{title}: ожидается подтверждение."), Severity.Warning);
             InvalidateNetworkCaches();
             await LoadActiveTabAsync(forceReload: true);
         }
@@ -1700,10 +1702,10 @@ else if (_backendLoading)
             { x => x.Interfaces, manageable }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        IDialogReference dialog = await DialogService.ShowAsync<AddStaticRouteDialog>("Добавить статический маршрут", parameters, options);
+        IDialogReference dialog = await DialogService.ShowAsync<AddStaticRouteDialog>(T("Add static route", "Добавить статический маршрут"), parameters, options);
         if (await dialog.Result is { Canceled: false, Data: true })
         {
-            Snackbar.Add("Маршрут добавлен. Подтвердите изменения в баннере.", Severity.Warning);
+            Snackbar.Add(T("Route added. Confirm changes in the banner.", "Маршрут добавлен. Подтвердите изменения в баннере."), Severity.Warning);
             await LoadRoutesAndNeighborsAsync();
         }
     }
@@ -1711,14 +1713,14 @@ else if (_backendLoading)
     private async Task DeleteStaticRouteAsync(NetworkRouteInfo route)
     {
         if (string.IsNullOrWhiteSpace(route.InterfaceName)) return;
-        if (!await ConfirmDangerAsync("Удаление маршрута", $"Удалить постоянный маршрут {route.Destination} через {route.Gateway ?? "—"} ({route.InterfaceName})?"))
+        if (!await ConfirmDangerAsync(T("Delete route", "Удаление маршрута"), T($"Delete persistent route {route.Destination} via {route.Gateway ?? "—"} ({route.InterfaceName})?", $"Удалить постоянный маршрут {route.Destination} через {route.Gateway ?? "—"} ({route.InterfaceName})?")))
         {
             return;
         }
 
         var req = new NetworkRouteDeleteRequest(route.InterfaceName, route.Destination, route.Gateway, route.Metric);
         await RunProtectedDeleteAsync(
-            $"Удаление маршрута {route.Destination}",
+            T($"Delete route {route.Destination}", $"Удаление маршрута {route.Destination}"),
             route.InterfaceName,
             (s, ct) => NetworkService.RemoveStaticRouteAsync(req, s, ct));
     }
@@ -1734,11 +1736,11 @@ else if (_backendLoading)
             ModuleResult res = await NetworkService.FlushNeighborsAsync(null, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось очистить кэш соседей.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to flush neighbor cache.", "Не удалось очистить кэш соседей."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add("Кэш соседей ARP/NDP очищен", Severity.Success);
+            Snackbar.Add(T("ARP/NDP neighbor cache flushed", "Кэш соседей ARP/NDP очищен"), Severity.Success);
             await LoadRoutesAndNeighborsAsync();
         }
         finally
@@ -1817,11 +1819,11 @@ else if (_backendLoading)
             ModuleResult res = await NetworkService.SetHostnameAsync(_editHostname.Trim(), session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось изменить имя хоста.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to update hostname.", "Не удалось изменить имя хоста."), Severity.Error);
                 return;
             }
 
-            Snackbar.Add("Имя хоста обновлено", Severity.Success);
+            Snackbar.Add(T("Hostname updated", "Имя хоста обновлено"), Severity.Success);
             await LoadHostnameAndHostsAsync();
         }
         finally
@@ -1837,11 +1839,13 @@ else if (_backendLoading)
             { x => x.ExistingEntry, existing }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
-        string title = existing is null ? "Добавить запись /etc/hosts" : $"Изменить запись (строка {existing.LineNumber})";
+        string title = existing is null
+            ? T("Add /etc/hosts entry", "Добавить запись /etc/hosts")
+            : T($"Edit entry (line {existing.LineNumber})", $"Изменить запись (строка {existing.LineNumber})");
         IDialogReference dialog = await DialogService.ShowAsync<HostRecordDialog>(title, parameters, options);
         if (await dialog.Result is { Canceled: false, Data: true })
         {
-            Snackbar.Add("Файл /etc/hosts обновлён", Severity.Success);
+            Snackbar.Add(T("/etc/hosts updated", "Файл /etc/hosts обновлён"), Severity.Success);
             await LoadHostnameAndHostsAsync();
         }
     }
@@ -1858,7 +1862,7 @@ else if (_backendLoading)
                 .SetHostEntryEnabledAsync(entry.LineNumber, enabled, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось обновить запись /etc/hosts.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to update /etc/hosts entry.", "Не удалось обновить запись /etc/hosts."), Severity.Error);
                 return;
             }
 
@@ -1872,7 +1876,7 @@ else if (_backendLoading)
 
     private async Task DeleteHostEntryAsync(HostEntryRecord entry)
     {
-        if (!await ConfirmDangerAsync("Удаление записи /etc/hosts", $"Удалить запись {entry.IpAddress} ({string.Join(", ", entry.Hostnames)})?"))
+        if (!await ConfirmDangerAsync(T("Delete /etc/hosts entry", "Удаление записи /etc/hosts"), T($"Delete entry {entry.IpAddress} ({string.Join(", ", entry.Hostnames)})?", $"Удалить запись {entry.IpAddress} ({string.Join(", ", entry.Hostnames)})?")))
         {
             return;
         }
@@ -1887,12 +1891,12 @@ else if (_backendLoading)
                 .RemoveHostEntryAsync(entry.LineNumber, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                Snackbar.Add(res.ErrorMessage ?? "Не удалось удалить запись /etc/hosts.", Severity.Error);
+                Snackbar.Add(res.ErrorMessage ?? T("Failed to delete /etc/hosts entry.", "Не удалось удалить запись /etc/hosts."), Severity.Error);
                 return;
             }
 
             if (res.Value is not null) _hostsEntries = res.Value;
-            Snackbar.Add("Запись /etc/hosts удалена", Severity.Success);
+            Snackbar.Add(T("/etc/hosts entry deleted", "Запись /etc/hosts удалена"), Severity.Success);
         }
         finally
         {
@@ -1978,7 +1982,7 @@ else if (_backendLoading)
 
             if (!res.Succeeded)
             {
-                _streamError = res.ErrorMessage ?? "Ошибка запуска диагностики.";
+                _streamError = res.ErrorMessage ?? T("Failed to run diagnostics.", "Ошибка запуска диагностики.");
                 _streamErrorCode = res.ErrorCode;
             }
             else
@@ -1988,7 +1992,7 @@ else if (_backendLoading)
         }
         catch (OperationCanceledException)
         {
-            _streamOutput += "\n[Остановлено пользователем]";
+            _streamOutput += T("\n[Stopped by user]", "\n[Остановлено пользователем]");
         }
         catch (Exception ex)
         {
@@ -2025,7 +2029,7 @@ else if (_backendLoading)
 
             if (!res.Succeeded || res.Value is null)
             {
-                _dnsLookupError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _dnsLookupError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _dnsLookupErrorCode = res.ErrorCode;
                 return;
             }
@@ -2057,7 +2061,7 @@ else if (_backendLoading)
 
             if (!res.Succeeded || res.Value is null)
             {
-                _tcpCheckError = res.ErrorMessage ?? "Неизвестная ошибка.";
+                _tcpCheckError = res.ErrorMessage ?? T("Unknown error.", "Неизвестная ошибка.");
                 _tcpCheckErrorCode = res.ErrorCode;
                 return;
             }
@@ -2082,7 +2086,7 @@ else if (_backendLoading)
         var parameters = new DialogParameters<ConfirmDialog>
         {
             { x => x.ContentText, message },
-            { x => x.ButtonText, "Удалить" },
+            { x => x.ButtonText, T("Delete", "Удалить") },
             { x => x.Color, Color.Error }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true };

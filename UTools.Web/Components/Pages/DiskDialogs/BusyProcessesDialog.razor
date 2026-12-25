@@ -7,20 +7,20 @@
         <MudStack Spacing="2">
             <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
                 <MudText Typo="Typo.body2">
-                    Ресурс: <b class="utools-mono">@TargetOrDevicePath</b>
+                    @T("Resource: ", "Ресурс: ")<b class="utools-mono">@TargetOrDevicePath</b>
                 </MudText>
                 <MudButton Variant="Variant.Outlined"
                            Size="Size.Small"
                            StartIcon="@Icons.Material.Filled.Refresh"
                            OnClick="LoadAsync"
                            Disabled="_loading || _unmounting">
-                    Обновить
+                    @T("Refresh", "Обновить")
                 </MudButton>
             </MudStack>
 
             @if (_error is not null)
             {
-                <ErrorAlert Title="Ошибка проверки процессов" Code="_errorCode" Message="@_error" />
+                <ErrorAlert Title="@T("Failed to inspect busy processes", "Ошибка проверки процессов")" Code="_errorCode" Message="@_error" />
             }
 
             <MudTable T="DiskBusyProcessDto"
@@ -31,19 +31,19 @@
                       Outlined="true">
                 <HeaderContent>
                     <MudTh>PID</MudTh>
-                    <MudTh>Пользователь</MudTh>
-                    <MudTh>Процесс</MudTh>
-                    <MudTh>Доступ</MudTh>
+                    <MudTh>@T("User", "Пользователь")</MudTh>
+                    <MudTh>@T("Process", "Процесс")</MudTh>
+                    <MudTh>@T("Access", "Доступ")</MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="PID" Class="utools-mono">@context.Pid</MudTd>
-                    <MudTd DataLabel="Пользователь">@context.User</MudTd>
-                    <MudTd DataLabel="Процесс" Class="utools-mono"><b>@context.ProcessName</b></MudTd>
-                    <MudTd DataLabel="Доступ">@context.AccessKind</MudTd>
+                    <MudTd DataLabel="@T("User", "Пользователь")">@context.User</MudTd>
+                    <MudTd DataLabel="@T("Process", "Процесс")" Class="utools-mono"><b>@context.ProcessName</b></MudTd>
+                    <MudTd DataLabel="@T("Access", "Доступ")">@context.AccessKind</MudTd>
                 </RowTemplate>
                 <NoRecordsContent>
                     <MudText Typo="Typo.body2" Color="Color.Secondary">
-                        Активных процессов, удерживающих устройство, не найдено.
+                        @T("No active processes holding this device were found.", "Активных процессов, удерживающих устройство, не найдено.")
                     </MudText>
                 </NoRecordsContent>
             </MudTable>
@@ -51,26 +51,26 @@
             @if (AllowUnmountActions)
             {
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Ленивое размонтирование (<span class="utools-mono">umount -l</span>) сразу отключает точку монтирования из дерева каталогов и освобождает устройство после закрытия файлов процессами.
+                    @T("Lazy unmount (", "Ленивое размонтирование (")<span class="utools-mono">umount -l</span>@T(") immediately detaches the mount point from the directory tree and frees the device once processes close open files.", ") сразу отключает точку монтирования из дерева каталогов и освобождает устройство после закрытия файлов процессами.")
                 </MudText>
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="Close" Variant="Variant.Text" Disabled="_unmounting">Закрыть</MudButton>
+        <MudButton OnClick="Close" Variant="Variant.Text" Disabled="_unmounting">@T("Close", "Закрыть")</MudButton>
         @if (AllowUnmountActions && CanSudo)
         {
             <MudButton OnClick="@(() => TryUnmountAsync(lazy: false))"
                        Color="Color.Primary"
                        Variant="Variant.Outlined"
                        Disabled="_unmounting || _loading">
-                Повторить размонтирование
+                @T("Retry unmount", "Повторить размонтирование")
             </MudButton>
             <MudButton OnClick="@(() => TryUnmountAsync(lazy: true))"
                        Color="Color.Warning"
                        Variant="Variant.Filled"
                        Disabled="_unmounting || _loading">
-                Ленивое размонтирование
+                @T("Lazy unmount", "Ленивое размонтирование")
             </MudButton>
         }
     </DialogActions>
@@ -105,7 +105,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -118,7 +118,7 @@
                 await DiskService.GetBusyProcessesAsync(TargetOrDevicePath, session, _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Не удалось получить список процессов.";
+                _error = res.ErrorMessage ?? T("Failed to get process list.", "Не удалось получить список процессов.");
                 _errorCode = res.ErrorCode;
                 _processes = [];
                 return;
@@ -145,7 +145,7 @@
         UserExecutionSession? session = SessionState.Session;
         if (session is null)
         {
-            _error = "Сессия пользователя не активна.";
+            _error = T("User session is not active.", "Сессия пользователя не активна.");
             return;
         }
 
@@ -160,7 +160,7 @@
                 _disposeCts.Token);
             if (!res.Succeeded)
             {
-                _error = res.ErrorMessage ?? "Не удалось размонтировать.";
+                _error = res.ErrorMessage ?? T("Failed to unmount.", "Не удалось размонтировать.");
                 _errorCode = res.ErrorCode;
                 await LoadAsync();
                 return;

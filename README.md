@@ -35,14 +35,14 @@ UTools объединяет повседневные задачи админис
 
 ## Архитектура
 
-Решение `UTools.sln` состоит из 4 модулей со строгим односторонним направлением зависимостей:
+Решение `UTools.sln` состоит из 4 модулей со строгим односторонним направлением зависимостей (в релизном `.deb` `UTools.Web` и `UTools.Cli` объединены в единый бинарник `/usr/lib/utools/UTools.Web` с частичным IL-триммингом `TrimMode=partial`, а `/usr/bin/utools-cli` вызывает его с флагом `--cli`; веб-сервер настроен на минимальное потребление ОЗУ: Workstation GC, `HeapHardLimit=128 МиБ`, `GCConserveMemory=9`, `TieredCompilation=false`, `MALLOC_ARENA_MAX=2` и отключение THP для процесса):
 
 | Проект | Назначение |
 | :--- | :--- |
 | `UTools.CommandRunner` | Базовый слой безопасного запуска Linux-утилит, PTY-аутентификации (`su`/`sudo`), управления сессиями и атомарной работы с файлами. |
 | `UTools.Modules` | Единая библиотека C# API всех прикладных модулей (`SystemInfo`, `Users`, `Services`, `Packages`, `Network`, `Disks`, `Firewall`, `Backups`, `Shares`, `Logs`, `SystemSettings`). |
-| `UTools.Cli` (`utools-cli`) | Консольная утилита для автоматизации, диагностики и прогона самотестов с поддержкой `--json`. |
-| `UTools.Web` | Веб-интерфейс администрирования на ASP.NET Core Blazor Server (`InteractiveServer`, `MudBlazor`). |
+| `UTools.Cli` (`utools-cli`) | Консольная утилита для автоматизации, диагностики и прогона самотестов с поддержкой `--json` (точка входа `UToolsCliHost`, работает как standalone, так и через `UTools.Web --cli`). |
+| `UTools.Web` | Веб-интерфейс администрирования на ASP.NET Core Blazor Server (`InteractiveServer`, `MudBlazor`) и единый релизный хост для Web и CLI. |
 
 ## Установка
 

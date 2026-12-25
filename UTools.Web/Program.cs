@@ -22,6 +22,9 @@ using UTools.Modules.Users;
 using UTools.Web.Components;
 using UTools.Web.Services;
 
+UToolsHostBootstrap.TryDisableTransparentHugePages();
+ThreadPool.SetMinThreads(2, 2);
+
 UToolsStartupConfig startupConfig = UToolsHostBootstrap.ResolveStartupConfig(args);
 X509Certificate2? selfSignedCert = null;
 
@@ -30,14 +33,20 @@ var builder = WebApplication.CreateBuilder(args);
 if (startupConfig.UseHttps)
 {
     selfSignedCert = UToolsHostBootstrap.LoadOrCreateSelfSignedCertificate(startupConfig.BindAddress);
-    builder.WebHost.ConfigureKestrel(kestrel =>
+}
+
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    kestrel.Limits.MaxConcurrentConnections = 32;
+    kestrel.Limits.MaxConcurrentUpgradedConnections = 16;
+    if (selfSignedCert is not null)
     {
         kestrel.ConfigureHttpsDefaults(https =>
         {
             https.ServerCertificate = selfSignedCert;
         });
-    });
-}
+    }
+});
 
 builder.WebHost.UseUrls(startupConfig.Url);
 
@@ -181,9 +190,16 @@ app.MapGet("/api/logs/download/{token}", async (
     using IDisposable downloadScope = ticketService.BeginDownloadScope();
     try
     {
-        using var zipBuffer = new MemoryStream();
+        string tempZipPath = Path.Combine(Path.GetTempPath(), $"utools-logs-{Guid.NewGuid():N}.zip");
+        await using var zipFile = new FileStream(
+            tempZipPath,
+            FileMode.CreateNew,
+            FileAccess.ReadWrite,
+            FileShare.None,
+            bufferSize: 65536,
+            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         ModuleResult<LogArchiveMetaDto> exportRes = await logService
-            .BuildExportArchiveAsync(exportRequest, zipBuffer, clonedSession, context.RequestAborted);
+            .BuildExportArchiveAsync(exportRequest, zipFile, clonedSession, context.RequestAborted);
         if (!exportRes.Succeeded || exportRes.Value is null)
         {
             string err = exportRes.ErrorMessage ?? "Не удалось сформировать архив логов.";
@@ -202,10 +218,10 @@ app.MapGet("/api/logs/download/{token}", async (
         var contentDisposition = new ContentDispositionHeaderValue("attachment");
         contentDisposition.SetHttpFileName(meta.FileName);
         context.Response.Headers.ContentDisposition = contentDisposition.ToString();
-        context.Response.ContentLength = zipBuffer.Length;
+        context.Response.ContentLength = zipFile.Length;
 
-        zipBuffer.Position = 0;
-        await zipBuffer.CopyToAsync(context.Response.Body, context.RequestAborted);
+        zipFile.Position = 0;
+        await zipFile.CopyToAsync(context.Response.Body, context.RequestAborted);
         return Results.Empty;
     }
     finally

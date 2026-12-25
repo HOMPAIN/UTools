@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime;
 using UTools.Modules.Backups;
 using UTools.Modules.Disks;
 using UTools.Modules.Firewall;
@@ -42,6 +43,7 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
     private readonly Lock _sync = new();
     private UToolsOperatingMode _effectiveMode;
     private DateTimeOffset? _idleSinceUtc;
+    private DateTimeOffset? _pendingIdleCompactAtUtc;
     private bool _waitingForBackgroundTasks;
     private bool _stopRequested;
 
@@ -116,6 +118,11 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
         lock (_sync)
         {
             int activeAuth = CountActiveAuthenticatedLocked();
+            if (activeAuth > 0 || !_circuits.IsEmpty)
+            {
+                _pendingIdleCompactAtUtc = null;
+            }
+
             if (activeAuth > 0)
             {
                 _idleSinceUtc = null;
@@ -139,6 +146,11 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
 
         lock (_sync)
         {
+            if (_circuits.IsEmpty)
+            {
+                _pendingIdleCompactAtUtc = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3);
+            }
+
             if (CountActiveAuthenticatedLocked() == 0 && _effectiveMode == UToolsOperatingMode.OneShot && _idleSinceUtc is null)
             {
                 _idleSinceUtc = DateTimeOffset.UtcNow;
@@ -265,12 +277,54 @@ public sealed class UToolsLifecycleMonitor : BackgroundService
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
                 EvaluateAutoShutdown();
+                EvaluateIdleGcCompaction();
             }
         }
         catch (OperationCanceledException)
         {
             // Host is shutting down.
         }
+    }
+
+    private void EvaluateIdleGcCompaction()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        lock (_sync)
+        {
+            if (_stopRequested ||
+                _pendingIdleCompactAtUtc is null ||
+                now < _pendingIdleCompactAtUtc.Value ||
+                !_circuits.IsEmpty)
+            {
+                return;
+            }
+        }
+
+        if (GetActiveBackgroundTasks().Count > 0)
+        {
+            lock (_sync)
+            {
+                if (_pendingIdleCompactAtUtc is not null && _circuits.IsEmpty && !_stopRequested)
+                {
+                    _pendingIdleCompactAtUtc = now + TimeSpan.FromSeconds(10);
+                }
+            }
+
+            return;
+        }
+
+        lock (_sync)
+        {
+            if (_stopRequested || !_circuits.IsEmpty || _pendingIdleCompactAtUtc is null)
+            {
+                return;
+            }
+
+            _pendingIdleCompactAtUtc = null;
+        }
+
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
     private void EvaluateAutoShutdown()

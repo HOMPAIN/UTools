@@ -3,7 +3,7 @@
 @inject WebSessionState SessionState
 @inject NavigationManager Navigation
 
-<MudThemeProvider Theme="_theme" @bind-IsDarkMode="_isDarkMode" />
+<MudThemeProvider Theme="SharedTheme" @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
@@ -73,7 +73,7 @@ else
     private static readonly string[] SystemFontStack =
         ["system-ui", "-apple-system", "Segoe UI", "Ubuntu", "Cantarell", "Noto Sans", "Helvetica Neue", "Arial", "sans-serif"];
 
-    private readonly MudTheme _theme = new()
+    private static readonly MudTheme SharedTheme = new()
     {
         PaletteLight = new PaletteLight
         {

@@ -5,6 +5,7 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+    <TieredCompilation>false</TieredCompilation>
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 

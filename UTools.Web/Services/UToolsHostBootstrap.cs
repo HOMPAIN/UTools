@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using UTools.Modules.SystemSettings;
@@ -23,6 +24,30 @@ public sealed record UToolsStartupConfig(
 public static class UToolsHostBootstrap
 {
     private const string CertificateFileName = "utools-selfsigned.pfx";
+    private const int LinuxPrSetThpDisable = 41;
+
+    [DllImport("libc", EntryPoint = "prctl", SetLastError = true)]
+    private static extern int LinuxPrctl(int option, ulong arg2, ulong arg3, ulong arg4, ulong arg5);
+
+    /// <summary>
+    /// Best-effort per-process disable of Transparent Huge Pages on Linux to prevent 2 MiB rounding inflation.
+    /// </summary>
+    public static void TryDisableTransparentHugePages()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        try
+        {
+            _ = LinuxPrctl(LinuxPrSetThpDisable, 1, 0, 0, 0);
+        }
+        catch
+        {
+            // Ignore if libc/prctl is unavailable or blocked by seccomp.
+        }
+    }
 
     public static UToolsStartupConfig ResolveStartupConfig(string[] args)
     {

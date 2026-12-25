@@ -192,6 +192,7 @@ case "$CMD" in
         export UTOOLS_BIND_ADDRESS UTOOLS_PORT UTOOLS_HTTPS UTOOLS_MODE ASPNETCORE_ENVIRONMENT
         export DOTNET_EnableDiagnostics="${DOTNET_EnableDiagnostics:-0}"
         export DOTNET_GCConserveMemory="${DOTNET_GCConserveMemory:-9}"
+        export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
         export ASPNETCORE_URLS="$TARGET_URL"
         export ASPNETCORE_CONTENTROOT="/usr/lib/utools"
         cd /usr/lib/utools
@@ -217,6 +218,7 @@ case "$CMD" in
             export UTOOLS_BIND_ADDRESS UTOOLS_PORT UTOOLS_HTTPS UTOOLS_MODE ASPNETCORE_ENVIRONMENT
             export DOTNET_EnableDiagnostics="${DOTNET_EnableDiagnostics:-0}"
             export DOTNET_GCConserveMemory="${DOTNET_GCConserveMemory:-9}"
+            export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
             export ASPNETCORE_URLS="$TARGET_URL"
             export ASPNETCORE_CONTENTROOT="/usr/lib/utools"
             nohup "$WEB_BIN" >>"$LOG_FILE" 2>&1 </dev/null &

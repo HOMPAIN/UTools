@@ -11,6 +11,7 @@ WorkingDirectory=/usr/lib/utools
 Environment=HOME=/var/lib/utools
 Environment=DOTNET_CLI_HOME=/var/lib/utools
 Environment=DOTNET_EnableDiagnostics=0
+Environment=DOTNET_GCConserveMemory=9
 Environment=ASPNETCORE_CONTENTROOT=/usr/lib/utools
 Environment=ASPNETCORE_ENVIRONMENT=Production
 Environment=ASPNETCORE_URLS=http://0.0.0.0:5080

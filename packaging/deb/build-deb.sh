@@ -104,6 +104,9 @@ dotnet publish "$REPO_ROOT/UTools.Cli/UTools.Cli.csproj" \
     -c Release \
     -r "$RID" \
     --self-contained true \
+    -p:PublishSingleFile=false \
+    -p:PublishDocumentationFile=false \
+    -p:SatelliteResourceLanguages=ru \
     -p:DebugType=none \
     -p:DebugSymbols=false \
     -p:Version="$DOTNET_VERSION" \
@@ -114,6 +117,9 @@ dotnet publish "$REPO_ROOT/UTools.Web/UTools.Web.csproj" \
     -c Release \
     -r "$RID" \
     --self-contained true \
+    -p:PublishSingleFile=false \
+    -p:PublishDocumentationFile=false \
+    -p:SatelliteResourceLanguages=ru \
     -p:DebugType=none \
     -p:DebugSymbols=false \
     -p:Version="$DOTNET_VERSION" \
@@ -135,7 +141,13 @@ cp -a "$PUB_WEB/." "$STAGE/usr/lib/utools/"
 
 rm -f \
     "$STAGE/usr/lib/utools/appsettings.Development.json" \
-    "$STAGE/usr/lib/utools/web.config"
+    "$STAGE/usr/lib/utools/web.config" \
+    "$STAGE/usr/lib/utools/createdump" \
+    "$STAGE/usr/lib/utools/libmscordaccore.so" \
+    "$STAGE/usr/lib/utools/libmscordbi.so" \
+    "$STAGE/usr/lib/utools/libcoreclrtraceptprovider.so" \
+    "$STAGE/usr/lib/utools/"*.pdb \
+    "$STAGE/usr/lib/utools/"*.xml
 
 ln -s /usr/lib/utools/utools-cli "$STAGE/usr/bin/utools-cli"
 
@@ -196,12 +208,14 @@ OUT_DEB="$OUTPUT_DIR/utools_${DEB_VERSION}_${ARCH}.deb"
 rm -f "$OUT_DEB" "$OUT_DEB.sha256"
 
 echo "Building $OUT_DEB..."
-dpkg-deb --build --root-owner-group "$STAGE" "$OUT_DEB"
+dpkg-deb -Zxz -z9 --build --root-owner-group "$STAGE" "$OUT_DEB"
 
 (
     cd "$OUTPUT_DIR"
     sha256sum "$(basename "$OUT_DEB")" > "$(basename "$OUT_DEB").sha256"
 )
 
+echo "Package file size:"
+ls -lh "$OUT_DEB"
 echo "Package metadata:"
 dpkg-deb --info "$OUT_DEB"

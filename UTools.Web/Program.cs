@@ -42,7 +42,12 @@ if (startupConfig.UseHttps)
 builder.WebHost.UseUrls(startupConfig.Url);
 
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+    .AddInteractiveServerComponents(options =>
+    {
+        options.DisconnectedCircuitMaxRetained = 5;
+        options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromSeconds(30);
+        options.MaxBufferedUnacknowledgedRenderBatches = 5;
+    });
 
 builder.Services.AddMudServices();
 

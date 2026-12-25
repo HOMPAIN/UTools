@@ -521,213 +521,244 @@ public sealed class LinuxLogManagementService : ILogManagementService
         int filesCount = 0;
         int totalLogLines = 0;
         string fileName;
+        Action<ZipArchive> populate;
+
+        switch (request.Mode)
+        {
+            case LogExportMode.FilteredList:
+            {
+                LogQueryRequest query = request.FilterQuery ?? new LogQueryRequest();
+                fileName = $"utools-logs-{hostToken}-{stamp}.zip";
+
+                ModuleResult<LogQueryResultDto> queryRes = await QueryLogsAsync(query, session, ct).ConfigureAwait(false);
+                if (!queryRes.Succeeded || queryRes.Value is null)
+                {
+                    return ModuleResult<LogArchiveMetaDto>.Fail(queryRes.ErrorCode, queryRes.ErrorMessage ?? "Не удалось получить записи журнала для экспорта.");
+                }
+
+                string sysSummary = await BuildSystemSummaryTextAsync(session, extended: false, ct).ConfigureAwait(false);
+                List<JournalLogEntryDto> chronological = queryRes.Value.Entries.Reverse().ToList();
+                totalLogLines += chronological.Count;
+
+                var ctxSb = new StringBuilder();
+                ctxSb.AppendLine(sysSummary);
+                ctxSb.AppendLine();
+                ctxSb.AppendLine("=== Применённые фильтры ===");
+                ctxSb.AppendLine($"Пресет: {query.Preset}");
+                ctxSb.AppendLine($"Уровень не ниже: {query.MaxPriority} ({LogsConfigCodec.FormatLogLevel(query.MaxPriority)})");
+                ctxSb.AppendLine($"Служба/источник: {(string.IsNullOrWhiteSpace(query.UnitOrSource) ? "Все" : query.UnitOrSource)}");
+                ctxSb.AppendLine($"Период: {query.TimeScope}");
+                ctxSb.AppendLine($"Поиск по тексту: {(string.IsNullOrWhiteSpace(query.SearchText) ? "—" : query.SearchText)}");
+                ctxSb.AppendLine($"Лимит строк: {query.Limit}");
+                ctxSb.AppendLine($"Выгружено строк: {chronological.Count}");
+                if (!string.IsNullOrWhiteSpace(queryRes.Value.InfoNotice))
+                {
+                    ctxSb.AppendLine($"Примечание: {queryRes.Value.InfoNotice}");
+                }
+
+                string ctxText = ctxSb.ToString();
+                string filteredLogText = FormatLogEntriesText(chronological, queryRes.Value.InfoNotice);
+                string filteredJsonlText = FormatLogEntriesJsonl(chronological);
+
+                filesCount = 3;
+                populate = zip =>
+                {
+                    WriteZipTextEntry(zip, "00-context-summary.txt", ctxText);
+                    WriteZipTextEntry(zip, "01-filtered-logs.log", filteredLogText);
+                    WriteZipTextEntry(zip, "02-filtered-logs.jsonl", filteredJsonlText);
+                };
+                break;
+            }
+
+            case LogExportMode.AiDiagnosticBundle:
+            {
+                LogQueryRequest query = request.FilterQuery ?? new LogQueryRequest();
+                fileName = $"utools-ai-diag-{hostToken}-{stamp}.zip";
+
+                string sysSummary = await BuildSystemSummaryTextAsync(session, extended: true, ct).ConfigureAwait(false);
+                var selectedTask = QueryLogsAsync(query, session, ct);
+                var errorsTask = QueryLogsAsync(new LogQueryRequest(LogFilterPreset.ErrorsOnly, JournalLogLevel.Error, null, LogTimeScope.CurrentBoot, null, 500), session, ct);
+                var warningsTask = QueryLogsAsync(new LogQueryRequest(LogFilterPreset.All, JournalLogLevel.Warning, null, LogTimeScope.CurrentBoot, null, 500), session, ct);
+                var kernelTask = QueryLogsAsync(new LogQueryRequest(LogFilterPreset.KernelAndHardware, JournalLogLevel.Debug, null, LogTimeScope.CurrentBoot, null, 400), session, ct);
+                var prevBootTask = QueryLogsAsync(new LogQueryRequest(LogFilterPreset.PreviousBoot, JournalLogLevel.Debug, null, LogTimeScope.PreviousBoot, null, 300), session, ct);
+                var dumpsTask = GetCoredumpsAsync(session, ct);
+
+                await Task.WhenAll(selectedTask, errorsTask, warningsTask, kernelTask, prevBootTask, dumpsTask).ConfigureAwait(false);
+
+                List<JournalLogEntryDto> sel = selectedTask.Result.Value?.Entries.Reverse().ToList() ?? [];
+                List<JournalLogEntryDto> errs = errorsTask.Result.Value?.Entries.Reverse().ToList() ?? [];
+                List<JournalLogEntryDto> warns = warningsTask.Result.Value?.Entries.Reverse().ToList() ?? [];
+                List<JournalLogEntryDto> kern = kernelTask.Result.Value?.Entries.Reverse().ToList() ?? [];
+                List<JournalLogEntryDto> prev = prevBootTask.Result.Value?.Entries.Reverse().ToList() ?? [];
+
+                totalLogLines += sel.Count + errs.Count + warns.Count + kern.Count + prev.Count;
+
+                var readmeSb = new StringBuilder();
+                readmeSb.AppendLine("UTools Diagnostic Bundle for AI Agent Analysis");
+                readmeSb.AppendLine("==============================================");
+                readmeSb.AppendLine("All .log and .jsonl files are ordered chronologically (oldest -> newest).");
+                readmeSb.AppendLine();
+                readmeSb.AppendLine("Contents:");
+                readmeSb.AppendLine($"  00-README-FOR-AI-AGENT.txt  - This index and system summary");
+                readmeSb.AppendLine($"  01-selected-filter.log      - Currently selected view ({sel.Count} lines)");
+                readmeSb.AppendLine($"  01-selected-filter.jsonl    - Same entries in JSON Lines format");
+                readmeSb.AppendLine($"  02-current-boot-errors.log  - Current boot errors, err..emerg ({errs.Count} lines)");
+                readmeSb.AppendLine($"  03-current-boot-warnings.log - Current boot warnings & errors ({warns.Count} lines)");
+                readmeSb.AppendLine($"  04-kernel-hardware.log      - Kernel & hardware messages ({kern.Count} lines)");
+                readmeSb.AppendLine($"  05-previous-boot-tail.log   - End of previous boot ({prev.Count} lines)");
+                readmeSb.AppendLine($"  06-crash-dumps.txt          - coredumpctl summary and recent crash details");
+                readmeSb.AppendLine();
+                readmeSb.AppendLine(sysSummary);
+
+                string readmeText = readmeSb.ToString();
+                string selLogText = FormatLogEntriesText(sel, selectedTask.Result.Value?.InfoNotice ?? selectedTask.Result.ErrorMessage);
+                string selJsonlText = FormatLogEntriesJsonl(sel);
+                string errsLogText = FormatLogEntriesText(errs, errorsTask.Result.Value?.InfoNotice ?? errorsTask.Result.ErrorMessage);
+                string warnsLogText = FormatLogEntriesText(warns, warningsTask.Result.Value?.InfoNotice ?? warningsTask.Result.ErrorMessage);
+                string kernLogText = FormatLogEntriesText(kern, kernelTask.Result.Value?.InfoNotice ?? kernelTask.Result.ErrorMessage);
+                string prevLogText = FormatLogEntriesText(prev, prevBootTask.Result.Value?.InfoNotice ?? "Предыдущий запуск недоступен.");
+                string crashReport = await BuildCrashBundleTextAsync(dumpsTask.Result.Value ?? [], session, ct).ConfigureAwait(false);
+
+                filesCount = 8;
+                populate = zip =>
+                {
+                    WriteZipTextEntry(zip, "00-README-FOR-AI-AGENT.txt", readmeText);
+                    WriteZipTextEntry(zip, "01-selected-filter.log", selLogText);
+                    WriteZipTextEntry(zip, "01-selected-filter.jsonl", selJsonlText);
+                    WriteZipTextEntry(zip, "02-current-boot-errors.log", errsLogText);
+                    WriteZipTextEntry(zip, "03-current-boot-warnings.log", warnsLogText);
+                    WriteZipTextEntry(zip, "04-kernel-hardware.log", kernLogText);
+                    WriteZipTextEntry(zip, "05-previous-boot-tail.log", prevLogText);
+                    WriteZipTextEntry(zip, "06-crash-dumps.txt", crashReport);
+                };
+                break;
+            }
+
+            case LogExportMode.EntryContext:
+            {
+                if (request.ContextQuery is null)
+                {
+                    return ModuleResult<LogArchiveMetaDto>.Fail(ModuleErrorCode.ValidationError, "Не указаны параметры целевого события.");
+                }
+
+                fileName = $"utools-event-context-{hostToken}-{stamp}.zip";
+                ModuleResult<LogContextResultDto> ctxRes = await GetEntryContextAsync(request.ContextQuery, session, ct).ConfigureAwait(false);
+                if (!ctxRes.Succeeded || ctxRes.Value is null)
+                {
+                    return ModuleResult<LogArchiveMetaDto>.Fail(ctxRes.ErrorCode, ctxRes.ErrorMessage ?? "Не удалось получить контекст события для экспорта.");
+                }
+
+                var targetSb = new StringBuilder();
+                if (ctxRes.Value.TargetEntry is { } t)
+                {
+                    targetSb.AppendLine("=== Целевое событие ===");
+                    targetSb.AppendLine($"Время (UTC): {t.TimestampUtc:yyyy-MM-dd HH:mm:ss.fffzzz}");
+                    targetSb.AppendLine($"Важность: {t.Priority} ({LogsConfigCodec.FormatLogLevel(t.Priority)})");
+                    targetSb.AppendLine($"Источник: {t.SourceDisplay}");
+                    targetSb.AppendLine($"Юнит: {t.UnitName ?? "—"}");
+                    targetSb.AppendLine($"Syslog ID: {t.SyslogIdentifier ?? "—"}");
+                    targetSb.AppendLine($"PID / UID: {t.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"} / {t.Uid?.ToString(CultureInfo.InvariantCulture) ?? "—"}");
+                    targetSb.AppendLine($"Программа: {t.ExecutablePath ?? "—"}");
+                    targetSb.AppendLine($"Команда: {t.CommandLine ?? "—"}");
+                    targetSb.AppendLine($"Boot ID: {t.BootId ?? "—"}");
+                    targetSb.AppendLine();
+                    targetSb.AppendLine(t.Message);
+                }
+                else
+                {
+                    targetSb.AppendLine("Целевое событие не найдено в окне контекста.");
+                }
+
+                totalLogLines += ctxRes.Value.Entries.Count;
+                string targetText = targetSb.ToString();
+                string surroundingLogText = FormatLogEntriesText(ctxRes.Value.Entries, null);
+                string surroundingJsonlText = FormatLogEntriesJsonl(ctxRes.Value.Entries);
+
+                filesCount = 3;
+                populate = zip =>
+                {
+                    WriteZipTextEntry(zip, "00-target-event.txt", targetText);
+                    WriteZipTextEntry(zip, "01-surrounding-events.log", surroundingLogText);
+                    WriteZipTextEntry(zip, "01-surrounding-events.jsonl", surroundingJsonlText);
+                };
+                break;
+            }
+
+            case LogExportMode.CoredumpReport:
+            {
+                if (request.CoredumpPid is not { } pid || pid <= 0)
+                {
+                    return ModuleResult<LogArchiveMetaDto>.Fail(ModuleErrorCode.ValidationError, "Не указан корректный PID дампа падения.");
+                }
+
+                fileName = $"utools-crash-pid{pid.ToString(CultureInfo.InvariantCulture)}-{stamp}.zip";
+                ModuleResult<CoredumpDetailsDto> dumpRes = await GetCoredumpDetailsAsync(pid, request.CoredumpTimestampUtc, session, ct).ConfigureAwait(false);
+                if (!dumpRes.Succeeded || dumpRes.Value is null)
+                {
+                    return ModuleResult<LogArchiveMetaDto>.Fail(dumpRes.ErrorCode, dumpRes.ErrorMessage ?? "Не удалось получить отчёт о падении для экспорта.");
+                }
+
+                DateTimeOffset center = request.CoredumpTimestampUtc ?? dumpRes.Value.Summary.TimestampUtc;
+                ModuleResult<LogContextResultDto> logsRes = await GetEntryContextAsync(
+                    new LogContextRequest(center, Cursor: null, BootId: null, SurroundingLines: 100),
+                    session,
+                    ct).ConfigureAwait(false);
+
+                IReadOnlyList<JournalLogEntryDto> around = logsRes.Value?.Entries ?? [];
+                totalLogLines += around.Count;
+
+                string rawInfoText = dumpRes.Value.RawInfoText;
+                string aroundLogText = FormatLogEntriesText(around, logsRes.ErrorMessage);
+
+                filesCount = 2;
+                populate = zip =>
+                {
+                    WriteZipTextEntry(zip, "00-coredump-info.txt", rawInfoText);
+                    WriteZipTextEntry(zip, "01-logs-around-crash.log", aroundLogText);
+                };
+                break;
+            }
+
+            default:
+                return ModuleResult<LogArchiveMetaDto>.Fail(ModuleErrorCode.ValidationError, "Неизвестный режим экспорта логов.");
+        }
+
+        long archiveSize = await WriteArchiveAsync(destination, populate, ct).ConfigureAwait(false);
+
+        return ModuleResult<LogArchiveMetaDto>.Ok(new LogArchiveMetaDto(
+            FileName: fileName,
+            SizeBytes: archiveSize,
+            IncludedFilesCount: filesCount,
+            TotalLogLines: totalLogLines));
+    }
+
+    private static async Task<long> WriteArchiveAsync(
+        Stream destination,
+        Action<ZipArchive> populate,
+        CancellationToken ct)
+    {
+        if (destination.CanSeek)
+        {
+            long startPosition = destination.Position;
+            using (var zip = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                populate(zip);
+            }
+
+            await destination.FlushAsync(ct).ConfigureAwait(false);
+            return destination.Position - startPosition;
+        }
 
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
-            switch (request.Mode)
-            {
-                case LogExportMode.FilteredList:
-                {
-                    LogQueryRequest query = request.FilterQuery ?? new LogQueryRequest();
-                    fileName = $"utools-logs-{hostToken}-{stamp}.zip";
-
-                    ModuleResult<LogQueryResultDto> queryRes = await QueryLogsAsync(query, session, ct).ConfigureAwait(false);
-                    if (!queryRes.Succeeded || queryRes.Value is null)
-                    {
-                        return ModuleResult<LogArchiveMetaDto>.Fail(queryRes.ErrorCode, queryRes.ErrorMessage ?? "Не удалось получить записи журнала для экспорта.");
-                    }
-
-                    string sysSummary = await BuildSystemSummaryTextAsync(session, extended: false, ct).ConfigureAwait(false);
-                    List<JournalLogEntryDto> chronological = queryRes.Value.Entries.Reverse().ToList();
-                    totalLogLines += chronological.Count;
-
-                    var ctxSb = new StringBuilder();
-                    ctxSb.AppendLine(sysSummary);
-                    ctxSb.AppendLine();
-                    ctxSb.AppendLine("=== Применённые фильтры ===");
-                    ctxSb.AppendLine($"Пресет: {query.Preset}");
-                    ctxSb.AppendLine($"Уровень не ниже: {query.MaxPriority} ({LogsConfigCodec.FormatLogLevel(query.MaxPriority)})");
-                    ctxSb.AppendLine($"Служба/источник: {(string.IsNullOrWhiteSpace(query.UnitOrSource) ? "Все" : query.UnitOrSource)}");
-                    ctxSb.AppendLine($"Период: {query.TimeScope}");
-                    ctxSb.AppendLine($"Поиск по тексту: {(string.IsNullOrWhiteSpace(query.SearchText) ? "—" : query.SearchText)}");
-                    ctxSb.AppendLine($"Лимит строк: {query.Limit}");
-                    ctxSb.AppendLine($"Выгружено строк: {chronological.Count}");
-                    if (!string.IsNullOrWhiteSpace(queryRes.Value.InfoNotice))
-                    {
-                        ctxSb.AppendLine($"Примечание: {queryRes.Value.InfoNotice}");
-                    }
-
-                    WriteZipTextEntry(zip, "00-context-summary.txt", ctxSb.ToString());
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "01-filtered-logs.log", FormatLogEntriesText(chronological, queryRes.Value.InfoNotice));
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "02-filtered-logs.jsonl", FormatLogEntriesJsonl(chronological));
-                    filesCount++;
-                    break;
-                }
-
-                case LogExportMode.AiDiagnosticBundle:
-                {
-                    LogQueryRequest query = request.FilterQuery ?? new LogQueryRequest();
-                    fileName = $"utools-ai-diag-{hostToken}-{stamp}.zip";
-
-                    string sysSummary = await BuildSystemSummaryTextAsync(session, extended: true, ct).ConfigureAwait(false);
-                    var selectedTask = QueryLogsAsync(query, session, ct);
-                    var errorsTask = QueryLogsAsync(new LogQueryRequest(LogFilterPreset.ErrorsOnly, JournalLogLevel.Error, null, LogTimeScope.CurrentBoot, null, 500), session, ct);
-                    var warningsTask = QueryLogsAsync(new LogQueryRequest(LogFilterPreset.All, JournalLogLevel.Warning, null, LogTimeScope.CurrentBoot, null, 500), session, ct);
-                    var kernelTask = QueryLogsAsync(new LogQueryRequest(LogFilterPreset.KernelAndHardware, JournalLogLevel.Debug, null, LogTimeScope.CurrentBoot, null, 400), session, ct);
-                    var prevBootTask = QueryLogsAsync(new LogQueryRequest(LogFilterPreset.PreviousBoot, JournalLogLevel.Debug, null, LogTimeScope.PreviousBoot, null, 300), session, ct);
-                    var dumpsTask = GetCoredumpsAsync(session, ct);
-
-                    await Task.WhenAll(selectedTask, errorsTask, warningsTask, kernelTask, prevBootTask, dumpsTask).ConfigureAwait(false);
-
-                    List<JournalLogEntryDto> sel = selectedTask.Result.Value?.Entries.Reverse().ToList() ?? [];
-                    List<JournalLogEntryDto> errs = errorsTask.Result.Value?.Entries.Reverse().ToList() ?? [];
-                    List<JournalLogEntryDto> warns = warningsTask.Result.Value?.Entries.Reverse().ToList() ?? [];
-                    List<JournalLogEntryDto> kern = kernelTask.Result.Value?.Entries.Reverse().ToList() ?? [];
-                    List<JournalLogEntryDto> prev = prevBootTask.Result.Value?.Entries.Reverse().ToList() ?? [];
-
-                    totalLogLines += sel.Count + errs.Count + warns.Count + kern.Count + prev.Count;
-
-                    var readmeSb = new StringBuilder();
-                    readmeSb.AppendLine("UTools Diagnostic Bundle for AI Agent Analysis");
-                    readmeSb.AppendLine("==============================================");
-                    readmeSb.AppendLine("All .log and .jsonl files are ordered chronologically (oldest -> newest).");
-                    readmeSb.AppendLine();
-                    readmeSb.AppendLine("Contents:");
-                    readmeSb.AppendLine($"  00-README-FOR-AI-AGENT.txt  - This index and system summary");
-                    readmeSb.AppendLine($"  01-selected-filter.log      - Currently selected view ({sel.Count} lines)");
-                    readmeSb.AppendLine($"  01-selected-filter.jsonl    - Same entries in JSON Lines format");
-                    readmeSb.AppendLine($"  02-current-boot-errors.log  - Current boot errors, err..emerg ({errs.Count} lines)");
-                    readmeSb.AppendLine($"  03-current-boot-warnings.log - Current boot warnings & errors ({warns.Count} lines)");
-                    readmeSb.AppendLine($"  04-kernel-hardware.log      - Kernel & hardware messages ({kern.Count} lines)");
-                    readmeSb.AppendLine($"  05-previous-boot-tail.log   - End of previous boot ({prev.Count} lines)");
-                    readmeSb.AppendLine($"  06-crash-dumps.txt          - coredumpctl summary and recent crash details");
-                    readmeSb.AppendLine();
-                    readmeSb.AppendLine(sysSummary);
-
-                    WriteZipTextEntry(zip, "00-README-FOR-AI-AGENT.txt", readmeSb.ToString());
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "01-selected-filter.log", FormatLogEntriesText(sel, selectedTask.Result.Value?.InfoNotice ?? selectedTask.Result.ErrorMessage));
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "01-selected-filter.jsonl", FormatLogEntriesJsonl(sel));
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "02-current-boot-errors.log", FormatLogEntriesText(errs, errorsTask.Result.Value?.InfoNotice ?? errorsTask.Result.ErrorMessage));
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "03-current-boot-warnings.log", FormatLogEntriesText(warns, warningsTask.Result.Value?.InfoNotice ?? warningsTask.Result.ErrorMessage));
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "04-kernel-hardware.log", FormatLogEntriesText(kern, kernelTask.Result.Value?.InfoNotice ?? kernelTask.Result.ErrorMessage));
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "05-previous-boot-tail.log", FormatLogEntriesText(prev, prevBootTask.Result.Value?.InfoNotice ?? "Предыдущий запуск недоступен."));
-                    filesCount++;
-
-                    string crashReport = await BuildCrashBundleTextAsync(dumpsTask.Result.Value ?? [], session, ct).ConfigureAwait(false);
-                    WriteZipTextEntry(zip, "06-crash-dumps.txt", crashReport);
-                    filesCount++;
-                    break;
-                }
-
-                case LogExportMode.EntryContext:
-                {
-                    if (request.ContextQuery is null)
-                    {
-                        return ModuleResult<LogArchiveMetaDto>.Fail(ModuleErrorCode.ValidationError, "Не указаны параметры целевого события.");
-                    }
-
-                    fileName = $"utools-event-context-{hostToken}-{stamp}.zip";
-                    ModuleResult<LogContextResultDto> ctxRes = await GetEntryContextAsync(request.ContextQuery, session, ct).ConfigureAwait(false);
-                    if (!ctxRes.Succeeded || ctxRes.Value is null)
-                    {
-                        return ModuleResult<LogArchiveMetaDto>.Fail(ctxRes.ErrorCode, ctxRes.ErrorMessage ?? "Не удалось получить контекст события для экспорта.");
-                    }
-
-                    var targetSb = new StringBuilder();
-                    if (ctxRes.Value.TargetEntry is { } t)
-                    {
-                        targetSb.AppendLine("=== Целевое событие ===");
-                        targetSb.AppendLine($"Время (UTC): {t.TimestampUtc:yyyy-MM-dd HH:mm:ss.fffzzz}");
-                        targetSb.AppendLine($"Важность: {t.Priority} ({LogsConfigCodec.FormatLogLevel(t.Priority)})");
-                        targetSb.AppendLine($"Источник: {t.SourceDisplay}");
-                        targetSb.AppendLine($"Юнит: {t.UnitName ?? "—"}");
-                        targetSb.AppendLine($"Syslog ID: {t.SyslogIdentifier ?? "—"}");
-                        targetSb.AppendLine($"PID / UID: {t.Pid?.ToString(CultureInfo.InvariantCulture) ?? "—"} / {t.Uid?.ToString(CultureInfo.InvariantCulture) ?? "—"}");
-                        targetSb.AppendLine($"Программа: {t.ExecutablePath ?? "—"}");
-                        targetSb.AppendLine($"Команда: {t.CommandLine ?? "—"}");
-                        targetSb.AppendLine($"Boot ID: {t.BootId ?? "—"}");
-                        targetSb.AppendLine();
-                        targetSb.AppendLine(t.Message);
-                    }
-                    else
-                    {
-                        targetSb.AppendLine("Целевое событие не найдено в окне контекста.");
-                    }
-
-                    totalLogLines += ctxRes.Value.Entries.Count;
-                    WriteZipTextEntry(zip, "00-target-event.txt", targetSb.ToString());
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "01-surrounding-events.log", FormatLogEntriesText(ctxRes.Value.Entries, null));
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "01-surrounding-events.jsonl", FormatLogEntriesJsonl(ctxRes.Value.Entries));
-                    filesCount++;
-                    break;
-                }
-
-                case LogExportMode.CoredumpReport:
-                {
-                    if (request.CoredumpPid is not { } pid || pid <= 0)
-                    {
-                        return ModuleResult<LogArchiveMetaDto>.Fail(ModuleErrorCode.ValidationError, "Не указан корректный PID дампа падения.");
-                    }
-
-                    fileName = $"utools-crash-pid{pid.ToString(CultureInfo.InvariantCulture)}-{stamp}.zip";
-                    ModuleResult<CoredumpDetailsDto> dumpRes = await GetCoredumpDetailsAsync(pid, request.CoredumpTimestampUtc, session, ct).ConfigureAwait(false);
-                    if (!dumpRes.Succeeded || dumpRes.Value is null)
-                    {
-                        return ModuleResult<LogArchiveMetaDto>.Fail(dumpRes.ErrorCode, dumpRes.ErrorMessage ?? "Не удалось получить отчёт о падении для экспорта.");
-                    }
-
-                    DateTimeOffset center = request.CoredumpTimestampUtc ?? dumpRes.Value.Summary.TimestampUtc;
-                    ModuleResult<LogContextResultDto> logsRes = await GetEntryContextAsync(
-                        new LogContextRequest(center, Cursor: null, BootId: null, SurroundingLines: 100),
-                        session,
-                        ct).ConfigureAwait(false);
-
-                    IReadOnlyList<JournalLogEntryDto> around = logsRes.Value?.Entries ?? [];
-                    totalLogLines += around.Count;
-
-                    WriteZipTextEntry(zip, "00-coredump-info.txt", dumpRes.Value.RawInfoText);
-                    filesCount++;
-
-                    WriteZipTextEntry(zip, "01-logs-around-crash.log", FormatLogEntriesText(around, logsRes.ErrorMessage));
-                    filesCount++;
-                    break;
-                }
-
-                default:
-                    return ModuleResult<LogArchiveMetaDto>.Fail(ModuleErrorCode.ValidationError, "Неизвестный режим экспорта логов.");
-            }
+            populate(zip);
         }
 
         buffer.Position = 0;
         await buffer.CopyToAsync(destination, ct).ConfigureAwait(false);
         await destination.FlushAsync(ct).ConfigureAwait(false);
-
-        return ModuleResult<LogArchiveMetaDto>.Ok(new LogArchiveMetaDto(
-            FileName: fileName,
-            SizeBytes: buffer.Length,
-            IncludedFilesCount: filesCount,
-            TotalLogLines: totalLogLines));
+        return buffer.Length;
     }
 
     // ==================== Private Readers & Helpers ====================

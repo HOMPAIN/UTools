@@ -95,29 +95,17 @@ OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-PUB_CLI="$WORK_DIR/publish-cli"
 PUB_WEB="$WORK_DIR/publish-web"
 STAGE="$WORK_DIR/stage"
 
-echo "Publishing UTools.Cli ($RID, version $DOTNET_VERSION)..."
-dotnet publish "$REPO_ROOT/UTools.Cli/UTools.Cli.csproj" \
-    -c Release \
-    -r "$RID" \
-    --self-contained true \
-    -p:PublishSingleFile=false \
-    -p:PublishDocumentationFile=false \
-    -p:SatelliteResourceLanguages=ru \
-    -p:DebugType=none \
-    -p:DebugSymbols=false \
-    -p:Version="$DOTNET_VERSION" \
-    -o "$PUB_CLI"
-
-echo "Publishing UTools.Web ($RID, version $DOTNET_VERSION)..."
+echo "Publishing unified UTools.Web + CLI ($RID, version $DOTNET_VERSION, TrimMode=partial)..."
 dotnet publish "$REPO_ROOT/UTools.Web/UTools.Web.csproj" \
     -c Release \
     -r "$RID" \
     --self-contained true \
     -p:PublishSingleFile=false \
+    -p:PublishTrimmed=true \
+    -p:TrimMode=partial \
     -p:PublishDocumentationFile=false \
     -p:SatelliteResourceLanguages=ru \
     -p:DebugType=none \
@@ -136,12 +124,12 @@ mkdir -p \
     "$STAGE/usr/share/pixmaps" \
     "$STAGE/usr/share/doc/utools"
 
-cp -a "$PUB_CLI/." "$STAGE/usr/lib/utools/"
 cp -a "$PUB_WEB/." "$STAGE/usr/lib/utools/"
 
 rm -f \
     "$STAGE/usr/lib/utools/appsettings.Development.json" \
     "$STAGE/usr/lib/utools/web.config" \
+    "$STAGE/usr/lib/utools/utools-cli" \
     "$STAGE/usr/lib/utools/createdump" \
     "$STAGE/usr/lib/utools/libmscordaccore.so" \
     "$STAGE/usr/lib/utools/libmscordbi.so" \
@@ -149,16 +137,15 @@ rm -f \
     "$STAGE/usr/lib/utools/"*.pdb \
     "$STAGE/usr/lib/utools/"*.xml
 
-ln -s /usr/lib/utools/utools-cli "$STAGE/usr/bin/utools-cli"
-
 install -m 0755 "$SCRIPT_DIR/launcher/utools" "$STAGE/usr/bin/utools"
+install -m 0755 "$SCRIPT_DIR/launcher/utools-cli" "$STAGE/usr/bin/utools-cli"
 install -m 0644 "$SCRIPT_DIR/applications/utools.desktop" "$STAGE/usr/share/applications/utools.desktop"
 install -m 0644 "$SCRIPT_DIR/etc/default/utools" "$STAGE/etc/default/utools"
 install -m 0644 "$SCRIPT_DIR/systemd/utools.service" "$STAGE/lib/systemd/system/utools.service"
 install -m 0644 "$REPO_ROOT/UTools.Web/wwwroot/icon.png" "$STAGE/usr/share/pixmaps/utools.png"
 install -m 0644 "$SCRIPT_DIR/copyright" "$STAGE/usr/share/doc/utools/copyright"
 
-chmod 0755 "$STAGE/usr/lib/utools/UTools.Web" "$STAGE/usr/lib/utools/utools-cli" "$STAGE/usr/bin/utools"
+chmod 0755 "$STAGE/usr/lib/utools/UTools.Web" "$STAGE/usr/bin/utools" "$STAGE/usr/bin/utools-cli"
 
 cp "$SCRIPT_DIR/DEBIAN/conffiles" "$STAGE/DEBIAN/conffiles"
 cp "$SCRIPT_DIR/DEBIAN/postinst" "$STAGE/DEBIAN/postinst"
@@ -167,6 +154,7 @@ cp "$SCRIPT_DIR/DEBIAN/postrm" "$STAGE/DEBIAN/postrm"
 
 sed -i 's/\r$//' \
     "$STAGE/usr/bin/utools" \
+    "$STAGE/usr/bin/utools-cli" \
     "$STAGE/usr/share/applications/utools.desktop" \
     "$STAGE/etc/default/utools" \
     "$STAGE/lib/systemd/system/utools.service" \

@@ -20,7 +20,15 @@ using UTools.Modules.SystemInfo;
 using UTools.Modules.SystemSettings;
 using UTools.Modules.Users;
 
-ILinuxCommandRunner commandRunner = new LinuxCommandRunner();
+namespace UTools.Cli;
+
+public static class UToolsCliHost
+{
+    public static Task<int> Main(string[] args) => RunAsync(args);
+
+    public static async Task<int> RunAsync(string[] args)
+    {
+        ILinuxCommandRunner commandRunner = new LinuxCommandRunner();
 ILinuxAuthService authService = new LinuxAuthService(commandRunner);
 ILinuxFileAccessor fileAccessor = new LinuxFileAccessor(commandRunner);
 IUserManagementService userService = new LinuxUserManagementService(commandRunner, fileAccessor);
@@ -97,6 +105,7 @@ catch (Exception ex)
     Console.Error.WriteLine($"Error: {ex.Message}");
     return 1;
 }
+    }
 
 static async Task<int> HandlePingAsync(string[] subArgs, ILinuxCommandRunner runner)
 {
@@ -3594,4 +3603,5 @@ static void PrintUsage()
           services delete-custom <unit> [--user <name> --pass-env <VAR>] [--json]
           self-test-services [--user <name> --pass-env <VAR>] [--json]
         """);
+}
 }

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+export DOTNET_EnableDiagnostics="${DOTNET_EnableDiagnostics:-0}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+exec /usr/lib/utools/UTools.Web --cli "$@"

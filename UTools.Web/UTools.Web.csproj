@@ -7,6 +7,13 @@
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
     <TieredCompilation>false</TieredCompilation>
     <TieredPGO>false</TieredPGO>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <DebuggerSupport Condition="'$(Configuration)' == 'Release'">false</DebuggerSupport>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,6 +23,25 @@
   <ItemGroup>
     <ProjectReference Include="..\UTools.CommandRunner\UTools.CommandRunner.csproj" />
     <ProjectReference Include="..\UTools.Modules\UTools.Modules.csproj" />
+    <ProjectReference Include="..\UTools.Cli\UTools.Cli.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <_TrimmerKeepMetadata Include="parametername" />
+    <TrimmerRootAssembly Include="UTools.Web" />
+    <TrimmerRootAssembly Include="UTools.Modules" />
+    <TrimmerRootAssembly Include="UTools.CommandRunner" />
+    <TrimmerRootAssembly Include="utools-cli" />
+    <TrimmerRootAssembly Include="MudBlazor" />
+    <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components" />
+    <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components.Endpoints" />
+    <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components.Forms" />
+    <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components.Server" />
+    <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components.Web" />
+    <TrimmerRootAssembly Include="Microsoft.JSInterop" />
+    <TrimmerRootAssembly Include="Microsoft.AspNetCore.SignalR.Core" />
+    <TrimmerRootAssembly Include="Microsoft.AspNetCore.SignalR.Common" />
+    <TrimmerRootAssembly Include="Microsoft.AspNetCore.SignalR.Protocols.Json" />
   </ItemGroup>
 
 </Project>

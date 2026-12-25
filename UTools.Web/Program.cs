@@ -23,6 +23,11 @@ using UTools.Web.Components;
 using UTools.Web.Services;
 
 UToolsHostBootstrap.TryDisableTransparentHugePages();
+if (args.Length > 0 && args[0].Equals("--cli", StringComparison.OrdinalIgnoreCase))
+{
+    return await UTools.Cli.UToolsCliHost.RunAsync(args[1..]).ConfigureAwait(false);
+}
+
 ThreadPool.SetMinThreads(2, 2);
 
 UToolsStartupConfig startupConfig = UToolsHostBootstrap.ResolveStartupConfig(args);
@@ -231,3 +236,4 @@ app.MapGet("/api/logs/download/{token}", async (
 });
 
 app.Run();
+return 0;

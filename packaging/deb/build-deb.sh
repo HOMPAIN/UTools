@@ -177,7 +177,7 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: hompain <hompain@gmail.com>
-Depends: libc6, libgcc-s1, libstdc++6, zlib1g, ca-certificates, passwd, sudo, util-linux, libicu80 | libicu78 | libicu76 | libicu74 | libicu72 | libicu70 | libicu67, libssl3t64 | libssl3 | libssl1.1
+Depends: libc6, libgcc-s1 | libgcc1, libstdc++6, zlib1g, ca-certificates, passwd, sudo, util-linux, libicu80 | libicu79 | libicu78 | libicu77 | libicu76 | libicu75 | libicu74 | libicu73 | libicu72 | libicu71 | libicu70 | libicu69 | libicu68 | libicu67 | libicu66 | libicu65 | libicu63 | libicu60, libssl3t64 | libssl3 | libssl1.1
 Recommends: systemd, ufw, rsync, zstd, smartmontools, parted, iproute2, iputils-ping, dnsutils, cifs-utils, nfs-common, mdadm, samba, acl
 Description: UTools Linux administration web interface and CLI
  UTools provides a Blazor Server web interface and a companion CLI tool

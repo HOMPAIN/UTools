@@ -108,7 +108,7 @@ else if (_snapshot is not null)
                             }
                             else
                             {
-                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                                     <MudChip T="string" Size="Size.Small"
                                              Color="@(_snapshot.Ssh.IsActive ? Color.Success : Color.Default)">
                                         @(_snapshot.Ssh.IsActive ? T("Running", "Запущен") : T("Stopped", "Остановлен"))
@@ -127,7 +127,7 @@ else if (_snapshot is not null)
                                     }
                                 </MudText>
 
-                                <MudStack Row="true" Spacing="2" Class="mt-2">
+                                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="mt-2">
                                     @if (_snapshot.Ssh.IsActive || _snapshot.Ssh.IsEnabledOnBoot)
                                     {
                                         <MudButton Variant="Variant.Outlined"
@@ -269,13 +269,13 @@ else if (_snapshot is not null)
 
                     <MudDivider />
 
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                         <MudText Typo="Typo.subtitle2"><b>@T("Additional UTF-8 locales (/etc/locale.gen)", "Дополнительные UTF-8 локали (/etc/locale.gen)")</b></MudText>
                         <MudSpacer />
                         <MudTextField T="string" @bind-Value="_localeSearch" Placeholder="@T("Search locale (ru_RU, en_US...)", "Поиск локали (ru_RU, en_US...)")"
                                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                                       Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
-                                      Style="max-width: 280px;" />
+                                      Class="utools-search" />
                     </MudStack>
 
                     @if (_snapshot.Locale.AvailableUtf8Locales.Count == 0)
@@ -287,6 +287,7 @@ else if (_snapshot is not null)
                     else
                     {
                         <MudTable T="LocaleCatalogEntryDto" Items="@FilteredLocales" Dense="true" Hover="true"
+                                  Breakpoint="Breakpoint.None"
                                   Height="340px" FixedHeader="true" Elevation="0" Outlined="true">
                             <HeaderContent>
                                 <MudTh Style="width: 72px;">@T("On", "Вкл.")</MudTh>
@@ -449,7 +450,7 @@ else if (_snapshot is not null)
                             }
 
                             <div>
-                                <MudStack Row="true">
+                                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
                                     <MudText Typo="Typo.body2">@T("RAM", "ОЗУ (RAM)")</MudText>
                                     <MudSpacer />
                                     <MudText Typo="Typo.body2" Class="utools-mono">
@@ -460,7 +461,7 @@ else if (_snapshot is not null)
                             </div>
 
                             <div>
-                                <MudStack Row="true">
+                                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
                                     <MudText Typo="Typo.body2">Swap</MudText>
                                     <MudSpacer />
                                     <MudText Typo="Typo.body2" Class="utools-mono">
@@ -480,7 +481,7 @@ else if (_snapshot is not null)
 
                             <MudDivider Class="my-1" />
 
-                            <MudTable T="ActiveSwapEntryDto" Items="@_snapshot.Swap.ActiveSwaps" Dense="true" Elevation="0" Outlined="true">
+                            <MudTable T="ActiveSwapEntryDto" Items="@_snapshot.Swap.ActiveSwaps" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.None">
                                 <HeaderContent>
                                     <MudTh>@T("Path", "Путь")</MudTh>
                                     <MudTh>@T("Type", "Тип")</MudTh>
@@ -618,7 +619,7 @@ else if (_snapshot is not null)
                             @if (_snapshot.Power.HasScheduledShutdown)
                             {
                                 <MudAlert Severity="Severity.Error" Dense="true">
-                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                                         <span>
                                             @T("Scheduled action:", "Запланированное действие:") <b>@(_snapshot.Power.ScheduledShutdownMode ?? "shutdown")</b>
                                             @if (_snapshot.Power.ScheduledShutdownTimeUtc is { } st)

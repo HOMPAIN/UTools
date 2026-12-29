@@ -1,5 +1,34 @@
 html {
     scrollbar-gutter: stable;
+    overflow-x: clip;
+}
+
+body {
+    overflow-x: clip;
+}
+
+.mud-main-content,
+.mud-grid-item,
+.mud-tabs,
+.mud-tabs-panels,
+.mud-alert-message {
+    min-width: 0;
+}
+
+.mud-alert-message {
+    overflow-wrap: anywhere;
+}
+
+.mud-table,
+.mud-simple-table {
+    max-width: 100%;
+}
+
+.mud-table .mud-table-container,
+.mud-simple-table .mud-table-container {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
 }
 
 h1:focus {
@@ -32,6 +61,38 @@ h1:focus {
 .utools-search {
     min-width: 280px;
     max-width: 420px;
+}
+
+.utools-field-md {
+    min-width: 200px;
+    max-width: 340px;
+}
+
+.utools-log-src-cell {
+    font-size: 0.82rem;
+    max-width: 185px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.utools-log-msg-cell {
+    font-size: 0.86rem;
+    max-width: 680px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.utools-bench-label {
+    width: 140px;
+    flex-shrink: 0;
+}
+
+.utools-bench-speed {
+    width: 95px;
+    flex-shrink: 0;
+    text-align: end;
 }
 
 .utools-clickable-row {
@@ -215,7 +276,9 @@ html[lang="ru"] .blazor-error-boundary::after {
     min-height: 76px;
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 8px;
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
     background-color: var(--mud-palette-background-gray);
     gap: 2px;
     padding: 2px;
@@ -302,4 +365,301 @@ html[lang="ru"] .blazor-error-boundary::after {
     border-radius: 6px;
     padding: 0.5rem 0.75rem;
     background-color: var(--mud-palette-background-gray);
+}
+
+/* ---------- Responsive / Mobile Adaptation ---------- */
+
+@media (min-width: 768px) {
+    .mud-tabs-tabbar .mud-tab {
+        min-width: 110px !important;
+    }
+}
+
+@media (max-width: 767.98px) {
+    /* Wrapped, unclipped pill-tabs without scroll arrows */
+    .mud-tabs-tabbar .mud-tabs-tabbar-inner {
+        min-height: 0;
+    }
+
+    .mud-tabs-tabbar .mud-tabs-scroll-button {
+        display: none !important;
+    }
+
+    .mud-tabs-tabbar .mud-tabs-tabbar-content {
+        overflow: visible !important;
+        white-space: normal !important;
+    }
+
+    .mud-tabs-tabbar .mud-tabs-tabbar-content .mud-tabs-tabbar-wrapper {
+        width: 100% !important;
+        max-width: 100%;
+        flex-wrap: wrap !important;
+        transform: none !important;
+        transition: none !important;
+        gap: 6px;
+        padding: 8px;
+        box-sizing: border-box;
+    }
+
+    .mud-tabs-tabbar .mud-tab-slider {
+        display: none !important;
+    }
+
+    .mud-tabs-tabbar .mud-tab {
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: 100%;
+        flex: 0 1 auto;
+        min-height: 36px;
+        padding: 6px 10px;
+        font-size: 0.78rem;
+        line-height: 1.25;
+        text-transform: none;
+        white-space: normal;
+        text-align: start;
+        border: 1px solid var(--mud-palette-lines-default);
+        border-radius: 6px;
+        background-color: var(--mud-palette-background);
+    }
+
+    .mud-tabs-tabbar .mud-tab.mud-tab-active {
+        background-color: var(--mud-palette-primary-hover);
+        border-color: var(--mud-palette-primary);
+        color: var(--mud-palette-primary);
+        font-weight: 600;
+        box-shadow: inset 0 -2px 0 0 var(--mud-palette-primary);
+    }
+
+    .mud-tabs-tabbar .mud-tab .mud-tab-icon-text {
+        font-size: 1rem;
+        margin-right: 5px;
+        margin-inline-end: 5px;
+        flex-shrink: 0;
+    }
+
+    .mud-tabs-tabbar .mud-tab .mud-tab-badge {
+        margin-left: 5px;
+        margin-inline-start: 5px;
+    }
+
+    /* Compact regular tables (headers on top, columns underneath) */
+    .mud-table.mud-table-dense .mud-table-row .mud-table-cell,
+    .mud-table .mud-table-row .mud-table-cell,
+    .mud-simple-table.mud-table-dense table tr > td,
+    .mud-simple-table.mud-table-dense table tr > th,
+    .mud-simple-table table tr > td,
+    .mud-simple-table table tr > th {
+        padding: 5px 8px;
+        padding-inline-start: 8px;
+        padding-inline-end: 8px;
+        font-size: 0.78rem;
+        line-height: 1.25;
+    }
+
+    .mud-table .mud-table-head .mud-table-cell,
+    .mud-simple-table table thead th {
+        font-size: 0.72rem;
+        line-height: 1.2;
+        white-space: normal;
+        overflow-wrap: break-word;
+    }
+
+    .mud-table .mud-typography-body1,
+    .mud-simple-table .mud-typography-body1 {
+        font-size: 0.8rem;
+        line-height: 1.25;
+    }
+
+    .mud-table .mud-typography-body2,
+    .mud-simple-table .mud-typography-body2 {
+        font-size: 0.75rem;
+        line-height: 1.25;
+    }
+
+    .mud-table .mud-typography-caption,
+    .mud-simple-table .mud-typography-caption {
+        font-size: 0.7rem;
+        line-height: 1.2;
+    }
+
+    .mud-table .utools-mono,
+    .mud-simple-table .utools-mono {
+        font-size: 0.74rem;
+    }
+
+    .mud-table .mud-chip.mud-chip-size-small,
+    .mud-simple-table .mud-chip.mud-chip-size-small {
+        height: 20px;
+        font-size: 0.68rem;
+        padding: 0 6px;
+        margin: 1px;
+    }
+
+    .mud-table .mud-chip.mud-chip-size-small .mud-icon-root,
+    .mud-simple-table .mud-chip.mud-chip-size-small .mud-icon-root {
+        font-size: 0.9rem;
+    }
+
+    .mud-table .mud-button-root.mud-button-size-small,
+    .mud-simple-table .mud-button-root.mud-button-size-small {
+        font-size: 0.72rem;
+        padding: 2px 6px;
+        min-width: 0;
+    }
+
+    .mud-table .mud-icon-button.mud-icon-button-size-small,
+    .mud-simple-table .mud-icon-button.mud-icon-button-size-small {
+        padding: 4px;
+    }
+
+    .mud-table .mud-table-cell .mud-table-sort-label .mud-table-sort-label-icon {
+        font-size: 14px;
+        margin: 0 2px;
+    }
+
+    .utools-log-src-cell {
+        max-width: 120px;
+        font-size: 0.74rem;
+    }
+
+    .utools-log-msg-cell {
+        max-width: 240px;
+        font-size: 0.76rem;
+    }
+}
+
+@media (max-width: 599.98px) {
+    .mud-appbar .mud-toolbar-gutters {
+        padding-left: 8px;
+        padding-right: 4px;
+    }
+
+    .utools-appbar-title {
+        font-size: 1.05rem !important;
+        margin-left: 2px !important;
+    }
+
+    .utools-appbar-actions {
+        gap: 2px !important;
+        min-width: 0;
+    }
+
+    .utools-appbar-user-icon {
+        display: none !important;
+    }
+
+    .utools-appbar-username {
+        font-size: 0.82rem !important;
+        max-width: 78px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .utools-appbar-cap-chip {
+        height: 22px !important;
+        font-size: 0.68rem !important;
+        padding: 0 6px !important;
+        max-width: 96px;
+    }
+
+    .utools-appbar-actions .mud-icon-button {
+        padding: 6px;
+    }
+
+    /* Keep horizontal padding >= 12px so MudGrid Spacing="3" (-12px margin) never overflows */
+    .utools-main-container {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+        padding-top: 10px !important;
+        padding-bottom: 12px !important;
+    }
+
+    .utools-tabs-card .mud-tabs-panels {
+        padding: 12px !important;
+    }
+
+    .utools-search,
+    .utools-field-md {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        width: 100%;
+        flex: 1 1 100%;
+    }
+
+    .mud-tooltip-root {
+        max-width: 100%;
+    }
+
+    .mud-chip {
+        max-width: 100%;
+    }
+
+    .mud-chip .mud-chip-content {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .mud-table.mud-table-dense .mud-table-row .mud-table-cell,
+    .mud-table .mud-table-row .mud-table-cell,
+    .mud-simple-table.mud-table-dense table tr > td,
+    .mud-simple-table.mud-table-dense table tr > th,
+    .mud-simple-table table tr > td,
+    .mud-simple-table table tr > th {
+        padding: 4px 6px;
+        padding-inline-start: 6px;
+        padding-inline-end: 6px;
+        font-size: 0.75rem;
+    }
+
+    .utools-label {
+        width: 38%;
+        white-space: normal;
+        overflow-wrap: break-word;
+    }
+
+    .utools-group-name {
+        width: auto;
+        white-space: normal;
+    }
+
+    .mud-simple-table td:not(.utools-label) {
+        overflow-wrap: anywhere;
+    }
+
+    .utools-bench-label {
+        width: 100px;
+    }
+
+    .utools-bench-speed {
+        width: 78px;
+    }
+
+    .mud-table-pagination-toolbar {
+        flex-wrap: wrap !important;
+        height: auto !important;
+        min-height: 44px !important;
+        padding: 4px 8px !important;
+        gap: 4px;
+        justify-content: space-between;
+    }
+
+    .mud-table-pagination-spacer {
+        display: none !important;
+    }
+
+    .mud-table-pagination-caption {
+        padding-left: 4px;
+        padding-right: 4px;
+        font-size: 0.75rem;
+    }
+
+    .mud-table-pagination-actions {
+        margin-left: 0 !important;
+        margin-inline-start: 0 !important;
+    }
+
+    .mud-table-pagination-actions .mud-icon-button {
+        padding: 6px;
+    }
 }

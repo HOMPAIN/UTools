@@ -166,7 +166,7 @@
                   @bind-SelectedItems="_selectedUpdates"
                   Hover="true"
                   Dense="true"
-                  Breakpoint="Breakpoint.Sm"
+                  Breakpoint="Breakpoint.None"
                   OnRowClick="OnUpdateRowClickAsync"
                   RowClass="utools-clickable-row">
             <HeaderContent>
@@ -339,7 +339,7 @@
                   RowsPerPage="50"
                   Hover="true"
                   Dense="true"
-                  Breakpoint="Breakpoint.Sm"
+                  Breakpoint="Breakpoint.None"
                   OnRowClick="OnCatalogRowClickAsync"
                   RowClass="utools-clickable-row">
             <HeaderContent>
@@ -463,7 +463,7 @@
 
     @* ===================== TAB 2: CLEANUP ===================== *@
     <MudTabPanel Text="@T("Cleanup", "Очистка")" Icon="@Icons.Material.Filled.CleaningServices">
-        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
             <MudText Typo="Typo.h6">@T("System cleanup", "Очистка системы")</MudText>
             <MudSpacer />
             <MudButton Variant="Variant.Outlined"
@@ -741,7 +741,7 @@
                   Loading="_reposLoading"
                   Hover="true"
                   Dense="true"
-                  Breakpoint="Breakpoint.Sm">
+                  Breakpoint="Breakpoint.None">
             <HeaderContent>
                 <MudTh>@T("On", "Вкл.")</MudTh>
                 <MudTh>@T("Format", "Формат")</MudTh>
@@ -804,7 +804,7 @@
 
     @* ===================== TAB 5: HISTORY ===================== *@
     <MudTabPanel Text="@T("History", "История")" Icon="@Icons.Material.Filled.History">
-        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
             <MudText Typo="Typo.h6">@T("APT operation history", "История операций APT")</MudText>
             <MudSpacer />
             <MudButton Variant="Variant.Outlined"
@@ -826,7 +826,7 @@
                   RowsPerPage="50"
                   Hover="true"
                   Dense="true"
-                  Breakpoint="Breakpoint.Sm">
+                  Breakpoint="Breakpoint.None">
             <HeaderContent>
                 <MudTh>@T("Date", "Дата")</MudTh>
                 <MudTh>@T("Operation", "Операция")</MudTh>

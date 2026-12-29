@@ -124,7 +124,7 @@ else if (_backendLoading)
                   Loading="_adaptersLoading"
                   Hover="true"
                   Dense="true"
-                  Breakpoint="Breakpoint.Sm">
+                  Breakpoint="Breakpoint.None">
             <HeaderContent>
                 <MudTh>@T("Interface", "Интерфейс")</MudTh>
                 <MudTh>@T("State", "Состояние")</MudTh>
@@ -312,7 +312,7 @@ else if (_backendLoading)
                     </MudTooltip>
                 </MudStack>
 
-                <MudTable T="NetworkBridgeInfo" Items="_bridges ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                <MudTable T="NetworkBridgeInfo" Items="_bridges ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh>@T("Bridge", "Мост")</MudTh>
                         <MudTh>@T("State", "Состояние")</MudTh>
@@ -381,7 +381,7 @@ else if (_backendLoading)
                     </MudTooltip>
                 </MudStack>
 
-                <MudTable T="NetworkVlanInfo" Items="_vlans ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                <MudTable T="NetworkVlanInfo" Items="_vlans ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh>@T("Interface", "Интерфейс")</MudTh>
                         <MudTh>@T("Parent", "Родитель")</MudTh>
@@ -446,7 +446,7 @@ else if (_backendLoading)
                     </MudTooltip>
                 </MudStack>
 
-                <MudTable T="NetworkBondInfo" Items="_bonds ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                <MudTable T="NetworkBondInfo" Items="_bonds ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh>@T("Interface", "Интерфейс")</MudTh>
                         <MudTh>@T("Mode", "Режим")</MudTh>
@@ -543,7 +543,7 @@ else if (_backendLoading)
                           Loading="_routesLoading"
                           Dense="true"
                           Hover="true"
-                          Breakpoint="Breakpoint.Sm">
+                          Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh>@T("Family", "Семейство")</MudTh>
                         <MudTh>@T("Destination", "Назначение")</MudTh>
@@ -637,7 +637,7 @@ else if (_backendLoading)
                           RowsPerPage="25"
                           Dense="true"
                           Hover="true"
-                          Breakpoint="Breakpoint.Sm">
+                          Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh>@T("IP address", "IP-адрес")</MudTh>
                         <MudTh>@T("Interface", "Интерфейс")</MudTh>
@@ -692,7 +692,7 @@ else if (_backendLoading)
                         <MudItem xs="12" md="6">
                             <MudStack Spacing="2">
                                 <MudText Typo="Typo.subtitle1"><b>@T("Hostname", "Имя хоста")</b></MudText>
-                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                                     <MudTextField T="string"
                                                   @bind-Value="_editHostname"
                                                   Label="@T("Static hostname", "Статическое имя хоста (hostname)")"
@@ -762,7 +762,7 @@ else if (_backendLoading)
                     </MudTooltip>
                 </MudStack>
 
-                <MudTable T="HostEntryRecord" Items="_hostsEntries ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                <MudTable T="HostEntryRecord" Items="_hostsEntries ?? []" Dense="true" Hover="true" Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh>@T("On", "Вкл.")</MudTh>
                         <MudTh>@T("IP address", "IP-адрес")</MudTh>
@@ -1000,7 +1000,7 @@ else if (_backendLoading)
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
                                     @T("Tool:", "Утилита:") @dnsRes.ToolUsed • @T("Server:", "Сервер:") @(dnsRes.DnsServerUsed ?? T("system", "системный")) • @dnsRes.ElapsedMs.ToString("0.0") @T("ms", "мс")
                                 </MudText>
-                                <MudTable T="DnsRecordEntry" Items="dnsRes.Records" Dense="true" Hover="true">
+                                <MudTable T="DnsRecordEntry" Items="dnsRes.Records" Dense="true" Hover="true" Breakpoint="Breakpoint.None">
                                     <HeaderContent>
                                         <MudTh>@T("Name", "Имя")</MudTh>
                                         <MudTh>@T("Type", "Тип")</MudTh>

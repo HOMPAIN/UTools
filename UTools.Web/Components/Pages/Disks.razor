@@ -622,7 +622,7 @@
                   Dense="true"
                   Hover="true"
                   Outlined="true"
-                  Breakpoint="Breakpoint.Sm"
+                  Breakpoint="Breakpoint.None"
                   Class="mb-4">
             <HeaderContent>
                 <MudTh>@T("Device", "Устройство")</MudTh>
@@ -762,7 +762,7 @@
                   Dense="true"
                   Hover="true"
                   Outlined="true"
-                  Breakpoint="Breakpoint.Sm">
+                  Breakpoint="Breakpoint.None">
             <HeaderContent>
                 <MudTh>#</MudTh>
                 <MudTh>@T("Identifier / Device", "Идентификатор / Устройство")</MudTh>
@@ -954,7 +954,7 @@
                             {
                                 <MudPaper Outlined="true" Class="pa-2">
                                     <MudStack Spacing="1">
-                                        <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                        <MudStack Row="true" Wrap="Wrap.Wrap" Justify="Justify.SpaceBetween">
                                             <MudText Typo="Typo.caption">
                                                 @T("Operation: ", "Операция: ")<b>@(arr.SyncAction ?? T("sync", "синхронизация"))</b>
                                             </MudText>
@@ -982,7 +982,7 @@
                                     <MudItem xs="12" sm="6" md="4">
                                         <div class="utools-raid-slot">
                                             <MudStack Spacing="1">
-                                                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
                                                     <MudText Typo="Typo.body2" Class="utools-mono">
                                                         <b>#@member.SlotIndex @member.DevicePath</b>
                                                     </MudText>
@@ -991,7 +991,7 @@
                                                     </MudChip>
                                                 </MudStack>
                                                 <MudText Typo="Typo.caption" Color="Color.Secondary">@member.StateText</MudText>
-                                                <MudStack Row="true" Spacing="1">
+                                                <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
                                                     @if (member.Role != RaidMemberRole.Faulty)
                                                     {
                                                         <MudButton Variant="Variant.Text"
@@ -1060,7 +1060,7 @@
                            Label="@T("Drive", "Накопитель")"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
-                           Style="min-width: 280px; max-width: 440px;">
+                           Class="utools-search">
                     @foreach (DiskSummaryDto d in _disks)
                     {
                         <MudSelectItem T="string" Value="@d.DevicePath">
@@ -1073,7 +1073,7 @@
                 {
                     bool smartDisabled = mutateDisabled || !hd.SmartSupported;
                     <MudTooltip Text="@mutateTooltip" Disabled="@(!smartDisabled)">
-                        <MudStack Row="true" Spacing="1">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Primary"
                                        Size="Size.Small"
@@ -1260,6 +1260,7 @@
                           Dense="true"
                           Hover="true"
                           Outlined="true"
+                          Breakpoint="Breakpoint.None"
                           HorizontalScrollbar="true"
                           Class="mb-4">
                     <HeaderContent>
@@ -1306,7 +1307,8 @@
                           Items="h.SelfTests"
                           Dense="true"
                           Hover="true"
-                          Outlined="true">
+                          Outlined="true"
+                          Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh>#</MudTh>
                         <MudTh>@T("Test type", "Тип проверки")</MudTh>
@@ -1476,24 +1478,24 @@
                         <MudText Typo="Typo.caption" Color="Color.Secondary"><b>@T("Read speed reference:", "Ориентиры скорости чтения:")</b></MudText>
                         <MudStack Spacing="1">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                <MudText Typo="Typo.caption" Style="width: 140px;">USB 2.0 / SD</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-bench-label">USB 2.0 / SD</MudText>
                                 <MudProgressLinear Value="8" Color="Color.Warning" Rounded="true" Size="Size.Small" Style="flex:1;" />
-                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">20–40 @T("MB/s", "МБ/с")</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-mono utools-bench-speed">20–40 @T("MB/s", "МБ/с")</MudText>
                             </MudStack>
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                <MudText Typo="Typo.caption" Style="width: 140px;">USB 3.0 / HDD</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-bench-label">USB 3.0 / HDD</MudText>
                                 <MudProgressLinear Value="25" Color="Color.Primary" Rounded="true" Size="Size.Small" Style="flex:1;" />
-                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">80–200 @T("MB/s", "МБ/с")</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-mono utools-bench-speed">80–200 @T("MB/s", "МБ/с")</MudText>
                             </MudStack>
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                <MudText Typo="Typo.caption" Style="width: 140px;">SATA SSD</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-bench-label">SATA SSD</MudText>
                                 <MudProgressLinear Value="55" Color="Color.Info" Rounded="true" Size="Size.Small" Style="flex:1;" />
-                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">450–560 @T("MB/s", "МБ/с")</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-mono utools-bench-speed">450–560 @T("MB/s", "МБ/с")</MudText>
                             </MudStack>
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                <MudText Typo="Typo.caption" Style="width: 140px;">NVMe SSD</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-bench-label">NVMe SSD</MudText>
                                 <MudProgressLinear Value="95" Color="Color.Success" Rounded="true" Size="Size.Small" Style="flex:1;" />
-                                <MudText Typo="Typo.caption" Class="utools-mono" Style="width: 95px;">1500+ @T("MB/s", "МБ/с")</MudText>
+                                <MudText Typo="Typo.caption" Class="utools-mono utools-bench-speed">1500+ @T("MB/s", "МБ/с")</MudText>
                             </MudStack>
                         </MudStack>
                     </MudStack>

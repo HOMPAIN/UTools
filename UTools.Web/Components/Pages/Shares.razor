@@ -174,14 +174,14 @@
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Immediate="true"
-                          Style="min-width: 260px; max-width: 380px;" />
+                          Class="utools-search" />
 
             <MudSelect T="string"
                        @bind-Value="_sourceFilter"
                        Label="@T("Source", "Источник")"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
-                       Style="min-width: 200px;">
+                       Class="utools-field-md">
                 <MudSelectItem T="string" Value="@("all")">@T("All sources", "Все источники")</MudSelectItem>
                 <MudSelectItem T="string" Value="@("utools")">UTools</MudSelectItem>
                 <MudSelectItem T="string" Value="@("smbconf")">smb.conf</MudSelectItem>
@@ -223,7 +223,7 @@
         }
         else
         {
-            <MudTable T="ShareFolderInfo" Items="FilteredShares" Dense="true" Hover="true" Outlined="true" Elevation="0">
+            <MudTable T="ShareFolderInfo" Items="FilteredShares" Dense="true" Hover="true" Outlined="true" Elevation="0" Breakpoint="Breakpoint.None">
                 <HeaderContent>
                     <MudTh>@T("Name & Network", "Имя и сеть")</MudTh>
                     <MudTh>@T("Disk Path", "Путь на диске")</MudTh>
@@ -399,7 +399,7 @@
                           Variant="Variant.Outlined"
                           Margin="Margin.Dense"
                           Immediate="true"
-                          Style="min-width: 240px; max-width: 340px;" />
+                          Class="utools-search" />
 
             <MudCheckBox T="bool"
                          @bind-Value="_showSystemUsers"
@@ -416,7 +416,7 @@
             </MudButton>
         </MudStack>
 
-        <MudTable T="SmbUserInfo" Items="FilteredUsers" Dense="true" Hover="true" Outlined="true" Elevation="0">
+        <MudTable T="SmbUserInfo" Items="FilteredUsers" Dense="true" Hover="true" Outlined="true" Elevation="0" Breakpoint="Breakpoint.None">
             <HeaderContent>
                 <MudTh>@T("User", "Пользователь")</MudTh>
                 <MudTh>@T("SMB Status", "Статус SMB")</MudTh>
@@ -529,7 +529,7 @@
                     @if (_snapshot?.Status is { } stSvc)
                     {
                         <MudStack Spacing="2">
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                                 <MudText Typo="Typo.body2">@T("State:", "Состояние:")</MudText>
                                 <MudChip T="string" Size="Size.Small" Color="@UiText.SambaDaemonStateColor(stSvc.DaemonState)">
                                     @UiText.SambaDaemonStateName(stSvc.DaemonState)
@@ -573,7 +573,7 @@
 
                             <MudDivider Class="my-2" />
 
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                                 <MudText Typo="Typo.body2">@T("UFW Firewall:", "Фаервол UFW:")</MudText>
                                 <MudChip T="string" Size="Size.Small" Color="@UiText.ShareFirewallStateColor(stSvc.FirewallState)">
                                     @UiText.ShareFirewallStateName(stSvc.FirewallState)
@@ -594,7 +594,7 @@
                 <MudPaper Outlined="true" Class="pa-4">
                     <MudText Typo="Typo.subtitle1" Class="mb-3"><b>@T("Workgroup & Configuration", "Рабочая группа и конфигурация")</b></MudText>
                     <MudStack Spacing="2">
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                             <MudTextField T="string"
                                           @bind-Value="_workgroupInput"
                                           Label="@T("Workgroup (WORKGROUP)", "Рабочая группа (WORKGROUP)")"
@@ -631,7 +631,7 @@
                     }
                     else
                     {
-                        <MudTable T="SmbOpenShareConnectionInfo" Items="_snapshot.ActiveConnections" Dense="true" Hover="true" Outlined="true" Elevation="0" Class="mb-3">
+                        <MudTable T="SmbOpenShareConnectionInfo" Items="_snapshot.ActiveConnections" Dense="true" Hover="true" Outlined="true" Elevation="0" Breakpoint="Breakpoint.None" Class="mb-3">
                             <HeaderContent>
                                 <MudTh>@T("Share", "Папка")</MudTh>
                                 <MudTh>@T("User", "Пользователь")</MudTh>
@@ -651,7 +651,7 @@
                         @if (_snapshot.LockedFiles.Count > 0)
                         {
                             <MudText Typo="Typo.subtitle2" Class="mb-2">@T("Open files", "Открытые файлы")</MudText>
-                            <MudTable T="SmbLockedFileInfo" Items="_snapshot.LockedFiles" Dense="true" Hover="true" Outlined="true" Elevation="0">
+                            <MudTable T="SmbLockedFileInfo" Items="_snapshot.LockedFiles" Dense="true" Hover="true" Outlined="true" Elevation="0" Breakpoint="Breakpoint.None">
                                 <HeaderContent>
                                     <MudTh>@T("File", "Файл")</MudTh>
                                     <MudTh>@T("Share", "Папка")</MudTh>

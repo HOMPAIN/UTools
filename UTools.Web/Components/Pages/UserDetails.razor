@@ -8,7 +8,7 @@
 
 <PageTitle>@Username — UTools</PageTitle>
 
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
     <MudIconButton Href="/users" Icon="@Icons.Material.Filled.ArrowBack" aria-label="@T("Back to list", "Назад к списку")" />
     <MudStack Spacing="0">
         <MudText Typo="Typo.h5">@Username</MudText>
@@ -608,7 +608,7 @@
                 <MudItem xs="12">
                     <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
                         <MudText Typo="Typo.subtitle1">@T($"Processes ({a.ActiveProcesses.Count})", $"Процессы ({a.ActiveProcesses.Count})")</MudText>
-                        <MudStack Row="true" Spacing="2">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
                             @{
                                 bool procActionsDisabled = !CanSudo || !a.CanDelete || a.ActiveProcesses.Count == 0 || _busy;
                             }

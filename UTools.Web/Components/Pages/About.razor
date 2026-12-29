@@ -80,10 +80,10 @@ else if (_snapshot is not null)
                             <tr>
                                 <td class="utools-label">@T("Hostname", "Имя хоста")</td>
                                 <td>
-                                    <span class="utools-mono">@_snapshot.System.Hostname</span>
+                                    <span class="utools-mono utools-break">@_snapshot.System.Hostname</span>
                                     @if (!string.IsNullOrWhiteSpace(_snapshot.System.Fqdn))
                                     {
-                                        <span class="mud-text-secondary ml-2 utools-mono">(@_snapshot.System.Fqdn)</span>
+                                        <span class="mud-text-secondary ml-2 utools-mono utools-break">(@_snapshot.System.Fqdn)</span>
                                     }
                                 </td>
                             </tr>
@@ -122,7 +122,7 @@ else if (_snapshot is not null)
                             </tr>
                             <tr>
                                 <td class="utools-label">@T("Linux kernel", "Ядро Linux")</td>
-                                <td class="utools-mono">@_snapshot.System.KernelRelease</td>
+                                <td class="utools-mono utools-break">@_snapshot.System.KernelRelease</td>
                             </tr>
                             <tr>
                                 <td class="utools-label">@T("Architecture / boot", "Архитектура / загрузка")</td>
@@ -207,7 +207,7 @@ else if (_snapshot is not null)
                     </MudSimpleTable>
 
                     <div>
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
                             <MudText Typo="Typo.body2"><b>@T("CPU usage", "Загрузка CPU")</b></MudText>
                             <MudText Typo="Typo.body2" Class="utools-mono">
                                 @($"{_snapshot.Cpu.UsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%")
@@ -257,7 +257,7 @@ else if (_snapshot is not null)
                     </MudStack>
 
                     <div>
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
                             <MudText Typo="Typo.body2"><b>@T("Memory (RAM)", "Оперативная память (ОЗУ)")</b></MudText>
                             <MudText Typo="Typo.body2" Class="utools-mono">
                                 @($"{UiText.FormatBytes(_snapshot.Memory.RamUsedBytes)} / {UiText.FormatBytes(_snapshot.Memory.RamTotalBytes)} ({_snapshot.Memory.RamUsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%)")
@@ -275,7 +275,7 @@ else if (_snapshot is not null)
                     <MudDivider />
 
                     <div>
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudText Typo="Typo.body2"><b>@T("Swap", "Подкачка (Swap)")</b></MudText>
                                 @if (_snapshot.Memory.HasZram)
@@ -340,7 +340,7 @@ else if (_snapshot is not null)
                     </MudSimpleTable>
 
                     <div>
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
                             <MudText Typo="Typo.body2"><b>@T("Disk usage", "Заполнение раздела")</b></MudText>
                             <MudText Typo="Typo.body2" Class="utools-mono">
                                 @($"{UiText.FormatBytes(_snapshot.RootFilesystem.UsedBytes)} / {UiText.FormatBytes(_snapshot.RootFilesystem.TotalBytes)} ({_snapshot.RootFilesystem.UsagePercent.ToString("0.0", CultureInfo.InvariantCulture)}%)")
@@ -403,11 +403,11 @@ else if (_snapshot is not null)
                     <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="3">
                         <MudText Typo="Typo.body2">
                             <span class="mud-text-secondary">@T("Default gateway:", "Шлюз по умолчанию:")</span>
-                            <span class="utools-mono ml-1">@FormatDefaultGateway(_snapshot.Network)</span>
+                            <span class="utools-mono utools-break ml-1">@FormatDefaultGateway(_snapshot.Network)</span>
                         </MudText>
                         <MudText Typo="Typo.body2">
                             <span class="mud-text-secondary">DNS:</span>
-                            <span class="utools-mono ml-1">@(_snapshot.Network.DnsServers.Count > 0 ? string.Join(", ", _snapshot.Network.DnsServers) : "—")</span>
+                            <span class="utools-mono utools-break ml-1">@(_snapshot.Network.DnsServers.Count > 0 ? string.Join(", ", _snapshot.Network.DnsServers) : "—")</span>
                         </MudText>
                     </MudStack>
 

@@ -9,7 +9,7 @@
 
 @{ bool canSudo = UiText.CanSudo(SessionState.Capabilities); }
 
-<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
+<MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-3" Spacing="2">
     <UsersSectionSwitcher IsGroups="true" />
     <MudSpacer />
     <MudTooltip Text="@T("Requires sudo privileges", "Требуются права sudo")" Disabled="canSudo">
@@ -70,7 +70,7 @@
           Loading="_loading"
           Hover="true"
           Dense="true"
-          Breakpoint="Breakpoint.Sm">
+          Breakpoint="Breakpoint.None">
     <HeaderContent>
         <MudTh>@T("Group", "Группа")</MudTh>
         <MudTh>GID</MudTh>

@@ -176,7 +176,7 @@
                               Clearable="true"
                               Adornment="Adornment.Start"
                               AdornmentIcon="@Icons.Material.Filled.Search"
-                              Style="min-width: 260px;" />
+                              Class="utools-search" />
                 <MudSpacer />
                 <MudTooltip Text="@mutateTooltip" Disabled="@(!mutateDisabled)">
                     <span class="d-inline-block">
@@ -217,14 +217,14 @@
             }
             else
             {
-                <MudTable Items="rows" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.Sm">
+                <MudTable Items="rows" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh Style="width: 72px;">@T("#", "№")</MudTh>
                         <MudTh>@T("Action", "Действие")</MudTh>
                         <MudTh>@T("Port / Service", "Порт / Сервис")</MudTh>
                         <MudTh>@T("Source", "Для кого")</MudTh>
                         <MudTh>@T("Description", "Описание")</MudTh>
-                        <MudTh Style="width: 190px;">@T("Actions", "Действия")</MudTh>
+                        <MudTh>@T("Actions", "Действия")</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd DataLabel="@T("#", "№")" Class="utools-mono">
@@ -327,7 +327,7 @@
                               Clearable="true"
                               Adornment="Adornment.Start"
                               AdornmentIcon="@Icons.Material.Filled.Search"
-                              Style="min-width: 260px;" />
+                              Class="utools-search" />
             </MudStack>
         </MudPaper>
 
@@ -350,13 +350,13 @@
             }
             else
             {
-                <MudTable Items="filteredPorts" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.Sm">
+                <MudTable Items="filteredPorts" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.None">
                     <HeaderContent>
                         <MudTh>@T("Program", "Программа")</MudTh>
                         <MudTh>@T("Port", "Порт")</MudTh>
                         <MudTh>@T("Exposure", "Доступность")</MudTh>
                         <MudTh>@T("Firewall status", "Статус в фаерволе")</MudTh>
-                        <MudTh Style="width: 280px;">@T("Quick action", "Быстрое действие")</MudTh>
+                        <MudTh>@T("Quick action", "Быстрое действие")</MudTh>
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd DataLabel="@T("Program", "Программа")">
@@ -467,13 +467,13 @@
         }
         else
         {
-            <MudTable Items="_apps" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.Sm">
+            <MudTable Items="_apps" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.None">
                 <HeaderContent>
                     <MudTh>@T("Application", "Приложение")</MudTh>
                     <MudTh>@T("Description", "Описание")</MudTh>
                     <MudTh>@T("Ports", "Порты")</MudTh>
                     <MudTh>@T("Firewall status", "Статус в фаерволе")</MudTh>
-                    <MudTh Style="width: 280px;">@T("Control", "Управление")</MudTh>
+                    <MudTh>@T("Control", "Управление")</MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="@T("Application", "Приложение")">
@@ -539,7 +539,7 @@
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Disabled="mutateDisabled"
-                           Style="min-width: 220px;">
+                           Class="utools-field-md">
                     <MudSelectItem T="FirewallLoggingLevel" Value="FirewallLoggingLevel.Off">@T("Off", "Выключен")</MudSelectItem>
                     <MudSelectItem T="FirewallLoggingLevel" Value="FirewallLoggingLevel.Low">@T("Low (recommended)", "Обычный (рекомендуется)")</MudSelectItem>
                     <MudSelectItem T="FirewallLoggingLevel" Value="FirewallLoggingLevel.Medium">@T("Medium", "Средний")</MudSelectItem>
@@ -589,14 +589,14 @@
         }
         else if (_logsReport is not null)
         {
-            <MudTable Items="_logsReport.Entries" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.Sm">
+            <MudTable Items="_logsReport.Entries" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.None">
                 <HeaderContent>
                     <MudTh>@T("Time", "Время")</MudTh>
                     <MudTh>@T("Event", "Событие")</MudTh>
                     <MudTh>@T("Source (IP)", "Откуда (IP)")</MudTh>
                     <MudTh>@T("Dest (Port)", "Куда (Порт)")</MudTh>
                     <MudTh>@T("Interface", "Адаптер")</MudTh>
-                    <MudTh Style="width: 170px;">@T("Action", "Действие")</MudTh>
+                    <MudTh>@T("Action", "Действие")</MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="@T("Time", "Время")" Class="utools-mono">

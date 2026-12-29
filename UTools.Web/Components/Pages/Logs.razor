@@ -211,12 +211,13 @@
                   Hover="true"
                   Outlined="true"
                   Elevation="0"
+                  Breakpoint="Breakpoint.None"
                   RowStyle="cursor: pointer;"
                   OnRowClick="OnLogRowClickAsync">
             <HeaderContent>
-                <MudTh Style="width: 135px;">@T("Time", "Время")</MudTh>
-                <MudTh Style="width: 105px;">@T("Severity", "Важность")</MudTh>
-                <MudTh Style="width: 185px;">@T("Source", "Источник")</MudTh>
+                <MudTh>@T("Time", "Время")</MudTh>
+                <MudTh>@T("Severity", "Важность")</MudTh>
+                <MudTh>@T("Source", "Источник")</MudTh>
                 <MudTh>@T("Message (click a row for details and context)", "Сообщение (нажмите на строку для подробностей и контекста)")</MudTh>
             </HeaderContent>
             <RowTemplate>
@@ -228,10 +229,10 @@
                         @UiText.JournalLogLevelShortName(context.Priority)
                     </MudChip>
                 </MudTd>
-                <MudTd DataLabel="@T("Source", "Источник")" Class="utools-mono" Style="font-size: 0.82rem; max-width: 185px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <MudTd DataLabel="@T("Source", "Источник")" Class="utools-mono utools-log-src-cell">
                     @context.SourceDisplay
                 </MudTd>
-                <MudTd DataLabel="@T("Message", "Сообщение")" Style="font-size: 0.86rem; max-width: 680px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <MudTd DataLabel="@T("Message", "Сообщение")" Class="utools-log-msg-cell">
                     @context.Message
                 </MudTd>
             </RowTemplate>
@@ -283,14 +284,14 @@
         }
         else if (_coredumps.Count > 0)
         {
-            <MudTable T="CoredumpEntryDto" Items="_coredumps" Dense="true" Hover="true" Outlined="true" Elevation="0">
+            <MudTable T="CoredumpEntryDto" Items="_coredumps" Dense="true" Hover="true" Outlined="true" Elevation="0" Breakpoint="Breakpoint.None">
                 <HeaderContent>
-                    <MudTh Style="width: 155px;">@T("Time", "Время")</MudTh>
+                    <MudTh>@T("Time", "Время")</MudTh>
                     <MudTh>@T("Program", "Программа")</MudTh>
-                    <MudTh Style="width: 90px;">PID</MudTh>
-                    <MudTh Style="width: 130px;">@T("Signal", "Сигнал")</MudTh>
-                    <MudTh Style="width: 110px;">@T("Size", "Размер")</MudTh>
-                    <MudTh Style="width: 240px;">@T("Actions", "Действия")</MudTh>
+                    <MudTh>PID</MudTh>
+                    <MudTh>@T("Signal", "Сигнал")</MudTh>
+                    <MudTh>@T("Size", "Размер")</MudTh>
+                    <MudTh>@T("Actions", "Действия")</MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd Class="utools-mono" Style="white-space: nowrap;">
@@ -342,7 +343,7 @@
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudText Typo="Typo.subtitle1"><b>@T("System journal (journald)", "Системный журнал (journald)")</b></MudText>
                                 <MudSpacer />
                                 <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="utools-mono">
@@ -442,7 +443,7 @@
                 <MudItem xs="12" md="6">
                     <MudPaper Outlined="true" Class="pa-4">
                         <MudStack Spacing="2">
-                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1">
                                 <MudText Typo="Typo.subtitle1"><b>@T("Crash dumps (systemd-coredump)", "Дампы падений (systemd-coredump)")</b></MudText>
                                 <MudSpacer />
                                 <MudChip T="string" Size="Size.Small" Color="Color.Default" Class="utools-mono">

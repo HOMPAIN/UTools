@@ -134,6 +134,7 @@
                   Hover="true"
                   Dense="true"
                   Outlined="true"
+                  Breakpoint="Breakpoint.None"
                   OnRowClick="OnServiceRowClickAsync"
                   RowClass="utools-clickable-row">
             <HeaderContent>
@@ -266,7 +267,7 @@
     @* ===== TAB 2: TIMERS ===== *@
     <MudTabPanel Text="@T("Timers", "Таймеры")" Icon="@Icons.Material.Filled.Timer">
         <MudPaper Outlined="true" Class="pa-3 mb-3">
-            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2">
                 <MudTextField T="string"
                               @bind-Value="_timerSearch"
                               Placeholder="@T("Search timers and target services", "Поиск таймеров и целевых служб")"
@@ -288,6 +289,7 @@
                   Hover="true"
                   Dense="true"
                   Outlined="true"
+                  Breakpoint="Breakpoint.None"
                   OnRowClick="OnTimerRowClickAsync"
                   RowClass="utools-clickable-row">
             <HeaderContent>
@@ -425,11 +427,12 @@
                       Dense="true"
                       Hover="true"
                       Outlined="true"
+                      Breakpoint="Breakpoint.None"
                       OnRowClick="OnBlameRowClickAsync"
                       RowClass="utools-clickable-row"
                       Class="mb-3">
                 <HeaderContent>
-                    <MudTh Style="width: 240px;">@T("Startup time", "Время старта")</MudTh>
+                    <MudTh>@T("Startup time", "Время старта")</MudTh>
                     <MudTh>@T("Service / Unit", "Служба / Юнит")</MudTh>
                     <MudTh>@T("Startup", "Автозапуск")</MudTh>
                 </HeaderContent>

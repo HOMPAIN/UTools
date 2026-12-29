@@ -288,7 +288,7 @@
                     }
                     else
                     {
-                        <MudTable T="ServiceProcessDto" Items="_details.Processes" Dense="true" Hover="true" Outlined="true">
+                        <MudTable T="ServiceProcessDto" Items="_details.Processes" Dense="true" Hover="true" Outlined="true" Breakpoint="Breakpoint.None">
                             <HeaderContent>
                                 <MudTh>@T("Process / Command", "Процесс / Команда")</MudTh>
                                 <MudTh>PID</MudTh>
@@ -348,7 +348,7 @@
                             <MudSelectItem T="int" Value="500">500</MudSelectItem>
                             <MudSelectItem T="int" Value="1000">1000</MudSelectItem>
                         </MudSelect>
-                        <MudTextField T="string" @bind-Value="_logSearch" Placeholder="@T("Filter by text", "Фильтр по тексту")" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="min-width: 200px;" />
+                        <MudTextField T="string" @bind-Value="_logSearch" Placeholder="@T("Filter by text", "Фильтр по тексту")" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="utools-field-md" />
                         <MudSwitch T="bool" @bind-Value="_logCurrentBootOnly" Color="Color.Primary" Size="Size.Small" Label="@T("Current boot", "Текущая загрузка")" />
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadLogsAsync" Disabled="_logsLoading">@T("Refresh", "Обновить")</MudButton>
                         <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyLogsAsync" Disabled="@string.IsNullOrEmpty(_logs?.RawText)">@T("Copy", "Копировать")</MudButton>
@@ -399,7 +399,7 @@
                             <MudNumericField T="int?" @bind-Value="_ovNice" Label="@T("Priority (Nice: -20..19)", "Приоритет (Nice: -20..19)")" Min="-20" Max="19" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(!canSudo)" />
                         </MudItem>
                         <MudItem xs="12">
-                            <MudStack Row="true" AlignItems="AlignItems.Center">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
                                 <MudText Typo="Typo.subtitle2"><b>@T("Environment variables", "Переменные окружения")</b></MudText>
                                 <MudSpacer />
                                 <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" Disabled="@(!canSudo)" OnClick="@(() => _ovEnvVars.Add(new MutableEnvVar()))">@T("Add", "Добавить")</MudButton>
@@ -407,7 +407,7 @@
                             @for (int i = 0; i < _ovEnvVars.Count; i++)
                             {
                                 int idx = i;
-                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="mb-1">
+                                <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="1" Class="mb-1">
                                     <MudTextField T="string" @bind-Value="_ovEnvVars[idx].Key" Placeholder="KEY" Variant="Variant.Outlined" Margin="Margin.Dense" Class="utools-mono" Style="max-width: 200px;" Disabled="@(!canSudo)" />
                                     <MudTextField T="string" @bind-Value="_ovEnvVars[idx].Value" Placeholder="value" Variant="Variant.Outlined" Margin="Margin.Dense" Class="utools-mono" Disabled="@(!canSudo)" />
                                     <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" Disabled="@(!canSudo)" OnClick="@(() => _ovEnvVars.RemoveAt(idx))" />
@@ -418,7 +418,7 @@
                             <MudCheckBox T="bool" @bind-Value="_ovRestartAfterSave" Label="@T("Restart service after saving", "Перезапустить службу после сохранения")" Dense="true" Color="Color.Primary" Disabled="@(!canSudo)" />
                         </MudItem>
                         <MudItem xs="12">
-                            <MudStack Row="true" Spacing="2">
+                            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
                                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!canSudo || _busy)" OnClick="SaveOverrideAsync">@T("Save limits", "Сохранить лимиты")</MudButton>
                                 @if (_details.CurrentOverride.Exists)
                                 {
@@ -431,7 +431,7 @@
 
                 @* ===== 5. UNIT FILE ===== *@
                 <MudTabPanel Text="@T("Unit file", "Unit-файл")" Icon="@Icons.Material.Filled.Description">
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
+                    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Class="mb-2">
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@T("Output of ", "Вывод ")<span class="utools-mono">systemctl cat @UnitName</span></MudText>
                         <MudSpacer />
                         <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyUnitFileAsync" Disabled="@string.IsNullOrEmpty(_details.UnitFileContent)">@T("Copy", "Копировать")</MudButton>

@@ -208,7 +208,31 @@ internal sealed class SelfTestPackagesRunner
                 return (false, $"PreviewOperationAsync(Autoremove) failed: {autoremovePreview.ErrorCode} {autoremovePreview.ErrorMessage} | SimOk={autoremovePreview.Value?.Succeeded}");
             }
 
-            return (true, $"InstallSim='{installPreview.Value.SummaryLine}'; AutoremoveSim='{autoremovePreview.Value.SummaryLine}'.");
+            ModuleResult<PackageOperationPreviewDto> upgradeAllPreview = await _packageService
+                .PreviewOperationAsync(
+                    new PackageOperationPreviewRequest(PackageOperationPreviewAction.UpgradeAll),
+                    session,
+                    ct)
+                .ConfigureAwait(false);
+
+            if (!upgradeAllPreview.Succeeded || upgradeAllPreview.Value is null)
+            {
+                return (false, $"PreviewOperationAsync(UpgradeAll) failed: {upgradeAllPreview.ErrorCode} {upgradeAllPreview.ErrorMessage}");
+            }
+
+            ModuleResult<PackageOperationPreviewDto> fullUpgradePreview = await _packageService
+                .PreviewOperationAsync(
+                    new PackageOperationPreviewRequest(PackageOperationPreviewAction.FullUpgrade),
+                    session,
+                    ct)
+                .ConfigureAwait(false);
+
+            if (!fullUpgradePreview.Succeeded || fullUpgradePreview.Value is null)
+            {
+                return (false, $"PreviewOperationAsync(FullUpgrade) failed: {fullUpgradePreview.ErrorCode} {fullUpgradePreview.ErrorMessage}");
+            }
+
+            return (true, $"InstallSim='{installPreview.Value.SummaryLine}'; AutoremoveSim='{autoremovePreview.Value.SummaryLine}'; UpgradeAllSim='{upgradeAllPreview.Value.SummaryLine}'; FullUpgradeSim='{fullUpgradePreview.Value.SummaryLine}'.");
         }).ConfigureAwait(false));
 
         // Case 7: Live CleanupSummary, Repositories, AutoUpdateSettings, History
@@ -522,7 +546,55 @@ internal sealed class SelfTestPackagesRunner
                 return Task.FromResult((false, "TryExtractCustomUtoolsRepoSlug check failed."));
             }
 
-            return Task.FromResult((true, "Verified DEB822, .list, history.log, Status-Fd, unattended-upgrades, GPG key, and validation round-trips."));
+            // 10) Simulation output parsing: kept-back, phased, and modern APT headers
+            const string classicSimSample = """
+                Reading package lists...
+                Building dependency tree...
+                The following packages have been kept back:
+                  linux-generic
+                The following packages will be upgraded:
+                  curl
+                1 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+                Inst curl [8.5.0-1] (8.5.0-2 Ubuntu:24.04/noble [amd64])
+                Conf curl (8.5.0-2 Ubuntu:24.04/noble [amd64])
+                """;
+            PackageOperationPreviewDto classicSim = AptParsers.ParseSimulationOutput(classicSimSample, succeeded: true);
+            if (!classicSim.Succeeded ||
+                classicSim.ToUpgrade.Count != 1 || classicSim.ToUpgrade[0] != "curl" ||
+                classicSim.KeptBack.Count != 1 || classicSim.KeptBack[0] != "linux-generic")
+            {
+                return Task.FromResult((false, "Classic simulation kept-back parse failed."));
+            }
+
+            const string phasedSimSample = """
+                The following upgrades have been deferred due to phasing:
+                  openssl
+                0 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+                """;
+            PackageOperationPreviewDto phasedSim = AptParsers.ParseSimulationOutput(phasedSimSample, succeeded: true);
+            if (!phasedSim.Succeeded ||
+                phasedSim.ToUpgrade.Count != 0 ||
+                phasedSim.KeptBack.Count != 1 || phasedSim.KeptBack[0] != "openssl")
+            {
+                return Task.FromResult((false, "Phased simulation deferred parse failed."));
+            }
+
+            const string modernSimSample = """
+                Upgrading:
+                  bash
+                Not upgrading:
+                  systemd
+                1 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+                """;
+            PackageOperationPreviewDto modernSim = AptParsers.ParseSimulationOutput(modernSimSample, succeeded: true);
+            if (!modernSim.Succeeded ||
+                modernSim.ToUpgrade.Count != 1 || modernSim.ToUpgrade[0] != "bash" ||
+                modernSim.KeptBack.Count != 1 || modernSim.KeptBack[0] != "systemd")
+            {
+                return Task.FromResult((false, "Modern APT simulation parse failed."));
+            }
+
+            return Task.FromResult((true, "Verified DEB822, .list, history.log, Status-Fd, unattended-upgrades, GPG key, simulation parsers, and validation round-trips."));
         }).ConfigureAwait(false));
 
         // Case 10: IPackageJobCoordinator background DryRunSimulation + lock + session clone independence

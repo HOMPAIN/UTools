@@ -3278,6 +3278,11 @@ static bool TryParsePreviewAction(string raw, out PackageOperationPreviewAction 
         case "upgradeall":
             action = PackageOperationPreviewAction.UpgradeAll;
             return true;
+        case "full-upgrade":
+        case "fullupgrade":
+        case "dist-upgrade":
+            action = PackageOperationPreviewAction.FullUpgrade;
+            return true;
         case "remove":
             action = PackageOperationPreviewAction.Remove;
             return true;

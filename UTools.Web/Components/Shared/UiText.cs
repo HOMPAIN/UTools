@@ -363,6 +363,7 @@ public static class UiText
     {
         PackageJobKind.UpdateLists => UiLang.T("Update package lists", "Обновление списков пакетов"),
         PackageJobKind.UpgradeAll => UiLang.T("Upgrade all packages", "Обновление всех пакетов"),
+        PackageJobKind.FullUpgrade => UiLang.T("Full package upgrade (dist-upgrade)", "Полное обновление пакетов (dist-upgrade)"),
         PackageJobKind.UpgradeSelected => UiLang.T("Upgrade selected packages", "Обновление выбранных пакетов"),
         PackageJobKind.InstallPackages => UiLang.T("Install packages", "Установка пакетов"),
         PackageJobKind.InstallDebFile => UiLang.T("Install .deb file", "Установка .deb файла"),

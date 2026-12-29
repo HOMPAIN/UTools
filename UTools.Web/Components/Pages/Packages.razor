@@ -1147,36 +1147,59 @@
 
     private async Task UpgradeAllWithPreviewAsync()
     {
-        bool? confirmed = await ShowPreviewDialogAsync(
+        bool? fullUpgrade = await ShowPreviewDialogAsync(
             new PackageOperationPreviewRequest(PackageOperationPreviewAction.UpgradeAll),
             T("Upgrade all packages", "Обновление всех пакетов"),
             T("Upgrade all", "Обновить все"),
             Color.Primary);
-        if (confirmed.HasValue)
+        if (fullUpgrade.HasValue)
         {
-            await StartJobAsync(new PackageJobRequest(PackageJobKind.UpgradeAll));
+            await StartJobAsync(new PackageJobRequest(fullUpgrade.Value ? PackageJobKind.FullUpgrade : PackageJobKind.UpgradeAll));
         }
     }
 
     private async Task UpgradeSelectedWithPreviewAsync()
     {
-        string[] names = _selectedUpdates
+        string[] upgradableNames = _selectedUpdates
+            .Where(u => !u.IsHeld)
             .Select(u => u.Name)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        if (names.Length == 0)
+        string[] heldNames = _selectedUpdates
+            .Where(u => u.IsHeld)
+            .Select(u => u.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (upgradableNames.Length == 0)
         {
+            if (heldNames.Length > 0)
+            {
+                Snackbar.Add(
+                    T($"Selected package(s) are on hold ({string.Join(", ", heldNames)}). Unhold them first in package details.",
+                      $"Выбранные пакеты заморожены ({string.Join(", ", heldNames)}). Сначала снимите заморозку (Unhold) в карточке пакета."),
+                    Severity.Warning);
+            }
+
             return;
         }
 
+        if (heldNames.Length > 0)
+        {
+            Snackbar.Add(
+                T($"Skipping held package(s): {string.Join(", ", heldNames)}",
+                  $"Замороженные пакеты пропущены: {string.Join(", ", heldNames)}"),
+                Severity.Warning);
+        }
+
         bool? confirmed = await ShowPreviewDialogAsync(
-            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Upgrade, names),
-            T($"Upgrade selected packages ({names.Length})", $"Обновление выбранных пакетов ({names.Length})"),
+            new PackageOperationPreviewRequest(PackageOperationPreviewAction.Upgrade, upgradableNames),
+            T($"Upgrade selected packages ({upgradableNames.Length})", $"Обновление выбранных пакетов ({upgradableNames.Length})"),
             T("Upgrade", "Обновить"),
             Color.Info);
         if (confirmed.HasValue)
         {
-            await StartJobAsync(new PackageJobRequest(PackageJobKind.UpgradeSelected, names));
+            await StartJobAsync(new PackageJobRequest(PackageJobKind.UpgradeSelected, upgradableNames));
         }
     }
 

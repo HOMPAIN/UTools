@@ -295,7 +295,15 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
                 case PackageJobKind.UpgradeAll:
                     finalResult = await ExecuteWithStaleIndexRetryAsync(
                         job,
-                        BuildStandardAptGetArgs("upgrade", "--with-new-pkgs"),
+                        BuildStandardAptGetArgs("--with-new-pkgs", "upgrade"),
+                        clonedSession,
+                        jobToken).ConfigureAwait(false);
+                    break;
+
+                case PackageJobKind.FullUpgrade:
+                    finalResult = await ExecuteWithStaleIndexRetryAsync(
+                        job,
+                        BuildStandardAptGetArgs("dist-upgrade"),
                         clonedSession,
                         jobToken).ConfigureAwait(false);
                     break;
@@ -369,7 +377,7 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
                 case PackageJobKind.DryRunSimulation:
                     IReadOnlyList<string> simArgs = validatedPackages.Count > 0
                         ? ["-s", "-o", "Debug::NoLocking=true", "install", "--", .. validatedPackages]
-                        : ["-s", "-o", "Debug::NoLocking=true", "upgrade", "--with-new-pkgs"];
+                        : ["-s", "-y", "-o", "Debug::NoLocking=true", "--with-new-pkgs", "upgrade"];
                     finalResult = await ExecuteStreamingCommandAsync(
                         job,
                         "apt-get",
@@ -1172,6 +1180,7 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
 
             case PackageJobKind.UpdateLists:
             case PackageJobKind.UpgradeAll:
+            case PackageJobKind.FullUpgrade:
             case PackageJobKind.Autoremove:
             case PackageJobKind.CleanCache:
             case PackageJobKind.PurgeResidualConfigs:
@@ -1201,6 +1210,7 @@ public sealed partial class PackageJobCoordinator : IPackageJobCoordinator
         {
             PackageJobKind.UpdateLists => "Обновление списков пакетов (apt-get update)",
             PackageJobKind.UpgradeAll => "Обновление всех пакетов",
+            PackageJobKind.FullUpgrade => "Полное обновление пакетов (dist-upgrade)",
             PackageJobKind.UpgradeSelected => $"Обновление выбранных пакетов{pkgSummary}",
             PackageJobKind.InstallPackages => $"Установка пакетов{pkgSummary}",
             PackageJobKind.InstallDebFile => $"Установка .deb файла ({Path.GetFileName(request.LocalDebFilePath)})",

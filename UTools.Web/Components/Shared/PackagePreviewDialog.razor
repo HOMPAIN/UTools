@@ -24,6 +24,17 @@
                              Disabled="_loading" />
             }
 
+            @if (_isUpgradeAllAction && (_fullUpgrade || _preview is { KeptBack.Count: > 0 }))
+            {
+                <MudCheckBox T="bool"
+                             Value="_fullUpgrade"
+                             ValueChanged="OnFullUpgradeChangedAsync"
+                             Label="@T("Allow full upgrade (dist-upgrade, may remove conflicting packages)", "Полное обновление (dist-upgrade — допускает замену и удаление конфликтующих пакетов)")"
+                             Color="Color.Warning"
+                             Dense="true"
+                             Disabled="_loading" />
+            }
+
             @if (_loading)
             {
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="py-3">
@@ -37,16 +48,44 @@
             }
             else if (_preview is { } p)
             {
+                bool hasPackageChanges = p.ToInstall.Count > 0 || p.ToUpgrade.Count > 0 || p.ToRemove.Count > 0 || p.ToPurge.Count > 0;
                 @if (!p.Succeeded)
                 {
+                    string[] diagnostics = ExtractSimulationDiagnosticLines(p.RawSimulationOutput);
                     <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
-                        @T("apt-get simulation failed. Check the output below.", "Симуляция apt-get завершилась с ошибкой. Проверьте вывод ниже.")
+                        <div>@T("apt-get simulation failed. Check the output below.", "Симуляция apt-get завершилась с ошибкой. Проверьте вывод ниже.")</div>
+                        @if (diagnostics.Length > 0)
+                        {
+                            <div class="utools-mono utools-break mt-1" style="white-space: pre-line;">@string.Join('\n', diagnostics)</div>
+                        }
                     </MudAlert>
                 }
-                else if (p.ToInstall.Count == 0 && p.ToUpgrade.Count == 0 && p.ToRemove.Count == 0 && p.ToPurge.Count == 0)
+                else if (!hasPackageChanges && p.KeptBack.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                        @if (_isUpgradeAllAction && !_fullUpgrade)
+                        {
+                            @T($"{p.KeptBack.Count} package(s) were kept back (phased rollout, hold, or dependency replacement). You can enable full upgrade (dist-upgrade) above or inspect the package status.",
+                               $"Отложено пакетов: {p.KeptBack.Count} (поэтапное обновление, заморозка hold или замена зависимостей). Включите полное обновление (dist-upgrade) выше или проверьте статус пакета.")
+                        }
+                        else
+                        {
+                            @T($"{p.KeptBack.Count} package(s) were kept back (phased rollout, hold, or dependency conflict). Inspect the package status or details below.",
+                               $"Отложено пакетов: {p.KeptBack.Count} (поэтапное обновление, заморозка hold или конфликт зависимостей). Проверьте статус пакета или вывод ниже.")
+                        }
+                    </MudAlert>
+                }
+                else if (!hasPackageChanges)
                 {
                     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
                         @T("No package changes required.", "Изменения пакетов не требуются.")
+                    </MudAlert>
+                }
+                else if (p.KeptBack.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        @T($"{p.KeptBack.Count} package(s) are kept back; the remaining packages can be upgraded now.",
+                           $"Отложено пакетов: {p.KeptBack.Count}; остальные пакеты можно обновить сейчас.")
                     </MudAlert>
                 }
 
@@ -131,7 +170,8 @@
                     }
                     @if (!string.IsNullOrWhiteSpace(p.RawSimulationOutput))
                     {
-                        <MudExpansionPanel Text="@T("Full simulation output (apt-get -s)", "Полный вывод симуляции (apt-get -s)")">
+                        <MudExpansionPanel Text="@T("Full simulation output (apt-get -s)", "Полный вывод симуляции (apt-get -s)")"
+                                           Expanded="@(!p.Succeeded)">
                             <div class="utools-job-log">@p.RawSimulationOutput</div>
                         </MudExpansionPanel>
                     }
@@ -142,7 +182,7 @@
     <DialogActions>
         <MudButton OnClick="Cancel" Variant="Variant.Text">@T("Cancel", "Отмена")</MudButton>
         <MudButton OnClick="Confirm"
-                   Color="@(_purge ? Color.Error : ConfirmColor)"
+                   Color="@(_purge ? Color.Error : (_fullUpgrade && _preview is { } pr && (pr.ToRemove.Count > 0 || pr.ToPurge.Count > 0) ? Color.Warning : ConfirmColor))"
                    Variant="Variant.Filled"
                    Disabled="@(_loading || _preview is null || !_preview.Succeeded)">
             @(ConfirmButtonText ?? T("Run", "Выполнить"))
@@ -157,6 +197,8 @@
     private bool _loading = true;
     private bool _purge;
     private bool _isRemovalAction;
+    private bool _isUpgradeAllAction;
+    private bool _fullUpgrade;
     private string? _error;
     private ModuleErrorCode? _errorCode;
 
@@ -179,12 +221,20 @@
     {
         _isRemovalAction = Request.Action is PackageOperationPreviewAction.Remove or PackageOperationPreviewAction.Purge;
         _purge = Request.Action == PackageOperationPreviewAction.Purge;
+        _isUpgradeAllAction = Request.Action is PackageOperationPreviewAction.UpgradeAll or PackageOperationPreviewAction.FullUpgrade;
+        _fullUpgrade = Request.Action == PackageOperationPreviewAction.FullUpgrade;
         await LoadPreviewAsync();
     }
 
     private Task OnPurgeChangedAsync(bool value)
     {
         _purge = value;
+        return LoadPreviewAsync();
+    }
+
+    private Task OnFullUpgradeChangedAsync(bool value)
+    {
+        _fullUpgrade = value;
         return LoadPreviewAsync();
     }
 
@@ -210,7 +260,9 @@
 
         PackageOperationPreviewRequest effectiveRequest = _isRemovalAction
             ? Request with { Action = _purge ? PackageOperationPreviewAction.Purge : PackageOperationPreviewAction.Remove }
-            : Request;
+            : (_isUpgradeAllAction
+                ? Request with { Action = _fullUpgrade ? PackageOperationPreviewAction.FullUpgrade : PackageOperationPreviewAction.UpgradeAll }
+                : Request);
 
         try
         {
@@ -256,9 +308,60 @@
         return T("0 B", "0 Б");
     }
 
+    private static string[] ExtractSimulationDiagnosticLines(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return [];
+        }
+
+        const int maxLines = 8;
+        var results = new List<string>(maxLines);
+        bool inDependencyBlock = false;
+
+        foreach (string rawLine in raw.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            string trimmed = rawLine.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                inDependencyBlock = false;
+                continue;
+            }
+
+            bool isIndented = rawLine.Length > 0 && char.IsWhiteSpace(rawLine[0]);
+            if (inDependencyBlock && isIndented)
+            {
+                results.Add(trimmed);
+            }
+            else
+            {
+                inDependencyBlock = false;
+                if (trimmed.StartsWith("The following packages have unmet dependencies:", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith("The following held packages will be changed:", StringComparison.OrdinalIgnoreCase))
+                {
+                    inDependencyBlock = true;
+                    results.Add(trimmed);
+                }
+                else if (trimmed.StartsWith("E:", StringComparison.Ordinal) ||
+                         trimmed.StartsWith("Err:", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(trimmed, "Abort.", StringComparison.OrdinalIgnoreCase))
+                {
+                    results.Add(trimmed);
+                }
+            }
+
+            if (results.Count >= maxLines)
+            {
+                break;
+            }
+        }
+
+        return results.ToArray();
+    }
+
     private void Cancel() => MudDialog.Cancel();
 
-    private void Confirm() => MudDialog.Close(DialogResult.Ok(_purge));
+    private void Confirm() => MudDialog.Close(DialogResult.Ok(_isRemovalAction ? _purge : (_isUpgradeAllAction && _fullUpgrade)));
 
     public void Dispose()
     {

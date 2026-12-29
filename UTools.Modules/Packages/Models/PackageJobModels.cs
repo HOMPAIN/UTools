@@ -7,6 +7,7 @@ public enum PackageJobKind
 {
     UpdateLists,
     UpgradeAll,
+    FullUpgrade,
     UpgradeSelected,
     InstallPackages,
     InstallDebFile,

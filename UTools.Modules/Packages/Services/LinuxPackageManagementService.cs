@@ -544,7 +544,7 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(session);
 
-        var args = new List<string> { "-s", "-o", "Debug::NoLocking=true" };
+        var args = new List<string> { "-s", "-y", "-o", "Debug::NoLocking=true" };
         bool isDebInstall = false;
 
         switch (request.Action)
@@ -573,8 +573,12 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
                 break;
 
             case PackageOperationPreviewAction.UpgradeAll:
-                args.Add("upgrade");
                 args.Add("--with-new-pkgs");
+                args.Add("upgrade");
+                break;
+
+            case PackageOperationPreviewAction.FullUpgrade:
+                args.Add("dist-upgrade");
                 break;
 
             case PackageOperationPreviewAction.Remove:
@@ -622,22 +626,41 @@ public sealed class LinuxPackageManagementService : IPackageManagementService
         }
 
         CommandResult simResult = await RunReadCommandAsync("apt-get", args, session, ct, TimeSpan.FromSeconds(45)).ConfigureAwait(false);
-        if (isDebInstall &&
-            !simResult.IsSuccess &&
-            simResult.FailureKind == CommandFailureKind.PermissionDenied &&
-            session.Mode == ExecutionContextMode.UserSession)
+        if (!simResult.IsSuccess && simResult.FailureKind == CommandFailureKind.PermissionDenied)
         {
-            simResult = await _commandRunner.ExecuteAsync(
-                new CommandRequest
-                {
-                    Executable = "apt-get",
-                    Arguments = args,
-                    PrivilegeMode = CommandPrivilegeMode.AsSessionUser,
-                    ForceEnglishLocale = true,
-                    Timeout = TimeSpan.FromSeconds(45)
-                },
-                session,
-                ct).ConfigureAwait(false);
+            if (isDebInstall && session.Mode == ExecutionContextMode.UserSession)
+            {
+                simResult = await _commandRunner.ExecuteAsync(
+                    new CommandRequest
+                    {
+                        Executable = "apt-get",
+                        Arguments = args,
+                        PrivilegeMode = CommandPrivilegeMode.AsSessionUser,
+                        ForceEnglishLocale = true,
+                        Timeout = TimeSpan.FromSeconds(45)
+                    },
+                    session,
+                    ct).ConfigureAwait(false);
+            }
+
+            if (!simResult.IsSuccess &&
+                simResult.FailureKind == CommandFailureKind.PermissionDenied &&
+                (session.Mode == ExecutionContextMode.CurrentProcess ||
+                 session.Capabilities is null ||
+                 session.Capabilities.CanSudo))
+            {
+                simResult = await _commandRunner.ExecuteAsync(
+                    new CommandRequest
+                    {
+                        Executable = "apt-get",
+                        Arguments = args,
+                        PrivilegeMode = CommandPrivilegeMode.RequireSudo,
+                        ForceEnglishLocale = true,
+                        Timeout = TimeSpan.FromSeconds(45)
+                    },
+                    session,
+                    ct).ConfigureAwait(false);
+            }
         }
 
         if (simResult.FailureKind is CommandFailureKind.TimedOut or CommandFailureKind.Cancelled or CommandFailureKind.CommandNotFound or CommandFailureKind.AuthenticationFailed)

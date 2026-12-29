@@ -8,6 +8,7 @@ public enum PackageOperationPreviewAction
     Install,
     Upgrade,
     UpgradeAll,
+    FullUpgrade,
     Remove,
     Purge,
     Autoremove,

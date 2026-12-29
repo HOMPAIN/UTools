@@ -712,25 +712,31 @@ internal static partial class AptParsers
 
             currentSection = null;
 
-            if (trimmed.StartsWith("The following packages have been kept back:", StringComparison.OrdinalIgnoreCase))
+            if (trimmed.StartsWith("The following packages have been kept back:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("The following upgrades have been deferred due to phasing:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Not upgrading:", StringComparison.OrdinalIgnoreCase))
             {
                 currentSection = "kept";
                 continue;
             }
 
-            if (trimmed.StartsWith("The following NEW packages will be installed:", StringComparison.OrdinalIgnoreCase))
+            if (trimmed.StartsWith("The following NEW packages will be installed:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Installing:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Installing dependencies:", StringComparison.OrdinalIgnoreCase))
             {
                 currentSection = "new";
                 continue;
             }
 
-            if (trimmed.StartsWith("The following packages will be upgraded:", StringComparison.OrdinalIgnoreCase))
+            if (trimmed.StartsWith("The following packages will be upgraded:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Upgrading:", StringComparison.OrdinalIgnoreCase))
             {
                 currentSection = "upgrade";
                 continue;
             }
 
-            if (trimmed.StartsWith("The following packages will be REMOVED:", StringComparison.OrdinalIgnoreCase))
+            if (trimmed.StartsWith("The following packages will be REMOVED:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("REMOVING:", StringComparison.OrdinalIgnoreCase))
             {
                 currentSection = "remove";
                 continue;

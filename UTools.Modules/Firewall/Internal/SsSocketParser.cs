@@ -112,10 +112,10 @@ internal static partial class SsSocketParser
         // Fallbacks when non-sudo ss hides process names (Pid/ProcessName are null).
         if (webPorts.Count == 0 &&
             rawSockets.Any(s => s.Protocol == FirewallProtocol.Tcp &&
-                                s.Port == 5080 &&
+                                s.Port == 6060 &&
                                 s.BindScope == PortBindScope.ExternalNetwork))
         {
-            webPorts.Add(5080);
+            webPorts.Add(6060);
         }
 
         if (sshPorts.Count == 0 &&

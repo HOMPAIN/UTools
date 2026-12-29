@@ -1243,7 +1243,7 @@ public sealed class LinuxSystemSettingsService : ISystemSettingsService
         bool serviceActive = serviceInstalled && await IsUnitActiveAsync(UToolsServiceUnitName, session, ct).ConfigureAwait(false);
         bool serviceEnabled = serviceInstalled && await IsUnitEnabledAsync(UToolsServiceUnitName, session, ct).ConfigureAwait(false);
 
-        var bindOptions = new List<string> { "0.0.0.0", "127.0.0.1" };
+        var bindOptions = new List<string> { "127.0.0.1", "0.0.0.0" };
         CommandResult ipRes = await RunAsync("ip", ["-o", "-4", "addr", "show", "scope", "global"], session, CommandPrivilegeMode.CurrentProcess, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
         if (ipRes.IsSuccess)
         {

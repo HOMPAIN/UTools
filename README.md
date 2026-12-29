@@ -113,22 +113,24 @@ sudo apt update && sudo apt upgrade utools
 
 ### Доступ к веб-интерфейсу
 
-После установки веб-интерфейс доступен по адресу:
+После установки веб-интерфейс по умолчанию доступен только локально (`localhost`):
 
 ```text
-http://<host>:5080
+http://127.0.0.1:6060
 ```
+
+Из соображений безопасности по умолчанию UTools слушает только `127.0.0.1`. Чтобы разрешить доступ из локальной сети, измените адрес прослушивания `UTOOLS_BIND_ADDRESS` (например, на `0.0.0.0` или IP нужного интерфейса) в веб-интерфейсе («Система» → «Питание и UTools») либо в файле `/etc/default/utools`.
 
 ### Настройка порта, HTTPS и режимов работы
 
 Параметры задаются в веб-интерфейсе («Система» → «Питание и UTools») или в файле `/etc/default/utools`:
 
 ```sh
-UTOOLS_BIND_ADDRESS=0.0.0.0
-UTOOLS_PORT=5080
+UTOOLS_BIND_ADDRESS=127.0.0.1
+UTOOLS_PORT=6060
 UTOOLS_HTTPS=false
 UTOOLS_MODE=service
-ASPNETCORE_URLS=http://0.0.0.0:5080
+ASPNETCORE_URLS=http://127.0.0.1:6060
 ASPNETCORE_ENVIRONMENT=Production
 ```
 

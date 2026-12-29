@@ -33,7 +33,7 @@ internal sealed class SelfTestSystemRunner
         {
             if (!SystemSettingsValidators.ValidateSshPort(22).Succeeded || SystemSettingsValidators.ValidateSshPort(70000).Succeeded)
                 return Task.FromResult((false, "SSH port validation mismatch."));
-            if (SystemSettingsValidators.ValidateUToolsPort(80).Succeeded || !SystemSettingsValidators.ValidateUToolsPort(5080).Succeeded)
+            if (SystemSettingsValidators.ValidateUToolsPort(80).Succeeded || !SystemSettingsValidators.ValidateUToolsPort(6060).Succeeded)
                 return Task.FromResult((false, "UTools port validation mismatch."));
             if (!SystemSettingsValidators.ValidateBindAddress("0.0.0.0").Succeeded ||
                 !SystemSettingsValidators.ValidateBindAddress("::").Succeeded ||
@@ -145,6 +145,10 @@ internal sealed class SelfTestSystemRunner
         // Case 6: /etc/default/utools Codec
         results.Add(await RunCaseAsync(6, "SystemSettingsConfigCodec (/etc/default/utools legacy & 3 modes + HTTPS + IPv6)", () =>
         {
+            ParsedUToolsConfig parsedDefaults = SystemSettingsConfigCodec.ParseUToolsDefaultConfig(null);
+            if (parsedDefaults.BindAddress != "127.0.0.1" || parsedDefaults.Port != 6060 || parsedDefaults.UseHttps || parsedDefaults.Mode != UToolsOperatingMode.Service)
+                return Task.FromResult((false, $"Default config mismatch: {parsedDefaults.BindAddress}:{parsedDefaults.Port}"));
+
             const string legacy = "# UTools\nASPNETCORE_URLS=http://0.0.0.0:5080\nASPNETCORE_ENVIRONMENT=Production\n";
             ParsedUToolsConfig parsedLegacy = SystemSettingsConfigCodec.ParseUToolsDefaultConfig(legacy);
             if (parsedLegacy.BindAddress != "0.0.0.0" || parsedLegacy.Port != 5080 || parsedLegacy.UseHttps || parsedLegacy.Mode != UToolsOperatingMode.Service)

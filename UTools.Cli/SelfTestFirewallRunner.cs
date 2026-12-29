@@ -199,7 +199,7 @@ internal sealed class SelfTestFirewallRunner
                 udp   UNCONN 0      0                          127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=1286,fd=16))
                 tcp   LISTEN 0      4096                             0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=3023,fd=3),("systemd",pid=1,fd=291))
                 tcp   LISTEN 0      4096                                [::]:22            [::]:*    users:(("sshd",pid=3023,fd=4),("systemd",pid=1,fd=292))
-                tcp   LISTEN 0      512                              0.0.0.0:5080       0.0.0.0:*    users:(("UTools.Web",pid=28482,fd=136))
+                tcp   LISTEN 0      512                              0.0.0.0:6060       0.0.0.0:*    users:(("UTools.Web",pid=28482,fd=136))
                 tcp   LISTEN 0      4096                                   *:9090             *:*    users:(("systemd",pid=1,fd=297))
                 """;
 
@@ -212,13 +212,13 @@ internal sealed class SelfTestFirewallRunner
             IReadOnlyList<FirewallRuleInfo> rules =
             [
                 new(1, false, FirewallRuleAction.Limit, FirewallDirection.Incoming, "22/tcp", "22", false, FirewallProtocol.Tcp, null, "Anywhere", null, null, "", false, null),
-                new(2, false, FirewallRuleAction.Allow, FirewallDirection.Incoming, "5080/tcp", "5080", false, FirewallProtocol.Tcp, null, "Anywhere", null, null, "", false, null)
+                new(2, false, FirewallRuleAction.Allow, FirewallDirection.Incoming, "6060/tcp", "6060", false, FirewallProtocol.Tcp, null, "Anywhere", null, null, "", false, null)
             ];
 
             FirewallSessionProtectionInfo prot = SsSocketParser.ComputeSessionProtection(
                 sockets, rules, FirewallDefaultPolicy.Deny, null, currentProcessId: 28482);
 
-            if (!prot.IsSafeToEnable || !prot.WebPorts.Contains(5080) || !prot.SshPorts.Contains(22))
+            if (!prot.IsSafeToEnable || !prot.WebPorts.Contains(6060) || !prot.SshPorts.Contains(22))
             {
                 return Task.FromResult((false, $"SessionProtection failed: {prot}"));
             }
@@ -227,7 +227,7 @@ internal sealed class SelfTestFirewallRunner
                 sockets, FirewallActiveState.Active, canInspectRules: true, FirewallDefaultPolicy.Deny, rules, null, prot);
 
             FirewallListeningPortInfo? sshPort = correlated.FirstOrDefault(p => p.Port == 22 && p.Protocol == FirewallProtocol.Tcp);
-            FirewallListeningPortInfo? webPort = correlated.FirstOrDefault(p => p.Port == 5080 && p.Protocol == FirewallProtocol.Tcp);
+            FirewallListeningPortInfo? webPort = correlated.FirstOrDefault(p => p.Port == 6060 && p.Protocol == FirewallProtocol.Tcp);
             FirewallListeningPortInfo? dnsPort = correlated.FirstOrDefault(p => p.Port == 53 && p.Protocol == FirewallProtocol.Udp);
             FirewallListeningPortInfo? blockedPort = correlated.FirstOrDefault(p => p.Port == 9090 && p.Protocol == FirewallProtocol.Tcp);
 

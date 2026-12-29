@@ -15,7 +15,7 @@ Environment=DOTNET_GCConserveMemory=9
 Environment=MALLOC_ARENA_MAX=2
 Environment=ASPNETCORE_CONTENTROOT=/usr/lib/utools
 Environment=ASPNETCORE_ENVIRONMENT=Production
-Environment=ASPNETCORE_URLS=http://0.0.0.0:5080
+Environment=ASPNETCORE_URLS=http://127.0.0.1:6060
 EnvironmentFile=-/etc/default/utools
 ExecStart=/usr/lib/utools/UTools.Web
 Restart=on-failure

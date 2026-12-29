@@ -234,7 +234,7 @@ internal static class SystemCliCommands
                         _ => UToolsOperatingMode.Service
                     };
                     ModuleResult<UToolsPanelUpdateResultDto> res = await systemService.UpdateUToolsPanelSettingsAsync(
-                        new UToolsPanelUpdateRequest(bindAddress ?? "0.0.0.0", port ?? 5080, useHttps ?? false, mode, applyNow),
+                        new UToolsPanelUpdateRequest(bindAddress ?? "127.0.0.1", port ?? 6060, useHttps ?? false, mode, applyNow),
                         session).ConfigureAwait(false);
                     if (!res.Succeeded || res.Value is null)
                         return writeModuleFailure(res.ErrorCode, res.ErrorMessage ?? "Failed to update UTools panel config.", json);

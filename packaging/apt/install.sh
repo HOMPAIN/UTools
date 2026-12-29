@@ -108,7 +108,7 @@ apt-get install -y utools
 cat <<EOF
 
 UTools has been installed successfully.
-  Web UI:         http://<host>:5080
+  Web UI:         http://127.0.0.1:6060 (localhost only by default)
   Service status: systemctl status utools
   CLI help:       utools --help
   Updates:        sudo apt update && sudo apt upgrade utools

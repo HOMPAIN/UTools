@@ -500,8 +500,8 @@ internal static partial class SystemSettingsConfigCodec
 
     public static ParsedUToolsConfig ParseUToolsDefaultConfig(string? content)
     {
-        string bindAddress = "0.0.0.0";
-        int port = 5080;
+        string bindAddress = "127.0.0.1";
+        int port = 6060;
         bool useHttps = false;
         var mode = UToolsOperatingMode.Service;
         string? rawUrls = null;

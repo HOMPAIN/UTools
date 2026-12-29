@@ -111,6 +111,9 @@ internal sealed class SelfTestSystemRunner
             IReadOnlyList<string> parsed = SystemSettingsConfigCodec.ParseTimesyncdNtpServers(dropIn);
             if (parsed.Count != 2 || parsed[0] != "0.pool.ntp.org" || parsed[1] != "192.168.1.1")
                 return Task.FromResult((false, "timesyncd drop-in round-trip failed."));
+            IReadOnlyList<string> zoneTab = SystemSettingsOutputParser.ParseZoneTabTimezones("# comment\nRU\t+554521+0373704\tEurope/Moscow\tMSK\nES\t+4024-00341\tEurope/Madrid\n");
+            if (zoneTab.Count != 3 || zoneTab[0] != "Europe/Madrid" || zoneTab[1] != "Europe/Moscow" || zoneTab[2] != "UTC")
+                return Task.FromResult((false, $"zone.tab parse mismatch: [{string.Join(", ", zoneTab)}]"));
             return Task.FromResult((true, "Time and NTP codec/parser checks passed."));
         }).ConfigureAwait(false));
 
@@ -167,7 +170,10 @@ internal sealed class SelfTestSystemRunner
             if (s.Swap.MemTotalBytes <= 0 || s.Power.UptimeSeconds <= 0 || string.IsNullOrWhiteSpace(s.UToolsPanel.Version))
                 return (false, $"Unexpected live metrics: mem={s.Swap.MemTotalBytes}, uptime={s.Power.UptimeSeconds}, ver='{s.UToolsPanel.Version}'");
 
-            return (true, $"Snapshot OK: ssh={s.Ssh.IsActive}:{s.Ssh.Port}, tz={s.DateTime.Timezone}, lang={s.Locale.CurrentLang}, uptime={s.Power.UptimeSeconds}s, disks={s.Swap.EligibleDisks.Count}");
+            if (s.DateTime.AvailableTimezones.Count <= 10)
+                return (false, $"Expected > 10 available timezones, got {s.DateTime.AvailableTimezones.Count}.");
+
+            return (true, $"Snapshot OK: ssh={s.Ssh.IsActive}:{s.Ssh.Port}, tz={s.DateTime.Timezone}, tzCount={s.DateTime.AvailableTimezones.Count}, lang={s.Locale.CurrentLang}, uptime={s.Power.UptimeSeconds}s, disks={s.Swap.EligibleDisks.Count}");
         }).ConfigureAwait(false));
 
         // Case 8: Isolated file mutation tests in /tmp/utools-debug/system-selftest-<id>/

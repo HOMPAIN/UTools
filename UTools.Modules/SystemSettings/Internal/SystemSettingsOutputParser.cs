@@ -56,6 +56,46 @@ internal static partial class SystemSettingsOutputParser
         return new ParsedTimedatectlShow(tz, canNtp, ntp, synced);
     }
 
+    public static IReadOnlyList<string> ParseZoneTabTimezones(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return Array.Empty<string>();
+        }
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string rawLine in content.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            string line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('#'))
+            {
+                continue;
+            }
+
+            string[] cols = line.Split('\t', StringSplitOptions.RemoveEmptyEntries);
+            if (cols.Length < 3)
+            {
+                continue;
+            }
+
+            string candidate = cols[2].Trim();
+            if (SystemSettingsValidators.ValidateTimezone(candidate).Succeeded && seen.Add(candidate))
+            {
+                result.Add(candidate);
+            }
+        }
+
+        if (result.Count > 0 && seen.Add("UTC"))
+        {
+            result.Add("UTC");
+        }
+
+        result.Sort(StringComparer.Ordinal);
+        return result;
+    }
+
     public static ParsedMemInfo ParseMemInfo(string? content)
     {
         long memTotal = 0;

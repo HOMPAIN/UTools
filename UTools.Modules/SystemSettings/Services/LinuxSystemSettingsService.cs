@@ -428,6 +428,11 @@ public sealed class LinuxSystemSettingsService : ISystemSettingsService
         try
         {
             CommandResult res = await RunAsync("timedatectl", ["set-timezone", valid.Value!], session, CommandPrivilegeMode.RequireSudo, ct: ct).ConfigureAwait(false);
+            if (res.IsSuccess)
+            {
+                TimeZoneInfo.ClearCachedData();
+            }
+
             return ModuleResult.FromCommandResult(res, $"Не удалось установить часовой пояс '{valid.Value}'.");
         }
         finally
@@ -1052,9 +1057,10 @@ public sealed class LinuxSystemSettingsService : ISystemSettingsService
         List<string> warnings,
         CancellationToken ct)
     {
+        TimeZoneInfo.ClearCachedData();
         DateTimeOffset now = DateTimeOffset.Now;
         var parsedShow = new ParsedTimedatectlShow("UTC", false, false, false);
-        CommandResult showRes = await RunAsync("timedatectl", ["show"], session, CommandPrivilegeMode.CurrentProcess, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+        CommandResult showRes = await RunAsync("timedatectl", ["--no-pager", "show"], session, CommandPrivilegeMode.CurrentProcess, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
         if (showRes.IsSuccess)
         {
             parsedShow = SystemSettingsOutputParser.ParseTimedatectlShow(showRes.StdOut);
@@ -1065,23 +1071,48 @@ public sealed class LinuxSystemSettingsService : ISystemSettingsService
         }
 
         var timezones = new List<string>();
-        CommandResult tzRes = await RunAsync("timedatectl", ["list-timezones"], session, CommandPrivilegeMode.CurrentProcess, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
+        var seenTimezones = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddTimezone(string? tz)
+        {
+            if (!string.IsNullOrWhiteSpace(tz))
+            {
+                string trimmed = tz.Trim();
+                if (seenTimezones.Add(trimmed))
+                {
+                    timezones.Add(trimmed);
+                }
+            }
+        }
+
+        CommandResult tzRes = await RunAsync("timedatectl", ["--no-pager", "list-timezones"], session, CommandPrivilegeMode.CurrentProcess, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
         if (tzRes.IsSuccess)
         {
             foreach (string line in tzRes.StdOut.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                timezones.Add(line);
+                AddTimezone(line);
             }
         }
 
         if (timezones.Count == 0)
         {
-            timezones.Add("UTC");
-            if (!string.Equals(parsedShow.Timezone, "UTC", StringComparison.OrdinalIgnoreCase))
+            string? zone1970 = await ReadTextSafeAsync("/usr/share/zoneinfo/zone1970.tab", session, CommandPrivilegeMode.CurrentProcess, ct).ConfigureAwait(false);
+            foreach (string tz in SystemSettingsOutputParser.ParseZoneTabTimezones(zone1970))
             {
-                timezones.Add(parsedShow.Timezone);
+                AddTimezone(tz);
             }
         }
+
+        if (timezones.Count == 0)
+        {
+            string? zoneTab = await ReadTextSafeAsync("/usr/share/zoneinfo/zone.tab", session, CommandPrivilegeMode.CurrentProcess, ct).ConfigureAwait(false);
+            foreach (string tz in SystemSettingsOutputParser.ParseZoneTabTimezones(zoneTab))
+            {
+                AddTimezone(tz);
+            }
+        }
+
+        AddTimezone("UTC");
+        AddTimezone(parsedShow.Timezone);
 
         bool hasTimesyncd = await IsUnitKnownAsync("systemd-timesyncd.service", session, ct).ConfigureAwait(false);
         string? dropInText = await ReadTextSafeAsync(_paths.TimesyncdDropInPath, session, CommandPrivilegeMode.CurrentProcess, ct).ConfigureAwait(false);

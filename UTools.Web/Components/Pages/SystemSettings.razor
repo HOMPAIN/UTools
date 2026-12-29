@@ -351,14 +351,24 @@ else if (_snapshot is not null)
 
                             <MudDivider Class="my-2" />
 
-                            <MudAutocomplete T="string" Label="@T("Timezone", "Часовой пояс")" @bind-Value="_selectedTimezone"
-                                             SearchFunc="SearchTimezonesAsync" Variant="Variant.Outlined"
-                                             ResetValueOnEmptyText="false" CoerceText="true"
-                                             Disabled="@(!canManage)" MaxItems="40" />
+                            <MudAutocomplete T="string"
+                                             Label="@T("Timezone", "Часовой пояс")"
+                                             @bind-Value="_selectedTimezone"
+                                             SearchFunc="SearchTimezonesAsync"
+                                             Variant="Variant.Outlined"
+                                             Strict="false"
+                                             Clearable="true"
+                                             ResetValueOnEmptyText="false"
+                                             CoerceText="true"
+                                             SelectOnActivation="true"
+                                             MaxItems="null"
+                                             MaxHeight="320"
+                                             Placeholder="@T("Type to search (e.g. Europe/Moscow)...", "Введите для поиска (например, Europe/Moscow)...")"
+                                             Disabled="@(!canManage)" />
 
                             <MudStack Row="true" Justify="Justify.FlexEnd">
                                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                           Disabled="@(!canManage)"
+                                           Disabled="@(!canManage || string.IsNullOrWhiteSpace(_selectedTimezone))"
                                            OnClick="SaveTimezoneAsync">
                                     @T("Set timezone", "Сменить часовой пояс")
                                 </MudButton>
@@ -791,7 +801,7 @@ else if (_snapshot is not null)
     private readonly HashSet<string> _selectedLocalesToGenerate = new(StringComparer.OrdinalIgnoreCase);
 
     // Date & Time state
-    private string _selectedTimezone = "UTC";
+    private string? _selectedTimezone = "UTC";
     private bool _ntpEnabled = true;
     private string _customNtpText = string.Empty;
     private string _manualDateTimeText = string.Empty;
@@ -942,16 +952,23 @@ else if (_snapshot is not null)
         }
     }
 
-    private Task<IEnumerable<string>> SearchTimezonesAsync(string value, CancellationToken ct)
+    private Task<IEnumerable<string>> SearchTimezonesAsync(string? value, CancellationToken ct)
     {
         IReadOnlyList<string> all = _snapshot?.DateTime.AvailableTimezones ?? ["UTC"];
         if (string.IsNullOrWhiteSpace(value))
         {
-            return Task.FromResult(all.Take(40));
+            return Task.FromResult<IEnumerable<string>>(all);
         }
 
-        return Task.FromResult(
-            all.Where(tz => tz.Contains(value.Trim(), StringComparison.OrdinalIgnoreCase)).Take(40));
+        string query = value.Trim();
+        if (!string.IsNullOrWhiteSpace(_selectedTimezone) &&
+            string.Equals(query, _selectedTimezone, StringComparison.OrdinalIgnoreCase))
+        {
+            return Task.FromResult<IEnumerable<string>>(all);
+        }
+
+        return Task.FromResult<IEnumerable<string>>(
+            all.Where(tz => tz.Contains(query, StringComparison.OrdinalIgnoreCase)));
     }
 
     private string SystemSettingsValidatorsPreview()
@@ -1009,7 +1026,7 @@ else if (_snapshot is not null)
 
     private async Task SaveTimezoneAsync()
     {
-        if (SessionState.Session is not { } session) return;
+        if (SessionState.Session is not { } session || string.IsNullOrWhiteSpace(_selectedTimezone)) return;
         await RunActionAsync(() => SystemService.SetTimezoneAsync(_selectedTimezone, session), T("Timezone changed.", "Часовой пояс изменён."));
     }
 

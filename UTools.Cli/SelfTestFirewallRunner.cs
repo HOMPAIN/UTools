@@ -271,8 +271,10 @@ internal sealed class SelfTestFirewallRunner
         {
             ModuleResult okPort = FirewallValidators.ValidateCreateRequest(new FirewallRuleCreateRequest(
                 FirewallRuleAction.Allow, FirewallDirection.Incoming, "80,443", false, FirewallProtocol.Tcp, "192.168.1.0/24", Comment: "Web"));
-            ModuleResult badRangeNoProto = FirewallValidators.ValidateCreateRequest(new FirewallRuleCreateRequest(
+            ModuleResult okRangeAnyProto = FirewallValidators.ValidateCreateRequest(new FirewallRuleCreateRequest(
                 FirewallRuleAction.Allow, FirewallDirection.Incoming, "8000:8010", false, FirewallProtocol.Any));
+            ModuleResult badRangeInverted = FirewallValidators.ValidateCreateRequest(new FirewallRuleCreateRequest(
+                FirewallRuleAction.Allow, FirewallDirection.Incoming, "8010:8000", false, FirewallProtocol.Any));
             ModuleResult badLoopbackBlock = FirewallValidators.ValidateBlockIpAddress("127.0.0.1", out _, out _);
             ModuleResult badAnyBlock = FirewallValidators.ValidateBlockIpAddress("0.0.0.0/0", out _, out _);
             ModuleResult badV4Mismatch = FirewallValidators.ValidateCreateRequest(new FirewallRuleCreateRequest(
@@ -285,9 +287,10 @@ internal sealed class SelfTestFirewallRunner
                 FirewallRuleAction.Allow, FirewallDirection.Incoming, "80", false, FirewallProtocol.Tcp, AddressFamily: FirewallAddressFamily.Ipv6Only));
 
             if (!okPort.Succeeded ||
+                !okRangeAnyProto.Succeeded ||
                 !okV4Only.Succeeded ||
                 !okV6Only.Succeeded ||
-                badRangeNoProto.Succeeded || badRangeNoProto.ErrorCode != ModuleErrorCode.ValidationError ||
+                badRangeInverted.Succeeded || badRangeInverted.ErrorCode != ModuleErrorCode.ValidationError ||
                 badV4Mismatch.Succeeded || badV4Mismatch.ErrorCode != ModuleErrorCode.ValidationError ||
                 badV6Mismatch.Succeeded || badV6Mismatch.ErrorCode != ModuleErrorCode.ValidationError ||
                 badLoopbackBlock.Succeeded || badLoopbackBlock.ErrorCode != ModuleErrorCode.SelfLockoutPrevented ||
@@ -296,7 +299,7 @@ internal sealed class SelfTestFirewallRunner
                 return Task.FromResult((false, "Validator assertions failed."));
             }
 
-            return Task.FromResult((true, "Port ranges, CIDR, IPv4/IPv6 mismatch checks, and loopback guard passed."));
+            return Task.FromResult((true, "Port ranges (including Any protocol), CIDR, IPv4/IPv6 mismatch checks, and loopback guard passed."));
         }).ConfigureAwait(false));
 
         // Case 7: Live GetStatusAsync
@@ -698,7 +701,58 @@ internal sealed class SelfTestFirewallRunner
                 return (false, $"Failed to delete IPv4/IPv6 test rules: {cleanupV4V6.ErrorMessage}");
             }
 
-            return (true, "Live add with UTF-8 comment, move, multi-index descending delete, 2s real snapshot auto-rollback, IPv4/IPv6-only rules, and ReplaceRulesAsync passed.");
+            // 8. Test port range with FirewallProtocol.Any creates both TCP and UDP rules (append & insert)
+            const string testRange = "59430:59435";
+            ModuleResult addRangeAny = await _firewallService.AddRuleAsync(
+                new FirewallRuleCreateRequest(
+                    FirewallRuleAction.Allow,
+                    FirewallDirection.Incoming,
+                    testRange,
+                    IsAppProfile: false,
+                    Protocol: FirewallProtocol.Any,
+                    Comment: "RangeTcpUdp",
+                    InsertPosition: 1),
+                session,
+                ct).ConfigureAwait(false);
+            if (!addRangeAny.Succeeded)
+            {
+                return (false, $"AddRuleAsync(range {testRange} Any) failed: {addRangeAny.ErrorCode} {addRangeAny.ErrorMessage}");
+            }
+
+            ModuleResult<IReadOnlyList<FirewallRuleInfo>> rangeRulesRes = await _firewallService.GetRulesAsync(session, ct).ConfigureAwait(false);
+            if (!rangeRulesRes.Succeeded || rangeRulesRes.Value is null)
+            {
+                return (false, $"GetRulesAsync after range add failed: {rangeRulesRes.ErrorMessage}");
+            }
+
+            List<FirewallRuleInfo> rangeMatches = rangeRulesRes.Value
+                .Where(r => r.PortOrApp == testRange)
+                .ToList();
+            bool hasRangeTcpV4 = rangeMatches.Any(r => !r.IsIpv6 && r.Protocol == FirewallProtocol.Tcp);
+            bool hasRangeUdpV4 = rangeMatches.Any(r => !r.IsIpv6 && r.Protocol == FirewallProtocol.Udp);
+            if (!hasRangeTcpV4 || !hasRangeUdpV4)
+            {
+                return (false, $"Expected both TCP and UDP IPv4 rules for range {testRange}, found: [{string.Join(", ", rangeMatches.Select(r => $"{r.Index}:{r.ToDisplay}(v6={r.IsIpv6})"))}].");
+            }
+
+            FirewallRuleInfo rangeTcpV4 = rangeMatches.First(r => !r.IsIpv6 && r.Protocol == FirewallProtocol.Tcp);
+            FirewallRuleInfo rangeUdpV4 = rangeMatches.First(r => !r.IsIpv6 && r.Protocol == FirewallProtocol.Udp);
+            if (rangeTcpV4.Index != 1 || rangeUdpV4.Index != 2)
+            {
+                return (false, $"Expected inserted range rules at positions 1 (TCP) and 2 (UDP), got TCP=#{rangeTcpV4.Index}, UDP=#{rangeUdpV4.Index}.");
+            }
+
+            ModuleResult cleanupRange = await _firewallService.DeleteRulesByIndicesAsync(
+                rangeMatches.Select(r => r.Index).ToList(),
+                allowCriticalDeletion: false,
+                session,
+                ct).ConfigureAwait(false);
+            if (!cleanupRange.Succeeded)
+            {
+                return (false, $"Failed to delete range test rules: {cleanupRange.ErrorMessage}");
+            }
+
+            return (true, "Live add with UTF-8 comment, move, multi-index descending delete, 2s real snapshot auto-rollback, IPv4/IPv6-only rules, ReplaceRulesAsync, and TCP+UDP port range passed.");
         }
         finally
         {

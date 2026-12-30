@@ -103,7 +103,7 @@ internal static class FirewallValidators
             return ModuleResult.Ok();
         }
 
-        if (!TryValidatePortSpec(portSpec, request.Protocol, out string? portError))
+        if (!TryValidatePortSpec(portSpec, out string? portError))
         {
             return ModuleResult.Fail(ModuleErrorCode.ValidationError, portError!);
         }
@@ -111,7 +111,11 @@ internal static class FirewallValidators
         return ModuleResult.Ok();
     }
 
-    public static bool TryValidatePortSpec(string portSpec, FirewallProtocol protocol, out string? errorMessage)
+    public static bool IsMultiPortOrRange(string? portSpec) =>
+        !string.IsNullOrWhiteSpace(portSpec) &&
+        (portSpec.Contains(',') || portSpec.Contains(':'));
+
+    public static bool TryValidatePortSpec(string portSpec, out string? errorMessage)
     {
         errorMessage = null;
         if (string.IsNullOrWhiteSpace(portSpec))
@@ -124,13 +128,6 @@ internal static class FirewallValidators
         if (trimmed.Length > 128 || trimmed.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
         {
             errorMessage = "Спецификация портов не должна содержать пробелы или управляющие символы (пример: 80, 443 или 8000:8010).";
-            return false;
-        }
-
-        bool isMultiOrRange = trimmed.Contains(',') || trimmed.Contains(':');
-        if (isMultiOrRange && protocol == FirewallProtocol.Any)
-        {
-            errorMessage = "Для диапазона или списка портов UFW требует явно выбрать протокол TCP или UDP.";
             return false;
         }
 

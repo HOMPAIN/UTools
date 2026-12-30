@@ -1002,6 +1002,45 @@ public sealed partial class LinuxFirewallManagementService : IFirewallManagement
                 "Фильтрация IPv6 отключена в настройках UFW. Включите поддержку IPv6 на вкладке «Настройки».");
         }
 
+        // UFW CLI does not accept port ranges (e.g. 200:300) or multi-port lists (e.g. 80,443)
+        // without an explicit tcp/udp protocol, so Protocol=Any is expanded into separate TCP and UDP rules.
+        if (!request.IsAppProfile &&
+            request.Protocol == FirewallProtocol.Any &&
+            FirewallValidators.IsMultiPortOrRange(request.PortOrApp))
+        {
+            (string ipv4Path, string? ipv4Backup, string ipv6Path, string? ipv6Backup) =
+                await ReadUserRulesFilesAsync(session, ct).ConfigureAwait(false);
+
+            ModuleResult tcpRes = await AddRuleCoreAsync(
+                request with { Protocol = FirewallProtocol.Tcp },
+                session,
+                ct).ConfigureAwait(false);
+            if (!tcpRes.Succeeded)
+            {
+                return tcpRes;
+            }
+
+            int? udpInsertPosition = request.InsertPosition is int pos
+                ? (pos < 10000 ? pos + 1 : null)
+                : null;
+
+            ModuleResult udpRes = await AddRuleCoreAsync(
+                request with
+                {
+                    Protocol = FirewallProtocol.Udp,
+                    InsertPosition = udpInsertPosition
+                },
+                session,
+                ct).ConfigureAwait(false);
+            if (!udpRes.Succeeded)
+            {
+                await RestoreUserRulesBackupAsync(ipv4Path, ipv4Backup, ipv6Path, ipv6Backup, session, ct).ConfigureAwait(false);
+                return udpRes;
+            }
+
+            return ModuleResult.Ok();
+        }
+
         var args = new List<string>();
         if (request.InsertPosition is int requestedPos)
         {

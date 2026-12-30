@@ -44,8 +44,7 @@
                 </MudStack>
 
                 <MudTextField T="string"
-                              Value="_portSpec"
-                              ValueChanged="OnPortSpecChanged"
+                              @bind-Value="_portSpec"
                               Immediate="true"
                               Label="@T("Port, list, or range", "Порт, список или диапазон")"
                               Placeholder="@T("e.g. 80 or 80,443 or 8000:8010", "Например: 80 или 80,443 или 8000:8010")"
@@ -131,6 +130,7 @@
                             <MudSelect T="FirewallProtocol"
                                        @bind-Value="_protocol"
                                        Label="@T("Protocol", "Протокол")"
+                                       HelperText="@(IsMultiPortAnySelected ? T("UFW will create two rules: one for TCP and one for UDP", "UFW создаст два отдельных правила: для TCP и для UDP") : null)"
                                        Variant="Variant.Outlined"
                                        Margin="Margin.Dense"
                                        Disabled="_busy">
@@ -288,6 +288,11 @@
 
     private bool IsEditMode => EditingRule is not null && EditingIndices is { Count: > 0 };
 
+    private bool IsMultiPortAnySelected =>
+        !_isAppMode &&
+        _protocol == FirewallProtocol.Any &&
+        (_portSpec.Contains(':') || _portSpec.Contains(','));
+
     protected override void OnInitialized()
     {
         if (AppProfiles.Count > 0)
@@ -359,15 +364,6 @@
         if (string.IsNullOrWhiteSpace(_comment))
         {
             _comment = defaultComment;
-        }
-    }
-
-    private void OnPortSpecChanged(string value)
-    {
-        _portSpec = value;
-        if ((value.Contains(',') || value.Contains(':')) && _protocol == FirewallProtocol.Any)
-        {
-            _protocol = FirewallProtocol.Tcp;
         }
     }
 

@@ -158,7 +158,10 @@ internal sealed class SelfTestLogsRunner
             if (!dumpsRes.Succeeded || dumpsRes.Value is null)
                 return (false, $"GetCoredumpsAsync failed: {dumpsRes.ErrorCode} {dumpsRes.ErrorMessage}");
 
-            return (true, $"Workspace OK: units={wsRes.Value.AvailableUnits.Count}, boots={wsRes.Value.Boots.Count}, all={qAll.Value.ReturnedCount}, err={qErr.Value.ReturnedCount}, kern={qKern.Value.ReturnedCount}, search={qSearch.Value.ReturnedCount}, prev={qPrev.Value.ReturnedCount}, dumps={dumpsRes.Value.Count}");
+            if (qAll.Value.ReturnedCount > 0 && wsRes.Value.Settings.CurrentJournalUsageBytes <= 0)
+                return (false, $"QueryLogsAsync returned {qAll.Value.ReturnedCount} entries, but CurrentJournalUsageBytes is {wsRes.Value.Settings.CurrentJournalUsageBytes}.");
+
+            return (true, $"Workspace OK: usage={wsRes.Value.Settings.CurrentJournalUsageBytes}B, units={wsRes.Value.AvailableUnits.Count}, boots={wsRes.Value.Boots.Count}, all={qAll.Value.ReturnedCount}, err={qErr.Value.ReturnedCount}, kern={qKern.Value.ReturnedCount}, search={qSearch.Value.ReturnedCount}, prev={qPrev.Value.ReturnedCount}, dumps={dumpsRes.Value.Count}");
         }).ConfigureAwait(false));
 
         // Case 5: Live ZIP archive export verification (FilteredList + AiDiagnosticBundle)

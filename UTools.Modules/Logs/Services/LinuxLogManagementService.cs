@@ -92,7 +92,7 @@ public sealed class LinuxLogManagementService : ILogManagementService
 
         List<string> args = BuildJournalctlQueryArgs(request, fetchCount, reverseOrder: true);
         bool canSudo = CanRunSudo(session);
-        CommandPrivilegeMode priv = canSudo ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.CurrentProcess;
+        CommandPrivilegeMode priv = GetJournalReadPrivilegeMode(session);
 
         CommandResult res = await RunJournalctlWithFieldFallbackAsync(args, session, priv, TimeSpan.FromSeconds(20), ct)
             .ConfigureAwait(false);
@@ -184,7 +184,7 @@ public sealed class LinuxLogManagementService : ILogManagementService
         }
 
         bool canSudo = CanRunSudo(session);
-        CommandPrivilegeMode priv = canSudo ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.CurrentProcess;
+        CommandPrivilegeMode priv = GetJournalReadPrivilegeMode(session);
 
         CommandResult res = await RunJournalctlWithFieldFallbackAsync(args, session, priv, TimeSpan.FromSeconds(20), ct)
             .ConfigureAwait(false);
@@ -225,7 +225,7 @@ public sealed class LinuxLogManagementService : ILogManagementService
             return ModuleResult<IReadOnlyList<CoredumpEntryDto>>.Ok([]);
         }
 
-        CommandPrivilegeMode priv = CanRunSudo(session) ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.CurrentProcess;
+        CommandPrivilegeMode priv = GetJournalReadPrivilegeMode(session);
         CommandResult res = await RunAsync("coredumpctl", ["list", "--no-pager", "--json=short"], session, priv, TimeSpan.FromSeconds(12), ct)
             .ConfigureAwait(false);
 
@@ -271,7 +271,7 @@ public sealed class LinuxLogManagementService : ILogManagementService
               ?? listRes.Value.FirstOrDefault(d => d.Pid == pid)
             : null;
 
-        CommandPrivilegeMode priv = CanRunSudo(session) ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.CurrentProcess;
+        CommandPrivilegeMode priv = GetJournalReadPrivilegeMode(session);
         CommandResult infoRes = await RunAsync(
             "coredumpctl",
             ["info", pid.ToString(CultureInfo.InvariantCulture), "--no-pager"],
@@ -771,10 +771,20 @@ public sealed class LinuxLogManagementService : ILogManagementService
         long journalUsageBytes = 0;
         if (OperatingSystem.IsLinux())
         {
-            CommandResult usageRes = await RunAsync("journalctl", ["--disk-usage"], session, CommandPrivilegeMode.CurrentProcess, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
+            CommandResult usageRes = await RunAsync(
+                "journalctl",
+                ["--disk-usage"],
+                session,
+                GetJournalReadPrivilegeMode(session),
+                TimeSpan.FromSeconds(6),
+                ct).ConfigureAwait(false);
             if (usageRes.IsSuccess)
             {
                 journalUsageBytes = JournalJsonParser.ParseJournalDiskUsageBytes(usageRes.StdOut);
+            }
+            else
+            {
+                warnings.Add("Нет доступа для определения размера системного журнала.");
             }
         }
 
@@ -801,7 +811,7 @@ public sealed class LinuxLogManagementService : ILogManagementService
                     "find",
                     [_paths.CoredumpDirectory, "-maxdepth", "1", "-type", "f", "-printf", "%s\n"],
                     session,
-                    CanRunSudo(session) ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.CurrentProcess,
+                    GetJournalReadPrivilegeMode(session),
                     TimeSpan.FromSeconds(6),
                     ct).ConfigureAwait(false);
                 if (duRes.IsSuccess)
@@ -853,7 +863,7 @@ public sealed class LinuxLogManagementService : ILogManagementService
             TimeSpan.FromSeconds(8),
             ct);
 
-        CommandPrivilegeMode journalPriv = CanRunSudo(session) ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.CurrentProcess;
+        CommandPrivilegeMode journalPriv = GetJournalReadPrivilegeMode(session);
         Task<CommandResult> journalUnitsTask = RunAsync(
             "journalctl",
             ["-F", "_SYSTEMD_UNIT", "--no-pager"],
@@ -911,7 +921,7 @@ public sealed class LinuxLogManagementService : ILogManagementService
             return [];
         }
 
-        CommandPrivilegeMode priv = CanRunSudo(session) ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.CurrentProcess;
+        CommandPrivilegeMode priv = GetJournalReadPrivilegeMode(session);
         CommandResult res = await RunAsync("journalctl", ["--list-boots", "--no-pager"], session, priv, TimeSpan.FromSeconds(8), ct).ConfigureAwait(false);
         return res.IsSuccess
             ? JournalJsonParser.ParseJournalBoots(res.StdOut)
@@ -1312,6 +1322,9 @@ public sealed class LinuxLogManagementService : ILogManagementService
 
     private static bool CanRunSudo(UserExecutionSession session) =>
         session.Capabilities is { IsRoot: true } or { CanSudo: true };
+
+    private static CommandPrivilegeMode GetJournalReadPrivilegeMode(UserExecutionSession session) =>
+        CanRunSudo(session) ? CommandPrivilegeMode.RequireSudo : CommandPrivilegeMode.AsSessionUser;
 
     private static bool IsPermissionDeniedText(string? stdOut, string? stdErr)
     {

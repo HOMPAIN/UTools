@@ -143,6 +143,7 @@ internal static partial class JournalJsonParser
             "M" or "MB" or "MI" or "MIB" => num * 1024d * 1024d,
             "G" or "GB" or "GI" or "GIB" => num * 1024d * 1024d * 1024d,
             "T" or "TB" or "TI" or "TIB" => num * 1024d * 1024d * 1024d * 1024d,
+            "P" or "PB" or "PI" or "PIB" => num * 1024d * 1024d * 1024d * 1024d * 1024d,
             _ => num
         };
 

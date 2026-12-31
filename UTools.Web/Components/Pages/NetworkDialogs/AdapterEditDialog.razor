@@ -285,7 +285,7 @@
         {
             PrefillIpv4FromLive(liveIpv4);
             _ipv4Gateway = Interface.ActiveIpv4Gateway;
-            _ipv6AddressesText = string.Join(", ", Interface.Addresses.Where(a => a.Family == "inet6" && !a.IsDynamic).Select(a => a.Cidr));
+            _ipv6AddressesText = string.Join(", ", Interface.Addresses.Where(a => a.Family == "inet6" && a.Scope != "link" && !a.IsDynamic).Select(a => a.Cidr));
             _ipv6Gateway = Interface.ActiveIpv6Gateway;
             _dnsServersText = string.Join(", ", Interface.ActiveDnsServers);
         }

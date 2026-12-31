@@ -335,11 +335,13 @@ internal sealed class SelfTestNetworkRunner
                 Dhcp6: false,
                 Addresses: ["192.168.10.20/24", "fd00::20/64"],
                 Gateway4: "192.168.10.1",
+                Gateway6: "fd00::1",
                 NameserversAddresses: ["1.1.1.1", "8.8.8.8"],
                 NameserversSearch: ["lab.local"],
                 Mtu: 1450,
                 MacAddress: "02:11:22:33:44:55",
-                WakeOnLan: true));
+                WakeOnLan: true,
+                AcceptRa: LinuxNetworkManagementService.BuildNetplanAcceptRa(Ipv6Method.Manual)));
 
             string rendered = doc.Render();
             NetplanYamlDocument reparsed = NetplanYamlDocument.Parse(rendered);
@@ -347,14 +349,36 @@ internal sealed class SelfTestNetworkRunner
             if (!rendered.StartsWith("# Managed header comment", StringComparison.Ordinal) ||
                 eth0 is null ||
                 eth0.Dhcp4 != false ||
+                eth0.Dhcp6 != false ||
+                eth0.AcceptRa != false ||
                 eth0.Mtu != 1450 ||
                 eth0.WakeOnLan != true ||
                 eth0.MacAddress != "02:11:22:33:44:55" ||
                 eth0.Addresses is null || eth0.Addresses.Count != 2 ||
-                eth0.Routes is null || eth0.Routes.Count != 1 || eth0.Routes[0].Via != "192.168.10.1" ||
+                eth0.Routes is null || eth0.Routes.Count != 2 ||
+                eth0.Routes[0].Via != "192.168.10.1" || eth0.Routes[1].Via != "fd00::1" ||
                 eth0.NameserversAddresses is null || eth0.NameserversAddresses.Count != 2)
             {
                 return Task.FromResult((false, "NetplanYamlDocument edit/render/reparse mismatch."));
+            }
+
+            if (LinuxNetworkManagementService.BuildNetplanAcceptRa(Ipv6Method.Manual) != false ||
+                LinuxNetworkManagementService.BuildNetplanAcceptRa(Ipv6Method.LinkLocal) != false ||
+                LinuxNetworkManagementService.BuildNetplanAcceptRa(Ipv6Method.Disabled) != false ||
+                LinuxNetworkManagementService.BuildNetplanAcceptRa(Ipv6Method.Auto) is not null ||
+                LinuxNetworkManagementService.BuildNetplanAcceptRa(Ipv6Method.Dhcp) is not null)
+            {
+                return Task.FromResult((false, "BuildNetplanAcceptRa returned unexpected value."));
+            }
+
+            IReadOnlyList<string>? llManual = LinuxNetworkManagementService.BuildNetplanLinkLocal(Ipv4Method.Auto, Ipv6Method.Manual);
+            IReadOnlyList<string>? llLinkLocal = LinuxNetworkManagementService.BuildNetplanLinkLocal(Ipv4Method.Auto, Ipv6Method.LinkLocal);
+            IReadOnlyList<string>? llDisabled = LinuxNetworkManagementService.BuildNetplanLinkLocal(Ipv4Method.Auto, Ipv6Method.Disabled);
+            if (llManual is not null ||
+                llLinkLocal is null || llLinkLocal.Count != 1 || llLinkLocal[0] != "ipv6" ||
+                llDisabled is null || llDisabled.Count != 0)
+            {
+                return Task.FromResult((false, "BuildNetplanLinkLocal returned unexpected value."));
             }
 
             const string sampleHosts = "# System hosts\n\n127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost\n10.0.0.5\tnas.local nas # lab storage\n";

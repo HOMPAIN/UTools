@@ -2824,7 +2824,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             MacAddress: effectiveMac,
             WakeOnLan: effectiveWol,
             Optional: existing?.Optional,
-            AcceptRa: request.Ipv6Method == Ipv6Method.Disabled ? false : null,
+            AcceptRa: BuildNetplanAcceptRa(request.Ipv6Method),
             Interfaces: existing?.Interfaces,
             Link: existing?.Link,
             Id: existing?.Id,
@@ -2888,7 +2888,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             if (FindNetplanEntry(member, memberIf?.Kind ?? NetworkInterfaceKind.Ethernet, snap.MergedNetplanConfigs) is null &&
                 !bridgeDoc.HasInterface("ethernets", member))
             {
-                bridgeDoc.SetInterfaceConfig("ethernets", member, new NetplanInterfaceConfig(Dhcp4: false, Dhcp6: false));
+                bridgeDoc.SetInterfaceConfig("ethernets", member, new NetplanInterfaceConfig(Dhcp4: false, Dhcp6: false, LinkLocal: Array.Empty<string>(), AcceptRa: false));
             }
         }
 
@@ -2911,7 +2911,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             LinkLocal: BuildNetplanLinkLocal(ipv4Method, ipv6Method),
             Mtu: validIp.Mtu,
             MacAddress: preservedMac,
-            AcceptRa: ipv6Method == Ipv6Method.Disabled ? false : null,
+            AcceptRa: BuildNetplanAcceptRa(ipv6Method),
             Interfaces: members,
             Parameters: parameters);
 
@@ -2978,7 +2978,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             NameserversAddresses: validIp.DnsServers.Count > 0 ? validIp.DnsServers : null,
             LinkLocal: BuildNetplanLinkLocal(ipv4Method, ipv6Method),
             Mtu: validIp.Mtu,
-            AcceptRa: ipv6Method == Ipv6Method.Disabled ? false : null,
+            AcceptRa: BuildNetplanAcceptRa(ipv6Method),
             Link: parentIf,
             Id: vlanId);
 
@@ -3022,7 +3022,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
         {
             if (!bondDoc.HasInterface("ethernets", member) && !snap.MergedNetplanConfigs.ContainsKey(("ethernets", member)))
             {
-                bondDoc.SetInterfaceConfig("ethernets", member, new NetplanInterfaceConfig(Dhcp4: false, Dhcp6: false));
+                bondDoc.SetInterfaceConfig("ethernets", member, new NetplanInterfaceConfig(Dhcp4: false, Dhcp6: false, LinkLocal: Array.Empty<string>(), AcceptRa: false));
             }
         }
 
@@ -3052,7 +3052,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             NameserversAddresses: validIp.DnsServers.Count > 0 ? validIp.DnsServers : null,
             LinkLocal: BuildNetplanLinkLocal(ipv4Method, ipv6Method),
             Mtu: validIp.Mtu,
-            AcceptRa: ipv6Method == Ipv6Method.Disabled ? false : null,
+            AcceptRa: BuildNetplanAcceptRa(ipv6Method),
             Interfaces: members,
             Parameters: parameters);
 
@@ -3596,7 +3596,13 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
         return list;
     }
 
-    private static IReadOnlyList<string>? BuildNetplanLinkLocal(Ipv4Method v4, Ipv6Method v6)
+    internal static bool? BuildNetplanAcceptRa(Ipv6Method v6) => v6 switch
+    {
+        Ipv6Method.Manual or Ipv6Method.LinkLocal or Ipv6Method.Disabled => false,
+        _ => null
+    };
+
+    internal static IReadOnlyList<string>? BuildNetplanLinkLocal(Ipv4Method v4, Ipv6Method v6)
     {
         var list = new List<string>(2);
         if (v4 == Ipv4Method.LinkLocal)
@@ -3609,7 +3615,7 @@ public sealed class LinuxNetworkManagementService : INetworkManagementService
             list.Add("ipv6");
         }
 
-        if (list.Count == 1 && list[0] == "ipv6")
+        if (list.Count == 1 && list[0] == "ipv6" && v6 != Ipv6Method.LinkLocal)
         {
             return null; // Netplan default
         }
